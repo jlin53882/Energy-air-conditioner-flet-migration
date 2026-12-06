@@ -42,7 +42,7 @@ def literature_report(ctx: ReportContext) -> str:
               ["A", DATA_CATEGORY_LABELS["A"], "本機或本系統量測（目前只有二手摘要）"],
               ["B", DATA_CATEGORY_LABELS["B"], "本機設備原廠型錄或銘牌"],
               ["C", DATA_CATEGORY_LABELS["C"], "歷史設計報告之設計值"],
-              ["L", DATA_CATEGORY_LABELS["L"], "已讀取原文並核對引用內容的文獻；含類比推估（相似設備）"],
+              ["L", DATA_CATEGORY_LABELS["L"], "已取得並核對引用內容的文獻（全文、摘要、引用頁或規範清單頁，依各文獻紀錄）；含類比推估（相似設備）"],
               ["D", DATA_CATEGORY_LABELS["D"], "由公式或物性計算推得"],
               ["E", DATA_CATEGORY_LABELS["E"], "研究假設或探索情境，沒有可靠來源"],
               ["F", DATA_CATEGORY_LABELS["F"], "未知，模型不補值"]]), ""]

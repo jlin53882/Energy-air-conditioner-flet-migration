@@ -75,7 +75,7 @@ LITERATURE_STATUS_LABELS = {
 }
 
 _CI_WORDING = re.compile(r"信賴區間|置信區間|confidence interval", re.IGNORECASE)
-_NEGATION = re.compile(r"非|不是|不可|不得|並非|not", re.IGNORECASE)
+_NEGATION = re.compile(r"非|不是|不可|不得|並非|\bnot\b", re.IGNORECASE)
 
 
 def claims_confidence_interval(text: str) -> bool:
@@ -289,11 +289,22 @@ class AssumptionRecord:
         unknown = set(data) - set(cls.__dataclass_fields__)
         if unknown:
             raise AssumptionError(f"假設欄位不合法：{sorted(unknown)}")
-        data["basis"] = BasisKind(data["basis"])
-        data["status"] = LiteratureStatus(data["status"])
-        data["parameter_ids"] = tuple(data.get("parameter_ids") or ())
-        data["reference_ids"] = tuple(data.get("reference_ids") or ())
-        return cls(**data)
+        try:
+            data["basis"] = BasisKind(data["basis"])
+            data["status"] = LiteratureStatus(data["status"])
+        except (KeyError, ValueError) as exc:
+            raise AssumptionError(f"假設 {data.get('assumption_id')!r} 的 basis／status 不合法：{exc}") from exc
+        for key in ("parameter_ids", "reference_ids"):
+            value = data.get(key) or ()
+            if not isinstance(value, (list, tuple)) or not all(isinstance(x, str) for x in value):
+                raise AssumptionError(f"假設 {data.get('assumption_id')!r} 的 {key} 必須是字串清單")
+            data[key] = tuple(value)
+        if not isinstance(data.get("sensitivity", False), bool):
+            raise AssumptionError(f"假設 {data.get('assumption_id')!r} 的 sensitivity 必須是布林值")
+        try:
+            return cls(**data)
+        except TypeError as exc:
+            raise AssumptionError(f"假設 {data.get('assumption_id')!r} 欄位不完整：{exc}") from exc
 
 
 # 使用者可在介面修改的文字欄位（數值經由參數修改流程，以便標示結果失效）。

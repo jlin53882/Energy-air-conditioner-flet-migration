@@ -72,6 +72,8 @@ def test_no_range_is_described_as_confidence_interval(inputs):
     assert not claims_confidence_interval(raw)
     assert claims_confidence_interval("95 % 信賴區間 0.6–0.8")
     assert not claims_confidence_interval("研究掃描範圍，非統計信賴區間")
+    assert claims_confidence_interval("Another confidence interval")  # 「not」須為獨立單字
+    assert not claims_confidence_interval("this is not a confidence interval")
     with pytest.raises(AssumptionError, match="信賴區間"):
         _record(range_low=0.5, range_high=1.5, range_basis="95 % 信賴區間")
 
@@ -87,6 +89,14 @@ def test_no_range_is_described_as_confidence_interval(inputs):
 def test_assumption_record_rules(over, message):
     with pytest.raises(AssumptionError, match=message):
         _record(**over)
+
+
+@pytest.mark.parametrize("field, bad", [("parameter_ids", "P.W.RHO"), ("sensitivity", "false"), ("basis", "guess")])
+def test_malformed_record_fields_are_rejected(inputs, field, bad):
+    doc = copy.deepcopy(inputs[0][LITERATURE_KEY])
+    doc["assumptions"][1][field] = bad
+    with pytest.raises(AssumptionError):
+        AssumptionBook.from_dict(doc)
 
 
 def test_book_rejects_missing_reference_and_duplicates(inputs):
@@ -337,7 +347,10 @@ def test_analysis_tab_runs_uncertainty_in_background_and_shows_ranking(make_sess
     _find_button(tab.root.controls, "執行不確定參數敏感度").on_click(None)
     assert runner.submitted == 1 and s.uncertainty_valid
     shown = _texts(tab.show())
-    assert "A-EVAP-UA" in shown and "以廠商選型軟體計算" in shown and "17.7" in shown
+    assert "A-EVAP-UA" in shown and s.assumption_book.records["A-EVAP-UA"].future_verification in shown and "17.7" in shown
+    # 未來驗證方法是可編輯文字：優先表顯示目前紀錄，不是計算當時的快照
+    s.update_assumption("A-EVAP-UA", "測試", future_verification="新的驗證方法 XYZ")
+    assert s.uncertainty_valid and "新的驗證方法 XYZ" in _texts(tab.show())
 
 
 def _find_button(controls, label):

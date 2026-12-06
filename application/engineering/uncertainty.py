@@ -168,16 +168,20 @@ def run_uncertainty_study(run_cases: RunCases, params: Mapping[str, Any], cases:
     say("基準執行")
     base = dict(run_cases(params, study_cases, STUDY_CASES, {}))
     baseline = {key: fn(base) for key, _n, _u, fn in outputs}
+    base_res = _c05(base, variant)
+    if base_res is None or not base_res.success or any(baseline[k] is None for k in ("Q_e_kW", "P_comp_kW", "COP_unit")):
+        raise ValueError(f"基準執行（{variant}）未收斂或缺少輸出，無法計算相對變化；請先確認 C05 基準可求解。")
     index = {p["parameter_id"]: p for doc in (params, *study_cases.values()) for p in doc.get("parameters", [])}
     rows: list[dict[str, Any]] = []
     for n, record in enumerate(records, 1):
         if cancelled is not None and cancelled():
             break
         rows.append(_scan(record, run_cases, params, study_cases, base, baseline, outputs, index, say, f"{n}/{len(records)}"))
-    ranking = sorted((r for r in rows if r["max_rel_change"] is not None), key=lambda r: -r["max_rel_change"])
+    # 上下限任一側未收斂的列不納入排序（相對變化不完整），另以 failures 揭露
+    ranking = sorted((r for r in rows if r["max_rel_change"] is not None and not r["failures"]), key=lambda r: -r["max_rel_change"])
     for i, r in enumerate(ranking, 1):
         r["rank"] = i
-    priority = sorted((r for r in rows if r["priority_score"] is not None), key=lambda r: -r["priority_score"])
+    priority = sorted((r for r in rows if r["priority_score"] is not None and not r["failures"]), key=lambda r: -r["priority_score"])
     by_output = {key: [r["assumption_id"] for r in sorted(rows, key=lambda r: -(r["rel_change"].get(key) or 0.0))
                        if (r["rel_change"].get(key) or 0.0) > 0][:5] for key, *_ in outputs if key not in TEMPERATURE_OUTPUTS}
     by_output.update({key: [r["assumption_id"] for r in sorted(rows, key=lambda r: -(r["abs_change_k"].get(key) or 0.0))
@@ -189,7 +193,7 @@ def run_uncertainty_study(run_cases: RunCases, params: Mapping[str, Any], cases:
             vals = [r["rel_change"].get(k) for k in keys if r["rel_change"].get(k) is not None]
             m = max(vals) if vals else None
             r.setdefault("group_max", {})[gid] = m
-            if m:
+            if m and not r["failures"]:
                 scored.append((m, m * r["weight"], r["assumption_id"]))
         groups[gid] = {"label": glabel, "outputs": list(keys),
                        "ranking": [{"assumption_id": a, "max_rel_change": m} for m, _p, a in sorted(scored, key=lambda x: -x[0])],
