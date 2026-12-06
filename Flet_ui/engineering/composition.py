@@ -159,7 +159,7 @@ def short_hash(text: str) -> str:
 
 
 def build_session(store: Any = None, output_root: Path | None = None) -> Any:
-    """建立 Flet 工程頁用的工作階段（執行與匯出皆與命令列入口相同）。
+    """建立工程建模與驗證頁的共用工程案例（執行、驗證、圖表與匯出皆與命令列入口相同）。
 
 參數：
     store: JSON 文件存取（存檔／載入用）。
@@ -168,21 +168,33 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
 回傳：
     EngineeringSession。"""
     from application.engineering.session import EngineeringSession
+    from infrastructure.engineering_reports.figures import FIGURES, formula_png_bytes, render_figure
     from infrastructure.engineering_reports.writer import write_run
 
     service = build_service()
     root = output_root or REPO_ROOT / "outputs" / "engineering_phase1"
-
-    def run(params, cases, progress, cancelled):
-        _svc, outcomes, rows, _reg = run_phase1(params, cases, service=service, progress=progress, cancelled=cancelled)
-        return outcomes, rows
-
-    def export(params, cases, outcomes, rows, manual, progress):
-        run_id = "ui_" + default_run_id()
-        meta = run_metadata(run_id, params, cases, "Flet 工程頁匯出（輸入見 input_snapshot.json）", service)
-        return write_run(output_root=root, run_id=run_id, metadata=meta, input_snapshot={"parameters": params, "cases": cases},
-                         outcomes=outcomes, verification=rows, registry=ParameterRegistry.from_dict(params),
-                         cycle_diagram=cycle_diagram, progress=progress, manual_checks=manual)
-
     params, cases = load_inputs()
-    return EngineeringSession(params, cases, run, export, store)
+    reference_rows: dict[str, list[Any]] = {}
+
+    def run(p, c, case_ids, previous, progress, cancelled):
+        return service.run_cases(p, c, case_ids, previous, progress=progress, cancelled=cancelled)
+
+    def verify(outcomes, current_cases):
+        # V01 只依冷媒：每種冷媒計算一次（載入其他冷媒的案例時重新計算，不沿用舊冷媒的列）
+        fluid = next((c["settings"]["fluid"] for c in current_cases.values()), "R410A")
+        if fluid not in reference_rows:
+            reference_rows[fluid] = reference_state_rows(service.state_service, fluid)
+        return build_verification(outcomes, list(reference_rows[fluid]))
+
+    def export(p, c, outcomes, rows, manual, progress, row_fingerprint):
+        run_id = "ui_" + default_run_id()
+        meta = run_metadata(run_id, p, c, "Flet 工程頁匯出（輸入見 input_snapshot.json）", service)
+        return write_run(output_root=root, run_id=run_id, metadata=meta, input_snapshot={"parameters": p, "cases": c},
+                         outcomes=outcomes, verification=rows, registry=ParameterRegistry.from_dict(p),
+                         cycle_diagram=cycle_diagram, progress=progress, manual_checks=manual, row_fingerprint=row_fingerprint)
+
+    def figure(name, outcomes):
+        return render_figure(name, outcomes, cycle_diagram)
+
+    return EngineeringSession(params, cases, run, verify, export, store, figure_fn=figure,
+                              figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=formula_png_bytes)

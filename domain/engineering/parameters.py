@@ -192,6 +192,11 @@ class ParameterRegistry:
 
     case_kind: CaseKind
     parameters: dict[str, Parameter] = field(default_factory=dict)
+    # 讀取紀錄（依賴追蹤）：記下計算實際讀過的參數 ID，讓上層判斷「修改哪個參數會使哪個結果失效」。
+    # 計算流程是決定性的，結果只取決於實際讀過的參數，因此此集合即為結果的完整參數依賴。
+    accessed: set[str] = field(default_factory=set, compare=False, repr=False)
+    # 只讀取「是否已知」的參數（例如列出未知參數）：結果只取決於值是否為 None，不取決於數值本身。
+    presence_accessed: set[str] = field(default_factory=set, compare=False, repr=False)
 
     def add(self, parameter: Parameter) -> Parameter:
         """加入參數（ID 不可重複）。
@@ -220,6 +225,7 @@ class ParameterRegistry:
 
 引發：
             KeyError：不存在時。"""
+        self.accessed.add(parameter_id)
         return self.parameters[parameter_id]
 
     def value(self, parameter_id: str) -> float:
@@ -233,6 +239,7 @@ class ParameterRegistry:
 
 引發：
             MissingParameterError：未登錄或未知時。"""
+        self.accessed.add(parameter_id)
         if parameter_id not in self.parameters or self.parameters[parameter_id].si_value is None:
             raise MissingParameterError([parameter_id])
         return float(self.parameters[parameter_id].si_value)  # type: ignore[arg-type]
@@ -245,6 +252,7 @@ class ParameterRegistry:
 
 回傳：
             數值或 None。"""
+        self.accessed.add(parameter_id)
         parameter = self.parameters.get(parameter_id)
         return None if parameter is None or parameter.si_value is None else float(parameter.si_value)
 
@@ -261,6 +269,7 @@ class ParameterRegistry:
 引發：
             MissingParameterError：有缺口時。"""
         ids = list(parameter_ids)
+        self.accessed.update(ids)
         missing = [pid for pid in ids if pid not in self.parameters or self.parameters[pid].si_value is None]
         if missing:
             raise MissingParameterError(missing, context)
@@ -274,6 +283,7 @@ class ParameterRegistry:
 
 回傳：
             字串。"""
+        self.accessed.add(parameter_id)
         parameter = self.parameters.get(parameter_id)
         return parameter.source_label if parameter else f"{parameter_id}｜未登錄"
 
@@ -295,7 +305,7 @@ class ParameterRegistry:
             source_locator=f"{reason}（原值 {original.si_value}，原來源 {SOURCE_LABELS[original.source_type]}）",
             status=VerificationStatus.UNVERIFIED, lower=None, upper=None, bounds_basis="",
         )
-        clone = ParameterRegistry(self.case_kind, dict(self.parameters))
+        clone = ParameterRegistry(self.case_kind, dict(self.parameters), self.accessed, self.presence_accessed)  # 共用讀取紀錄
         clone.parameters[parameter_id] = updated
         return clone
 
@@ -304,6 +314,7 @@ class ParameterRegistry:
 
 回傳：
             清單。"""
+        self.presence_accessed.update(self.parameters)  # 結果取決於全部參數「是否已知」
         return [pid for pid, p in self.parameters.items() if p.si_value is None]
 
     def to_dict(self) -> dict[str, Any]:

@@ -2,8 +2,8 @@
  "schema_version": "engineering-verification/1.0",
  "metadata": {
   "run_id": "reference_phase1",
-  "created_utc": "2026-12-06T01:20:06Z",
-  "git_commit": "11d5eb5f2cc58836ad482a3ffdb6e807b9af9a38",
+  "created_utc": "2026-12-06T03:07:27Z",
+  "git_commit": "0d022b1284243a4f0925c17844aecf6b39e55250（工作樹有未提交變更）",
   "model_version": "engineering-phase1/1.0",
   "python": "3.13.18",
   "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",

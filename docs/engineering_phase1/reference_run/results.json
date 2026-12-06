@@ -2,8 +2,8 @@
  "schema_version": "engineering-results/1.0",
  "metadata": {
   "run_id": "reference_phase1",
-  "created_utc": "2026-12-06T01:20:06Z",
-  "git_commit": "11d5eb5f2cc58836ad482a3ffdb6e807b9af9a38",
+  "created_utc": "2026-12-06T03:07:27Z",
+  "git_commit": "0d022b1284243a4f0925c17844aecf6b39e55250（工作樹有未提交變更）",
   "model_version": "engineering-phase1/1.0",
   "python": "3.13.18",
   "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
@@ -532,7 +532,18 @@
      "version": "1",
      "notes": ""
     }
-   ]
+   ],
+   "accessed_parameters": [
+    "P.CMP.ETA_IS_DEMO",
+    "P.CYC.MDOT_HIST",
+    "P.CYC.SC_DEMO",
+    "P.CYC.SC_HIST",
+    "P.CYC.SH_DEMO",
+    "P.CYC.SH_HIST",
+    "P.CYC.TC_HIST",
+    "P.CYC.TE_HIST"
+   ],
+   "dependency_fingerprint": "471c0d182cb6accc4fea932537a8733a8ab818e22bf32c840e4196bda92cde6e"
   },
   "C02": {
    "case_id": "C02",
@@ -1505,7 +1516,49 @@
      "version": "1",
      "notes": ""
     }
-   ]
+   ],
+   "accessed_parameters": [
+    "C02.DEMO_MW",
+    "C02.DEMO_TIN",
+    "C02.DEMO_TOUT",
+    "C02.TC_COND_FWD",
+    "C02.T_EVAP_IN",
+    "P.CMP.ETA_EM_DEMO",
+    "P.CMP.ETA_IS_DEMO",
+    "P.CMP.ETA_V_DEMO",
+    "P.CMP.FREQ_DEMO",
+    "P.CMP.F_MAX",
+    "P.CMP.F_MIN",
+    "P.CMP.REV_PER_HZ",
+    "P.CMP.VD",
+    "P.COND.LMTD_DESIGN",
+    "P.COND.Q_DESIGN",
+    "P.COND.UA",
+    "P.CW.FLOW_60HZ",
+    "P.CYC.SC_DEMO",
+    "P.CYC.SH_DEMO",
+    "P.CYC.TC_HIST",
+    "P.CYC.TE_HIST",
+    "P.EVAP.UA",
+    "P.FREEZE.WARN",
+    "P.HW.FLOW_RATED",
+    "P.HW.T_QUASI",
+    "P.PUMP.ETA",
+    "P.PUMP.HEAD_RATED",
+    "P.PUMP.I60",
+    "P.PUMP.PF",
+    "P.PUMP.V60",
+    "P.T811.AIR_FLOW",
+    "P.T811.AIR_IN_RH",
+    "P.T811.AIR_IN_T",
+    "P.T811.AIR_OUT_RH",
+    "P.T811.AIR_OUT_T",
+    "P.T811.WATER_IN",
+    "P.T811.WATER_OUT",
+    "P.W.CP",
+    "P.W.RHO"
+   ],
+   "dependency_fingerprint": "c1291d3644ee972a1077f01d0724ebb3f1181f022e2f4bdd4f82722215dbbd7b"
   },
   "C03": {
    "case_id": "C03",
@@ -1923,7 +1976,37 @@
      ]
     }
    },
-   "parameters_used": []
+   "parameters_used": [],
+   "accessed_parameters": [
+    "C03.CW.D",
+    "C03.CW.K",
+    "C03.CW.L",
+    "C03.DIS.D",
+    "C03.DIS.K",
+    "C03.DIS.L",
+    "C03.LIQ.D",
+    "C03.LIQ.DZ",
+    "C03.LIQ.K",
+    "C03.LIQ.L",
+    "C03.MAXDP.SUC",
+    "C03.MAXV.SUC",
+    "C03.MINV.SUC",
+    "C03.ROUGH.CU",
+    "C03.ROUGH.STEEL",
+    "C03.SUC.D",
+    "C03.SUC.K",
+    "C03.SUC.L",
+    "C03.TP.D",
+    "C03.TP.L",
+    "C03.V.D",
+    "C03.V.F",
+    "C03.V.K",
+    "C03.V.L",
+    "C03.V.M",
+    "C03.V.RHO",
+    "P.CW.FLOW_60HZ"
+   ],
+   "dependency_fingerprint": "40d087f29a39858bcb11e57799e38964ef23f40afac1611bd62dd1c609b9ac6d"
   },
   "C04": {
    "case_id": "C04",
@@ -2343,7 +2426,27 @@
     },
     "mass_flow_vs_inventory_note": "冷媒質量流率 0.072 kg/s 與存量（kg）為不同物理量；存量只由 ρ×V 計算。"
    },
-   "parameters_used": []
+   "parameters_used": [],
+   "accessed_parameters": [
+    "C04.COND.F_DSH",
+    "C04.COND.F_TP",
+    "C04.COND.V",
+    "C04.EVAP.F_TP",
+    "C04.EVAP.V",
+    "C04.HEM.RHOG",
+    "C04.HEM.RHOL",
+    "C04.HEM.V",
+    "C04.HEM.X",
+    "C04.RECEIVER.V",
+    "C04.RECEIVER.V_HIGH",
+    "C04.RECEIVER.V_LOW",
+    "C04.V.D",
+    "C04.V.L",
+    "C04.V.RHO",
+    "P.CMP.SHELL_VOLUME",
+    "P.CMP.SHELL_VOLUME_DEMO"
+   ],
+   "dependency_fingerprint": "889d8201fcfa069ce2bacfc04c5dc08ce7232ef8a2bad826ee0c8c598d9f9a79"
   },
   "C05": {
    "case_id": "C05",
@@ -11238,7 +11341,49 @@
      "version": "1",
      "notes": ""
     }
-   ]
+   ],
+   "accessed_parameters": [
+    "P.AIR.CP",
+    "P.AMB.T",
+    "P.CMP.ETA_EM_DEMO",
+    "P.CMP.ETA_IS_DEMO",
+    "P.CMP.ETA_V_DEMO",
+    "P.CMP.FREQ_DEMO",
+    "P.CMP.F_MAX",
+    "P.CMP.F_MIN",
+    "P.CMP.REV_PER_HZ",
+    "P.CMP.VD",
+    "P.COND.UA",
+    "P.CW.FLOW_60HZ",
+    "P.CW.T_QUASI",
+    "P.CYC.SC_DEMO",
+    "P.CYC.SH_DEMO",
+    "P.EVAP.UA",
+    "P.FCU.AIR_FLOW_DEMO",
+    "P.FCU.AIR_IN_DEMO",
+    "P.FCU.AIR_RH_DEMO",
+    "P.FCU.CP_MA_DEMO",
+    "P.FCU.FAN_POWER",
+    "P.FCU.UA_DEMO",
+    "P.FREEZE.WARN",
+    "P.HOT.LOAD_SINK_DEMO",
+    "P.HOT.LOAD_UA_DEMO",
+    "P.HPUMP.HEAD_RATED",
+    "P.HW.FLOW_RATED",
+    "P.HW.T_QUASI",
+    "P.OUT.AIR_FLOW",
+    "P.OUT.AIR_IN_ASSUMED",
+    "P.OUT.FAN_POWER",
+    "P.OUT.UA",
+    "P.PUMP.HEAD_RATED",
+    "P.PUMP.PF_SCENARIO",
+    "P.PUMP.S60",
+    "P.TANK.UA",
+    "P.TANK.VOLUME",
+    "P.W.CP",
+    "P.W.RHO"
+   ],
+   "dependency_fingerprint": "8218ee818490a851438e0e604dc672aa69e821340a8bc7dd029d2890ab066b72"
   },
   "C06": {
    "case_id": "C06",
@@ -13668,7 +13813,19 @@
      "q_out_w": 14477.120702936785
     }
    },
-   "parameters_used": []
+   "parameters_used": [],
+   "accessed_parameters": [
+    "C06.DT",
+    "C06.DURATION",
+    "C06.MIN_T",
+    "C06.QIN",
+    "C06.QOUT",
+    "C06.T0",
+    "P.TANK.VOLUME",
+    "P.W.CP",
+    "P.W.RHO"
+   ],
+   "dependency_fingerprint": "02804df4120a9932e0b9b0eefdf56c417937571be315d740bb4a4acbffabf5d6"
   },
   "C07": {
    "case_id": "C07",
@@ -14995,7 +15152,12 @@
      ]
     }
    },
-   "parameters_used": []
+   "parameters_used": [],
+   "accessed_parameters": [
+    "P.PUMP.PF_SCENARIO",
+    "P.PUMP.S60"
+   ],
+   "dependency_fingerprint": "f44fb188a23d744958afa137266fc5a983a2f9f3b0c3a09e57c7b8eab371ac11"
   },
   "C08": {
    "case_id": "C08",
@@ -15154,7 +15316,49 @@
      "舊模型 COP 1.2–1.7 為假設房間與假設參數下的模擬值，不作為擬合目標"
     ]
    },
-   "parameters_used": []
+   "parameters_used": [],
+   "accessed_parameters": [
+    "P.CMP.ETA_IS_IDEAL",
+    "P.CMP.RATED_F_ASSUMED",
+    "P.CMP.RATED_PEL",
+    "P.CMP.RATED_QE",
+    "P.CMP.RATED_SC_ASSUMED",
+    "P.CMP.RATED_SH_ASSUMED",
+    "P.CMP.RATED_TC_ASSUMED",
+    "P.CMP.RATED_TE_ASSUMED",
+    "P.CMP.REV_PER_HZ",
+    "P.CMP.SHELL_VOLUME",
+    "P.CMP.VD",
+    "P.COND.LMTD_DESIGN",
+    "P.COND.Q_DESIGN",
+    "P.CW.FLOW_60HZ",
+    "P.CYC.COPH_HIST",
+    "P.CYC.MDOT_HIST",
+    "P.CYC.QC_SPEC_HIST",
+    "P.CYC.SC_HIST",
+    "P.CYC.SH_HIST",
+    "P.CYC.TC_HIST",
+    "P.CYC.TE_HIST",
+    "P.CYC.W_HIST",
+    "P.FCU.FAN_POWER",
+    "P.OUT.AIR_IN_ASSUMED",
+    "P.OUT.FAN_POWER",
+    "P.OUT.Q_RATED",
+    "P.PUMP.ETA",
+    "P.PUMP.I60",
+    "P.PUMP.PF",
+    "P.PUMP.S60",
+    "P.PUMP.V60",
+    "P.T811.AIR_FLOW",
+    "P.T811.AIR_IN_RH",
+    "P.T811.AIR_IN_T",
+    "P.T811.AIR_OUT_RH",
+    "P.T811.AIR_OUT_T",
+    "P.T811.WATER_IN",
+    "P.T811.WATER_OUT",
+    "P.W.CP"
+   ],
+   "dependency_fingerprint": "329dcb5f961f7378b1f55adb63b4a8a77d4a86002d962fd3f14587e5055ef88c"
   }
  }
 }

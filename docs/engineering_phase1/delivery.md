@@ -13,8 +13,8 @@
 | WP4 | 管路（單相、兩相均相流、反向選管、最大長度）、冷媒存量（C03、C04） | 完成；存量依資料只能給部分小計或上下限 |
 | WP5 | 模型 B 共同運轉點：準穩態與整體穩態；水冷與氣冷示範拓樸；COP 依邊界分列（C05） | 完成；COP 多為部分邊界 |
 | WP6 | 水桶時間響應（C06）、敏感度（C07）、歷史比對（C08） | 完成；C08 只屬內部一致性／條件式校正 |
-| WP7 | Flet 工程頁、執行腳本、四份老師文件（MD＋PDF） | 完成；只測網頁模式 |
-| WP8 | 測試、三輪審查 | 完成（自審清單，未用獨立審查）；見 [implementation_review.md](implementation_review.md) |
+| WP7 | Flet 工程頁、執行腳本、四份老師文件（MD＋PDF） | 完成；只測網頁模式；介面已依追加規格改為八分頁（見下節） |
+| WP8 | 測試、三輪審查 | 完成（初版自審；UI 追加開發另做三輪獨立審查）；見 [implementation_review.md](implementation_review.md) |
 
 ## 命令與結果
 
@@ -29,8 +29,26 @@ uv run pytest -q
 | 執行腳本 | 8 個案例全部 success；約 1 分鐘 |
 | 驗證矩陣 | 98 列：通過 95、未通過 0、待驗證 3（V01 兩列 CoolProp 壓力、V11 泵實功率） |
 | 人工核對 | 全部「未核對」 |
-| 測試 | 871 passed |
+| 測試 | 895 passed（含 UI 追加開發新增測試） |
 | 乾淨環境重現 | 與參考執行 5,386 個浮點值在 rel 1e-9 內一致 |
+
+## UI 追加開發（工程建模與驗證：八分頁）
+
+架構、共用狀態、重用清單與限制詳見 [ui_architecture.md](ui_architecture.md)。
+
+| 項目 | 結果 |
+|---|---|
+| 側欄入口 | 只有一個「工程建模與驗證」；舊路由移除，第二階段尚未建立頁面 |
+| 分頁 | 01 系統總覽、02 設備參數、03 設備模型、04 管路設計、05 冷媒存量、06 穩態求解、07 計算驗證、08 研究分析 |
+| 共用案例 | 全部分頁讀同一個 `EngineeringSession`；修改參數後受影響結果標示「參數已變更，需重新計算」 |
+| 增量計算 | 依實際讀取參數的依賴指紋判斷；改 C03 管徑只重算 C03＋C04 |
+| 背景計算 | 執行世代 token＋工作案例 ID；舊工作完成不會覆寫新案例；前一案例未收尾時拒絕重疊計算 |
+| 測試 | `tests/engineering/test_workspace_ui.py` 24 項；完整回歸 895 passed（`uv run pytest -q`，約 2 分 16 秒） |
+| 效能（無頭） | 完整計算 43.6 s；改 C03 參數後增量 0.16 s；Trace 一頁 30 步 3.5 ms；圖表首次 0.10–0.57 s、快取 < 0.1 ms；分頁第二次切換 0.1–0.2 ms（[ui_performance_headless.json](ui_performance_headless.json)） |
+| 效能（瀏覽器） | 載入 1.85 s；完整計算 53.6 s；分頁第一次切換伺服端 6–41 ms、第二次 0.4–1.2 ms（[ui_performance_browser.json](ui_performance_browser.json)） |
+| 截圖 | [ui_screenshots/](ui_screenshots/)：22 張，八分頁、編輯表單、過期提示、增量重算後畫面 |
+| 審查 | 三輪獨立審查（子 agent）與處理結果見 [implementation_review.md](implementation_review.md) |
+| 狀態 | **PARTIAL**：只測網頁模式；桌面模式未測；人工核對未進行 |
 
 ## 主要結果（示範參數，非實機值）
 
@@ -48,7 +66,7 @@ uv run pytest -q
 
 ## 入庫內容
 
-- 程式：`domain/engineering/`、`application/engineering/`、`infrastructure/engineering_reports/`、`Flet_ui/engineering/`、`Flet_ui/ui/views/engineering_view.py`、`scripts/run_engineering_phase1.py`、`tests/engineering/`。
+- 程式：`domain/engineering/`、`application/engineering/`、`infrastructure/engineering_reports/`、`Flet_ui/engineering/`、`Flet_ui/ui/views/engineering/`（八分頁元件）、`scripts/run_engineering_phase1.py`、`tests/engineering/`。
 - 輸入：版本化案例 C01–C08 與全域參數。
 - 文件：本目錄的開發文件、參考執行 [reference_run/](reference_run/)（含四份老師文件與圖表）、介面截圖 [ui_screenshots/](ui_screenshots/)。
 - `outputs/` 不入版控。
@@ -65,6 +83,6 @@ uv run pytest -q
 
 ## 狀態
 
-- 軟體：**PARTIAL**（功能與測試完成；缺獨立審查、人工核對未進行、桌面模式未測）。
+- 軟體：**PARTIAL**（功能與測試完成；人工核對未進行、桌面模式未測）。
 - 模型：**未經實機驗證**。
 - PR #17：未修改、未合併、未關閉。本分支未開 PR。

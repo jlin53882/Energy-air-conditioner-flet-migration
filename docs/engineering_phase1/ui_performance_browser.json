@@ -1,0 +1,81 @@
+{
+ "app_load_wall_s": 1.85,
+ "open_engineering_wall_s": 0.052,
+ "open_engineering_server_s": 0.0005,
+ "full_run_wall_s": 53.59,
+ "first_switch": {
+  "parameters": {
+   "wall_s": 0.052,
+   "server_s": 0.0413
+  },
+  "equipment": {
+   "wall_s": 0.053,
+   "server_s": 0.0154
+  },
+  "piping": {
+   "wall_s": 0.051,
+   "server_s": 0.018
+  },
+  "charge": {
+   "wall_s": 0.051,
+   "server_s": 0.0058
+  },
+  "steady": {
+   "wall_s": 0.051,
+   "server_s": 0.0194
+  },
+  "verification": {
+   "wall_s": 0.051,
+   "server_s": 0.0262
+  },
+  "analysis": {
+   "wall_s": 0.051,
+   "server_s": 0.0101
+  },
+  "overview": {
+   "wall_s": 0.05,
+   "server_s": 0.0004
+  }
+ },
+ "second_switch": {
+  "parameters": {
+   "wall_s": 0.05,
+   "server_s": 0.0006
+  },
+  "equipment": {
+   "wall_s": 0.052,
+   "server_s": 0.0005
+  },
+  "piping": {
+   "wall_s": 0.051,
+   "server_s": 0.0004
+  },
+  "charge": {
+   "wall_s": 0.051,
+   "server_s": 0.0009
+  },
+  "steady": {
+   "wall_s": 0.05,
+   "server_s": 0.0012
+  },
+  "verification": {
+   "wall_s": 0.051,
+   "server_s": 0.0005
+  },
+  "analysis": {
+   "wall_s": 0.051,
+   "server_s": 0.0006
+  },
+  "overview": {
+   "wall_s": 0.051,
+   "server_s": 0.0006
+  }
+ },
+ "trace_open_wall_s": 0.051,
+ "trace_open_server_s": 0.0102,
+ "matrix_open_server_s": 0.0184,
+ "edit_apply_wall_s": 0.051,
+ "edit_apply_server_rerender_s": 0.0072,
+ "incremental_run_wall_s": 47.857,
+ "incremental_run_log": "run C01,C02,C03,C04,C05,C06,C07 accepted=True 47.830 s"
+}

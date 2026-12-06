@@ -1,0 +1,85 @@
+"""04 管路設計：冷媒與水側管段、管徑、長度、流速、雷諾數、壓降、反向選管與最大長度（C03）。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import flet as ft
+
+from .context import EngineeringTab
+from .parameter_editor import ParameterEditor
+from .presentation import fmt, quantity
+from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, stale_notice, warnings_block
+
+SEGMENTS = (("liquid_line", "液管"), ("suction_line", "吸氣管"), ("discharge_line", "排氣管"), ("chilled_water_line", "冰水管"),
+            ("spec_suction_demo", "吸氣管（指定 f 示範）"))
+
+
+def _q(key: str, value: Any) -> str:
+    shown, unit = quantity(key, value, 4)
+    return f"{shown} {unit}".strip()
+
+
+class PipingTab(EngineeringTab):
+    """管路設計。"""
+
+    key, title, icon = "piping", "管路設計", ft.Icons.LINEAR_SCALE
+    cases = ("C03",)
+
+    def __init__(self, ctx: Any) -> None:
+        super().__init__(ctx)
+        self.show_params = False
+
+    def _toggle(self, _e: Any) -> None:
+        self.show_params = not self.show_params
+        self.touch()
+
+    def render(self) -> list[ft.Control]:
+        s = self.session
+        head = [ft.Row([button("計算 C03（必要時含 C01）", lambda _e: self.ctx.request_run(("C03",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
+                               disabled=s.running)], wrap=True),
+                caption("單相管段：Darcy-Weisbach＋Colebrook／64/Re；兩相管段：均相流（條件式估算）。管長、K 值為示範情境。")]
+        params = card("C03 管路參數（管徑、長度、粗糙度、局部損失）",
+                      ft.Row([button("隱藏參數" if self.show_params else "顯示並修改管路參數", self._toggle, icon=ft.Icons.TUNE)]),
+                      *([ParameterEditor(self.ctx, ("C03",), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
+        if (n := stale_notice(self.ctx, ("C03",))) is not None:
+            return [*head, n, params]
+        r = s.case_results("C03") or {}
+        rows, warns = [], []
+        for key, name in SEGMENTS:
+            seg = r.get(key)
+            if not seg:
+                continue
+            rows.append([name, seg["segment_id"], _q("area_m2", seg["area_m2"]), _q("volume_m3", seg["volume_m3"]),
+                         _q("velocity_m_s", seg["velocity_m_s"]), fmt(seg["reynolds"], 6), seg["regime"], fmt(seg["friction_factor"], 4),
+                         _q("dp_friction_pa", seg["dp_friction_pa"]), _q("dp_minor_pa", seg["dp_minor_pa"]),
+                         _q("dp_elevation_pa", seg["dp_elevation_pa"]), _q("dp_total_pa", seg["dp_total_pa"]),
+                         _q("saturation_temperature_drop_k", seg["saturation_temperature_drop_k"])])
+            warns += seg.get("warnings", [])
+        tp = r.get("two_phase_line", {})
+        profile = [[str(p["index"]), _q("p_in_pa", p["p_in_pa"]), _q("p_out_pa", p["p_out_pa"]), fmt(p["x"], 5), fmt(p["rho_h"], 5),
+                    fmt(p["dp_f"], 5), fmt(p["dp_a"], 5), fmt(p["dp_z"], 5)] for p in tp.get("profile", [])]
+        sizing = r.get("suction_sizing", {})
+        size_rows = [[x["label"], _q("inner_diameter_m", x["inner_diameter_m"]), _q("velocity_m_s", x["velocity_m_s"]),
+                      _q("dp_total_pa", x["dp_total_pa"]), "可行" if x["feasible"] else "不可行", x["reason"] or "—"] for x in sizing.get("rows", [])]
+        infeasible = r.get("suction_sizing_infeasible", {})
+        scan = [[p["scenario"], _q("length_m", p["length_m"]), p["diameter_label"], _q("velocity_m_s", p["velocity_m_s"]),
+                 _q("dp_total_pa", p["dp_total_pa"]), _q("mass_kg", p["mass_kg"])] for p in r.get("suction_scan", [])]
+        return [
+            *head,
+            card("管段計算結果", PagedTable(["管段", "ID", "截面積", "內容積", "流速", "Re", "流態", "f", "摩擦 Δp", "局部 Δp", "高差 Δp", "總 Δp", "ΔT_sat"],
+                                         rows, [100, 50, 85, 85, 72, 68, 80, 52, 78, 74, 74, 74, 70]),
+                 warnings_block(sorted(set(warns))), icon=ft.Icons.LINEAR_SCALE),
+            card(f"兩相管段 {tp.get('segment_id', '')}（均相流）", caption(f"{tp.get('message', '')}；可靠：{fmt(tp.get('reliable'))}；"
+                                                                      f"總 Δp {_q('dp_total_pa', tp.get('dp_total_pa'))}；"
+                                                                      f"乾度 {fmt(tp.get('inlet_quality'), 5)} → {fmt(tp.get('outlet_quality'), 5)}"),
+                 PagedTable(["分段", "P_in", "P_out", "x", "ρ_h [kg/m³]", "Δp_f [Pa]", "Δp_a [Pa]", "Δp_z [Pa]"], profile,
+                            [40, 110, 110, 80, 100, 90, 90, 90]), icon=ft.Icons.BUBBLE_CHART_OUTLINED),
+            card("反向設計：吸氣管選管與最大長度", caption(sizing.get("message", "")),
+                 PagedTable(["管規", "內徑", "流速", "總 Δp", "判定", "理由"], size_rows, [120, 100, 100, 100, 60, 260]),
+                 caption(f"最大允許長度（吸氣管）：{_q('length_m', r.get('suction_max_length_m'))}；"
+                         f"嚴格條件情境：{infeasible.get('message', '—')}"), icon=ft.Icons.SWAP_VERT),
+            card("吸氣管情境掃描", PagedTable(["情境", "管長", "管規", "流速", "總 Δp", "冷媒質量"], scan, [120, 80, 120, 100, 100, 100]),
+                 FigureSlot(self.ctx, "C03_scan"), icon=ft.Icons.SHOW_CHART),
+            FullResultView(r, " C03 完整結果"), params,
+        ]

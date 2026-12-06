@@ -37,3 +37,59 @@ def props(service):
 
     trace = CalculationTrace("T")
     return TracedPropertyProvider(service.state_service, trace), trace
+
+
+class MemoryStore:
+    """記憶體 JSON 文件存取（含 names）。"""
+
+    def __init__(self):
+        self.docs = {}
+
+    def read(self, name):
+        return copy.deepcopy(self.docs.get(name))
+
+    def write(self, name, document):
+        self.docs[name] = copy.deepcopy(dict(document))
+
+    def names(self, prefix=""):
+        return sorted(n for n in self.docs if n.startswith(prefix))
+
+
+class ImmediateRunner:
+    """同步執行器（測試用）：立即執行並回呼。"""
+
+    def __init__(self):
+        self.submitted = 0
+
+    def submit(self, work, on_done):
+        from Flet_ui.ui.calculation_runner import run_work
+
+        self.submitted += 1
+        on_done(run_work(work))
+
+
+@pytest.fixture()
+def make_session(service, inputs, full_run):
+    """建立工作階段。``real=False``：執行函式直接回傳 full_run 的結果（不重算）；``real=True``：真實增量計算。"""
+    from application.engineering.session import EngineeringSession
+    from application.engineering.verification import build_verification
+
+    reference = [r for r in full_run["rows"] if r.verification_id == "V01"]
+
+    def factory(*, real=False, export_fn=None, figure_fn=None, figure_deps=None):
+        params, cases = copy.deepcopy(inputs[0]), copy.deepcopy(inputs[1])
+        calls = []
+
+        def run(p, c, case_ids, previous, progress, cancelled):
+            calls.append(tuple(case_ids))
+            if real:
+                return service.run_cases(p, c, case_ids, previous, progress=progress, cancelled=cancelled)
+            return {k: full_run["outcomes"][k] for k in case_ids}
+
+        session = EngineeringSession(params, cases, run, lambda outs, _cases: build_verification(outs, list(reference)),
+                                     export_fn or (lambda *a: {"run_dir": "x", "reports": {}, "figures": {}, "warnings": []}),
+                                     MemoryStore(), figure_fn=figure_fn, figure_deps=figure_deps or {})
+        session.run_calls = calls
+        return session
+
+    return factory

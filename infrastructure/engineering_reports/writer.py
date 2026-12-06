@@ -116,7 +116,8 @@ def tank_csv(outcomes: Mapping[str, Any]) -> str:
 def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], input_snapshot: Mapping[str, Any],
               outcomes: Mapping[str, Any], verification: list[Any], registry: Any, cycle_diagram: CycleDiagram | None,
               make_pdf: bool = True, progress: Callable[[str], None] | None = None,
-              manual_checks: ManualCheckBook | None = None) -> dict[str, Any]:
+              manual_checks: ManualCheckBook | None = None,
+              row_fingerprint: Callable[[Any], str] | None = None) -> dict[str, Any]:
     """寫出一次執行的全部成果。
 
 參數：
@@ -131,6 +132,7 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
     make_pdf: 是否產生 PDF。
     progress: 進度回呼。
     manual_checks: 人工核對紀錄。
+    row_fingerprint: 驗證列 → 人工核對綁定的指紋（UI 工作階段提供；None 時用整體輸入指紋）。
 
 回傳：
     寫出摘要（路徑、PDF 統計、警示）。"""
@@ -149,9 +151,10 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
     atomic_write(run_dir / "calculation_trace.json", dump_json({k: o.trace.to_dict() for k, o in outcomes.items()}))
     book = manual_checks or ManualCheckBook()
     fp = metadata.get("input_fingerprint", "")
+    row_fp = row_fingerprint or (lambda _r: fp)
     atomic_write(run_dir / "verification_results.json", dump_json({
         "schema_version": VERIFICATION_SCHEMA_VERSION, "metadata": metadata, "summary": summary,
-        "rows": [{**to_jsonable(r), "manual_check": book.status_for(r, fp)} for r in verification]}))
+        "rows": [{**to_jsonable(r), "manual_check": book.status_for(r, row_fp(r))} for r in verification]}))
     atomic_write(run_dir / "sensitivity.csv", sensitivity_csv(outcomes))
     atomic_write(run_dir / "tank_response.csv", tank_csv(outcomes))
     say("產生圖表")

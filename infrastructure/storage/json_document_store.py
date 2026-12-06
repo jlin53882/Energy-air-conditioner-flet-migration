@@ -115,3 +115,16 @@ class JsonDocumentStore:
         except BaseException:
             Path(temp_name).unlink(missing_ok=True)
             raise
+
+    def names(self, prefix: str = "") -> list[str]:
+        """列出已保存、名稱合法且以 ``prefix`` 開頭的文件名稱（排序）。
+
+參數：
+    prefix: 名稱前綴。
+
+回傳：
+    名稱清單；資料夾不存在時為空清單。"""
+        if not self.root.is_dir():
+            return []
+        return sorted(p.stem for p in self.root.glob("*.json")
+                      if _DOCUMENT_NAME.fullmatch(p.stem) and p.stem.startswith(prefix))

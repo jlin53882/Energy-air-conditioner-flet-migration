@@ -45,7 +45,37 @@ def test_infrastructure_reports_do_not_import_ui():
         assert not any(n.startswith(("Flet_ui", "flet")) for n in _imports(path)), path
 
 
-def test_engineering_view_does_not_import_formula_or_model_modules():
-    names = _imports(ROOT / "Flet_ui" / "ui" / "views" / "engineering_view.py")
-    assert not any(n.startswith(("domain.engineering.formulas", "domain.engineering.system", "domain.engineering.cycle",
-                                 "domain.engineering.equipment", "CoolProp")) for n in names), names
+UI_PACKAGE = ROOT / "Flet_ui" / "ui" / "views" / "engineering"
+# UI 只允許讀取 Trace 型別、單位換算與 application 層；不得匯入模型、公式、物性、數值或繪圖模組。
+UI_FORBIDDEN = ("domain.engineering.formulas", "domain.engineering.system", "domain.engineering.cycle", "domain.engineering.equipment",
+                "domain.engineering.piping", "domain.engineering.charge", "domain.engineering.tank", "domain.engineering.sensitivity",
+                "domain.engineering.properties", "domain.refrigeration", "domain.thermodynamics", "domain.psychrometrics",
+                "application.engineering.runner", "infrastructure", "CoolProp", "numpy", "scipy", "sympy", "matplotlib", "math.")
+
+
+def test_engineering_ui_package_does_not_import_formula_model_or_rendering_modules():
+    files = sorted(UI_PACKAGE.glob("*.py"))
+    assert len(files) >= 13
+    for path in files:
+        names = _imports(path)
+        assert not any(n.startswith(UI_FORBIDDEN) or n in {"numpy", "scipy", "sympy", "CoolProp"} for n in names), (path.name, names)
+
+
+def test_engineering_ui_contains_no_physical_constants_or_engineering_formulas():
+    """UI 檔案不得出現物理常數或工程算式（273.15、4186、9.81、π、log、sqrt、exp…）；換算一律經單位轉換器。"""
+    import re
+
+    pattern = re.compile(r"273\.15|4186|4\.186|9\.80?6?|\bpi\b|math\.(log|sqrt|exp|pi)|\*\*\s*0\.5|np\.|sp\.")
+    scaling = re.compile(r"[*/]\s*(100|1000|1e3|1e-3)(\.0)?\b")
+    for path in sorted(UI_PACKAGE.glob("*.py")):
+        code = "\n".join(line.split("#")[0] for line in path.read_text(encoding="utf-8").splitlines())
+        assert not pattern.search(code), (path.name, pattern.search(code))
+        if path.name != "presentation.py":  # 顯示縮放（W→kW、比值→%）只集中在 presentation.py
+            assert not scaling.search(code), (path.name, scaling.search(code))
+
+
+def test_engineering_ui_is_split_into_components():
+    sizes = {p.name: len(p.read_text(encoding="utf-8").splitlines()) for p in UI_PACKAGE.glob("*.py")}
+    assert {f"tab_{n}.py" for n in ("overview", "parameters", "equipment", "piping", "charge", "steady", "verification", "analysis")} <= set(sizes)
+    assert max(sizes.values()) < 400, sizes  # 不得集中在單一大型 View
+    assert not (ROOT / "Flet_ui" / "ui" / "views" / "engineering_view.py").exists()

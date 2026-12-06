@@ -1,22 +1,44 @@
-"""第一階段工程頁的工作階段：輸入編輯、執行、結果過期判斷、人工核對、存檔／載入與匯出。
+"""工程建模與驗證頁的共用工程案例狀態：輸入、增量執行、案例層級的結果失效、人工核對、快取、存檔／載入與匯出。
 
-UI 只呈現本物件的狀態與呼叫其方法，不重算任何公式。執行、匯出與檔案存取皆由組合根注入，
-因此本模組可在無 Flet 環境下測試。
+八個 UI 分頁共用同一個 :class:`EngineeringSession`；UI 只呈現本物件的狀態並呼叫其方法，不重算任何公式。
+
+結果失效（依賴追蹤）
+    每個案例結果記錄「計算實際讀取的參數」與上游案例的依賴指紋（見 :func:`~application.engineering.cases.dependency_fingerprint`）。
+    以目前輸入重算同一指紋，若不同則該案例「參數已變更，需重新計算」；下游案例透過上游指紋連帶失效。
+    沒被讀取的參數改變不影響結果，因此不會讓無關案例失效。
+
+增量執行與世代
+    ``begin_run`` 只挑選失效或未執行的案例（加上其失效的上游），在背景執行後以 ``commit`` 併回。
+    每次執行有遞增的 token，並記下開始時的工作案例 ID；載入／新建案例或較新的執行開始後，舊執行的結果一律丟棄，
+    不會覆蓋目前案例。執行期間若參數又被修改，併回的結果依指紋自動顯示為失效，不會被當成有效結果。
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping
+import re
+import threading
+import uuid
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from domain.engineering.parameters import CaseKind, Parameter, ParameterRegistry, SourceType
 
-from .cases import CASE_IDS, fingerprint
+from .cases import CASE_DEPENDENCIES, CASE_IDS, CaseDocument, MISSING_UPSTREAM, dependency_fingerprint, fingerprint
 from .verification import MANUAL_STATES, ManualCheckBook, ManualCheckRecord, VerificationRow
 
-SESSION_SCHEMA_VERSION = "engineering-session/1.0"
+SESSION_SCHEMA_VERSION = "engineering-session/1.1"
+_ACCEPTED_SCHEMAS = {"engineering-session/1.0", SESSION_SCHEMA_VERSION}
+CASE_STORE_PREFIX = "engcase_"
+DEFAULT_CASE_KEY = "default"
+_CASE_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
+# 同一程序內重算時，CoolProp 閃蒸迭代受呼叫歷史影響，物性值約有 1e-13–1e-12 的相對差；
+# 經相減的差值欄位（例如「模型 − 歷史」）可放大到約 1e-7。重現比對採相對容差 1e-6（遠小於任何參數修改造成的變化）。
+REPRO_REL_TOL = 1e-6
+
+NOT_RUN, VALID, STALE = "not_run", "valid", "stale"
+VALIDITY_LABELS = {NOT_RUN: "尚未計算", VALID: "有效", STALE: "參數已變更，需重新計算"}
 
 
 class DocumentStore(Protocol):
@@ -27,50 +49,169 @@ class DocumentStore(Protocol):
     def write(self, name: str, document: Mapping[str, object]) -> None: ...
 
 
-RunFn = Callable[[dict[str, Any], dict[str, Any], Callable[[str], None], Callable[[], bool]], tuple[dict[str, Any], list[VerificationRow]]]
-ExportFn = Callable[[dict[str, Any], dict[str, Any], dict[str, Any], list[VerificationRow], ManualCheckBook, Callable[[str], None]], dict[str, Any]]
+RunFn = Callable[[dict[str, Any], dict[str, Any], tuple[str, ...], dict[str, Any], Callable[[str], None], Callable[[], bool]],
+                 dict[str, Any]]
+VerifyFn = Callable[[dict[str, Any], dict[str, Any]], list[VerificationRow]]  # (結果, 案例文件)
+ExportFn = Callable[..., dict[str, Any]]
+FigureFn = Callable[[str, dict[str, Any]], "bytes | None"]
 
 
 @dataclass
-class RunSnapshot:
-    """一次執行的結果與其輸入指紋。"""
+class RunJob:
+    """一次背景執行（只持有輸入快照，不碰 UI）。"""
 
-    fingerprint: str
-    outcomes: dict[str, Any]
-    verification: list[VerificationRow]
+    token: int
+    workspace_id: str
+    targets: tuple[str, ...]
+    params: dict[str, Any]
+    cases: dict[str, Any]
+    previous: dict[str, Any]
+    cancelled: bool = False
+    progress_case: str = ""
+
+
+@dataclass
+class CommitResult:
+    """併回結果。``accepted`` 為 False 時結果已被丟棄（過期執行）。"""
+
+    accepted: bool
+    ran: tuple[str, ...]
+    reason: str = ""
 
 
 @dataclass
 class EngineeringSession:
-    """工程頁狀態。"""
+    """單一工程案例的共用狀態（八個分頁共用）。"""
 
     params: dict[str, Any]
     cases: dict[str, Any]
     run_fn: RunFn
+    verify_fn: VerifyFn
     export_fn: ExportFn
     store: DocumentStore | None = None
+    figure_fn: FigureFn | None = None
+    figure_deps: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    formula_image_fn: Callable[[str], "bytes | None"] | None = None
     manual: ManualCheckBook = field(default_factory=ManualCheckBook)
-    last_run: RunSnapshot | None = None
     edits: list[dict[str, Any]] = field(default_factory=list)
-    _cancel: bool = False
+    case_key: str = DEFAULT_CASE_KEY
+    case_title: str = "示範案例（第一階段預設輸入）"
+    outcomes: dict[str, Any] = field(default_factory=dict)
+    verification: list[VerificationRow] = field(default_factory=list)
+    saved_result_digests: dict[str, Any] = field(default_factory=dict)
+    workspace_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    revision: int = 0
+    result_version: int = 0
+    _defaults: tuple[dict[str, Any], dict[str, Any]] | None = None
+    _token: int = 0
+    _active: RunJob | None = None
+    _fp_memo: tuple[tuple[int, int], dict[str, str | None]] | None = None
+    _cache: dict[tuple[Any, ...], Any] = field(default_factory=dict)
+    _formula_cache: dict[tuple[str, str], Any] = field(default_factory=dict)
+    cache_stats: dict[str, int] = field(default_factory=lambda: {"hits": 0, "misses": 0})
+    _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    # ------------------------------------------------------------ 輸入
+    def __post_init__(self) -> None:
+        """保存預設輸入（「新建案例」用）。"""
+        if self._defaults is None:
+            self._defaults = (copy.deepcopy(self.params), copy.deepcopy(self.cases))
+
+    # ------------------------------------------------------------ 指紋與失效
     @property
     def fingerprint(self) -> str:
-        """目前輸入指紋。
+        """目前全部輸入的指紋（匯出中繼資料用）。
 
 回傳：
             字串。"""
         return fingerprint(self.params, {k: self.cases[k] for k in sorted(self.cases)})
 
-    @property
-    def results_stale(self) -> bool:
-        """結果是否對應目前輸入。
+    def current_fingerprints(self) -> dict[str, str | None]:
+        """以目前輸入重算各案例的依賴指紋（未執行為 None）；依 (revision, result_version) 記憶。
 
 回傳：
-            無結果或指紋不同時 True。"""
-        return self.last_run is None or self.last_run.fingerprint != self.fingerprint
+            案例 ID → 指紋。"""
+        key = (self.revision, self.result_version)
+        if self._fp_memo is not None and self._fp_memo[0] == key:
+            return self._fp_memo[1]
+        fps: dict[str, str | None] = {}
+        for cid in CASE_DEPENDENCIES:
+            outcome = self.outcomes.get(cid)
+            if outcome is None or cid not in self.cases:
+                fps[cid] = None
+                continue
+            upstream = {d: (fps.get(d) or MISSING_UPSTREAM) if d in self.outcomes else MISSING_UPSTREAM for d in CASE_DEPENDENCIES[cid]}
+            fps[cid] = dependency_fingerprint(self.params, self.cases[cid], outcome.accessed_parameters, upstream,
+                                              outcome.presence_parameters)
+        self._fp_memo = (key, fps)
+        return fps
 
+    def case_validity(self, case_id: str) -> str:
+        """案例結果狀態：not_run／valid／stale。
+
+參數：
+            case_id: 案例 ID。
+
+回傳：
+            字串（標籤見 ``VALIDITY_LABELS``）。"""
+        outcome = self.outcomes.get(case_id)
+        if outcome is None:
+            return NOT_RUN
+        return VALID if self.current_fingerprints().get(case_id) == outcome.dependency_fingerprint else STALE
+
+    def valid_outcome(self, case_id: str) -> Any | None:
+        """有效的案例結果（失效或未執行時 None；UI 不得顯示失效結果為有效）。
+
+參數：
+            case_id: 案例 ID。
+
+回傳：
+            CaseOutcome 或 None。"""
+        return self.outcomes.get(case_id) if self.case_validity(case_id) == VALID else None
+
+    def stale_cases(self) -> list[str]:
+        """已失效的案例。
+
+回傳：
+            清單。"""
+        return [c for c in self.cases if self.case_validity(c) == STALE]
+
+    @property
+    def all_valid(self) -> bool:
+        """全部案例皆已執行且有效。
+
+回傳：
+            布林。"""
+        return all(self.case_validity(c) == VALID for c in self.cases)
+
+    @property
+    def results_stale(self) -> bool:
+        """是否有任何案例未執行或已失效。
+
+回傳：
+            布林。"""
+        return not self.all_valid
+
+    def affected_by(self, parameter_id: str, *, presence_change: bool = True) -> list[str]:
+        """修改此參數會使哪些「目前有效」的案例失效（含下游；修改前的預覽）。
+
+參數：
+            parameter_id: 參數 ID。
+            presence_change: 修改是否會改變「已知／未知」（未確定時 True，保守列出）。
+
+回傳：
+            案例 ID 清單。"""
+        hit: set[str] = set()
+        for cid in CASE_DEPENDENCIES:
+            o = self.outcomes.get(cid)
+            local = any(p["parameter_id"] == parameter_id for p in self.cases.get(cid, {}).get("parameters", []))
+            reads = o is not None and (parameter_id in o.accessed_parameters
+                                       or (presence_change and parameter_id in o.presence_parameters))
+            if reads or local or any(d in hit for d in CASE_DEPENDENCIES[cid]):
+                if o is not None:
+                    hit.add(cid)
+        return [c for c in CASE_DEPENDENCIES if c in hit and self.case_validity(c) == VALID]
+
+    # ------------------------------------------------------------ 輸入
     def case_parameters(self, case_id: str) -> list[dict[str, Any]]:
         """案例使用到的參數（綁定 + 案例專屬參數），含來源與狀態。
 
@@ -78,7 +219,7 @@ class EngineeringSession:
             case_id: 案例 ID。
 
 回傳：
-            清單（每列含 binding、parameter_id 與參數欄位）。"""
+            清單（每列含 binding、parameter_id、scope 與參數欄位）。"""
         case = self.cases[case_id]
         registry = ParameterRegistry.from_dict(self.params)
         local = {p["parameter_id"]: p for p in case.get("parameters", [])}
@@ -95,9 +236,29 @@ class EngineeringSession:
         for pid, item in local.items():
             if pid not in seen:
                 rows.append({"binding": "—", **item, "scope": "案例"})
+        outcome = self.outcomes.get(case_id)
+        if outcome is not None:  # 計算時直接以 ID 讀取、未經綁定的全域參數也列出
+            for pid in outcome.accessed_parameters:
+                if pid not in seen and pid not in local and pid in registry.parameters:
+                    seen.add(pid)
+                    rows.append({"binding": "（直接讀取）", **registry.parameters[pid].to_dict(), "scope": "全域"})
         return rows
 
-    def set_parameter(self, parameter_id: str, value: float | None, reason: str) -> None:
+    def all_parameters(self) -> list[dict[str, Any]]:
+        """全部參數（全域 + 各案例專屬），附「使用此參數的案例」。
+
+回傳：
+            清單。"""
+        users: dict[str, set[str]] = {}
+        for cid in self.cases:
+            for row in self.case_parameters(cid):
+                users.setdefault(row["parameter_id"], set()).add(cid)
+        rows = [{**p, "scope": "全域", "cases": sorted(users.get(p["parameter_id"], ()))} for p in self.params.get("parameters", [])]
+        for cid, case in self.cases.items():
+            rows += [{**p, "scope": f"案例 {cid}", "cases": [cid]} for p in case.get("parameters", [])]
+        return rows
+
+    def set_parameter(self, parameter_id: str, value: float | None, reason: str) -> list[str]:
         """修改參數值（來源改為「研究假設」並記錄理由；未知可設為 None）。
 
 參數：
@@ -106,19 +267,23 @@ class EngineeringSession:
             reason: 修改理由（必填）。
 
 回傳：
-            無。
+            因此失效的案例。
 
 引發：
-            ValueError：理由空白、參數不存在或新值超出依據範圍時。"""
+            ValueError：理由空白、參數不存在或新值不合法時。"""
         if not reason.strip():
             raise ValueError("修改參數必須填寫理由。")
+        valid_before = [c for c in self.cases if self.case_validity(c) == VALID]
         container = self._locate(parameter_id)
         original = Parameter.from_dict(container[parameter_id])
         reg = ParameterRegistry(CaseKind.USER_DEFINED, {parameter_id: original})
         updated = reg.with_value(parameter_id, value, reason=f"使用者修改：{reason.strip()}", source_type=SourceType.ASSUMPTION)
-        container[parameter_id] = updated.get(parameter_id).to_dict()
-        self._write_back(parameter_id, container[parameter_id])
+        payload = updated.get(parameter_id).to_dict()
+        Parameter.from_dict(payload)
+        self._write_back(parameter_id, payload)
         self.edits.append({"parameter_id": parameter_id, "from": original.si_value, "to": value, "reason": reason.strip()})
+        self.revision += 1
+        return [c for c in valid_before if self.case_validity(c) != VALID]
 
     def _locate(self, parameter_id: str) -> dict[str, dict[str, Any]]:
         """找到參數所在文件（回傳 ID → 參數 dict 的暫時檢視）。"""
@@ -139,32 +304,275 @@ class EngineeringSession:
                     doc["parameters"][i] = payload
                     return
 
-    # ------------------------------------------------------------ 執行
-    def run(self, progress: Callable[[str], None] | None = None) -> RunSnapshot:
-        """執行全部案例（在背景執行緒呼叫）。
+    # ------------------------------------------------------------ 執行（增量、背景、世代）
+    @property
+    def running(self) -> bool:
+        """是否有執行中的工作。
+
+回傳：
+            布林。"""
+        return self._active is not None
+
+    def plan(self, case_ids: Iterable[str] | None = None) -> tuple[str, ...]:
+        """要執行的案例：指定案例（None = 全部）中未執行或失效者，加上其未執行或失效的上游。
 
 參數：
+            case_ids: 想取得有效結果的案例。
+
+回傳：
+            依執行順序的案例 ID。"""
+        wanted = set(self.cases if case_ids is None else case_ids)
+        need: set[str] = set()
+
+        def visit(cid: str) -> None:
+            if cid in need or cid not in self.cases:
+                return
+            for dep in CASE_DEPENDENCIES[cid]:
+                visit(dep)
+            if self.case_validity(cid) != VALID or any(d in need for d in CASE_DEPENDENCIES[cid]):
+                need.add(cid)
+
+        for cid in wanted:
+            visit(cid)
+        return tuple(c for c in CASE_DEPENDENCIES if c in need)
+
+    def begin_run(self, case_ids: Iterable[str] | None = None, *, force: bool = False) -> RunJob:
+        """建立背景執行工作（在 UI 執行緒呼叫）。
+
+參數：
+            case_ids: 想取得有效結果的案例（None = 全部）。
+            force: True 時即使結果有效也重算指定案例。
+
+回傳：
+            RunJob（targets 可能為空，代表結果都有效）。
+
+引發：
+            RuntimeError：已有執行中的工作時。"""
+        with self._lock:
+            if self._active is not None:
+                if self._active.workspace_id != self.workspace_id:
+                    raise RuntimeError("前一個工作案例的計算仍在背景收尾（會在目前案例完成後停止），請稍候再計算")
+                raise RuntimeError("已有計算在執行中")
+            targets = self.plan(case_ids)
+            if force and case_ids is not None:
+                targets = tuple(c for c in CASE_DEPENDENCIES if c in set(targets) | (set(case_ids) & set(self.cases)))
+            self._token += 1
+            previous = {c: o for c, o in self.outcomes.items() if c not in targets and self.case_validity(c) == VALID}
+            job = RunJob(self._token, self.workspace_id, targets, copy.deepcopy(self.params), copy.deepcopy(self.cases), previous)
+            self._active = job if targets else None
+            return job
+
+    def execute(self, job: RunJob, progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+        """執行工作（背景執行緒；只讀 job 的快照）。
+
+參數：
+            job: 工作。
             progress: 進度回呼。
 
 回傳：
-            RunSnapshot。"""
-        self._cancel = False
-        fp = self.fingerprint
-        params, cases = copy.deepcopy(self.params), copy.deepcopy(self.cases)
-        outcomes, rows = self.run_fn(params, cases, progress or (lambda _m: None), lambda: self._cancel)
-        snapshot = RunSnapshot(fp, outcomes, rows)
-        self.last_run = snapshot
-        return snapshot
+            本次執行的案例結果。"""
+        if not job.targets:
+            return {}
+
+        def on_progress(case_id: str) -> None:
+            job.progress_case = case_id
+            if progress:
+                progress(case_id)
+
+        return self.run_fn(job.params, job.cases, job.targets, job.previous, on_progress, lambda: job.cancelled)
+
+    def commit(self, job: RunJob, fresh: Mapping[str, Any] | None, error: Exception | None = None) -> CommitResult:
+        """把背景結果併回（UI 執行緒）。舊工作或舊工作案例的結果一律丟棄。
+
+參數：
+            job: 工作。
+            fresh: 執行結果（失敗時 None）。
+            error: 執行例外。
+
+回傳：
+            CommitResult。"""
+        with self._lock:
+            if self._active is job:
+                self._active = None
+            if job.workspace_id != self.workspace_id:
+                return CommitResult(False, (), "工作案例已切換，舊案例的計算結果已丟棄")
+            if job.token != self._token:
+                return CommitResult(False, (), "已有較新的計算，舊結果已丟棄")
+            if error is not None or fresh is None:
+                return CommitResult(False, (), f"{type(error).__name__}: {error}" if error else "沒有結果")
+            if not fresh:
+                return CommitResult(True, (), "已取消，沒有案例完成" if job.cancelled else "結果皆有效，不需重新計算")
+            self.outcomes.update(fresh)
+            self.verification = self.verify_fn(self.outcomes, self.cases) if self.outcomes else []
+            self.result_version += 1
+            self._prune_cache()
+            return CommitResult(True, tuple(fresh), "已取消，部分案例未執行" if job.cancelled else "")
+
+    def run(self, progress: Callable[[str], None] | None = None, case_ids: Iterable[str] | None = None,
+            *, force: bool = False) -> CommitResult:
+        """同步執行（命令列與測試用）：begin_run → execute → commit。
+
+參數：
+            progress: 進度回呼。
+            case_ids: 想取得有效結果的案例（None = 全部）。
+            force: 強制重算指定案例。
+
+回傳：
+            CommitResult。"""
+        job = self.begin_run(case_ids, force=force)
+        try:
+            fresh = self.execute(job, progress)
+        except Exception as exc:  # noqa: BLE001 - 交給 commit 統一回報
+            return self.commit(job, None, exc)
+        return self.commit(job, fresh)
 
     def cancel(self) -> None:
-        """要求取消（在目前案例完成後停止）。
+        """要求取消目前工作（在目前案例完成後停止）。
 
 回傳：
             無。"""
-        self._cancel = True
+        if self._active is not None:
+            self._active.cancelled = True
+
+    @property
+    def progress_case(self) -> str:
+        """目前執行中的案例。
+
+回傳：
+            案例 ID 或空字串。"""
+        return self._active.progress_case if self._active is not None else ""
+
+    # ------------------------------------------------------------ 快取（圖表、衍生呈現資料）
+    def cached(self, kind: str, deps: Iterable[str], build: Callable[[Mapping[str, Any]], Any]) -> Any:
+        """依「依賴案例的目前依賴指紋」快取衍生結果；依賴未有效時不快取並回傳 None。
+
+快取鍵（指紋）與交給 ``build`` 的結果快照在同一把鎖內取得，所以背景產生期間即使有新結果併回，
+存入的值也一定對應鍵所代表的那組結果（不會把舊結果的圖存在新指紋下）。
+
+參數：
+            kind: 快取種類（例如圖名）。
+            deps: 依賴案例。
+            build: 產生函式（參數為結果快照）。
+
+回傳：
+            值或 None。"""
+        deps = tuple(deps)
+        with self._lock:
+            fps = self.current_fingerprints()
+            if any(self.case_validity(d) != VALID for d in deps):
+                return None
+            key = (kind, *[fps[d] for d in deps])
+            if key in self._cache:
+                self.cache_stats["hits"] += 1
+                return self._cache[key]
+            self.cache_stats["misses"] += 1
+            snapshot = dict(self.outcomes)
+        value = build(snapshot)
+        with self._lock:
+            self._cache[key] = value
+        return value
+
+    def case_results(self, case_id: str) -> dict[str, Any] | None:
+        """有效案例結果的 JSON 相容形式（UI 呈現用；同一結果只轉換一次）。
+
+參數：
+            case_id: 案例 ID。
+
+回傳：
+            dict；失效或未執行時 None。"""
+        from .runner import to_jsonable
+
+        if case_id not in self.outcomes:
+            return None
+        return self.cached(f"results:{case_id}", (case_id,), lambda snap: to_jsonable(snap[case_id].results))
+
+    def figure(self, name: str) -> bytes | None:
+        """取得圖表 PNG（同一組有效結果只產生一次）。可在背景執行緒呼叫。
+
+參數：
+            name: 圖名。
+
+回傳：
+            PNG bytes；依賴案例未有效或資料不足時 None。"""
+        if self.figure_fn is None or name not in self.figure_deps:
+            return None
+        return self.cached(f"figure:{name}", self.figure_deps[name], lambda snap: self.figure_fn(name, snap))
+
+    def formula_image(self, latex: str) -> bytes | None:
+        """公式 LaTeX 圖（與結果無關，依 LaTeX 快取）。
+
+參數：
+            latex: LaTeX。
+
+回傳：
+            PNG bytes 或 None。"""
+        if self.formula_image_fn is None:
+            return None
+        key = ("formula", latex)
+        if key not in self._formula_cache:
+            self._formula_cache[key] = self.formula_image_fn(latex)
+        return self._formula_cache[key]
+
+    def figure_cached(self, name: str) -> bool:
+        """圖表是否已在快取中（UI 決定是否需背景產生）。
+
+參數：
+            name: 圖名。
+
+回傳：
+            布林。"""
+        deps = self.figure_deps.get(name, ())
+        if any(self.case_validity(d) != VALID for d in deps):
+            return False
+        fps = self.current_fingerprints()
+        return (f"figure:{name}", *[fps[d] for d in deps]) in self._cache
+
+    def _prune_cache(self) -> None:
+        """移除依賴指紋已不是目前結果的快取。"""
+        live = {o.dependency_fingerprint for o in self.outcomes.values()}
+        for key in list(self._cache):
+            if any(fp not in live for fp in key[1:]):
+                del self._cache[key]
+
+    # ------------------------------------------------------------ 匯出與人工核對
+    def row_case(self, row: VerificationRow) -> str | None:
+        """驗證列所屬案例（列的 case_id 可為變體，例如 C05-WQ → C05；全域列為 None）。
+
+參數：
+            row: 驗證列。
+
+回傳：
+            案例 ID 或 None。"""
+        base = row.case_id.split("-")[0]
+        return base if base in self.cases else None
+
+    def row_fingerprint(self, row: VerificationRow) -> str:
+        """人工核對綁定的指紋：案例列綁定該案例的依賴指紋；全域列綁定冷媒與參考基準設定。
+
+參數：
+            row: 驗證列。
+
+回傳：
+            字串。"""
+        case_id = self.row_case(row)
+        if case_id is not None:
+            return self.current_fingerprints().get(case_id) or "not-run"
+        settings = sorted({(c["settings"]["fluid"], c["settings"]["reference_state"]) for c in self.cases.values()})
+        return fingerprint({"global_row": row.verification_id, "settings": settings})
+
+    def row_valid(self, row: VerificationRow) -> bool:
+        """驗證列所依據的結果是否有效。
+
+參數：
+            row: 驗證列。
+
+回傳：
+            布林。"""
+        case_id = self.row_case(row)
+        return self.case_validity(case_id) == VALID if case_id is not None else bool(self.outcomes)
 
     def export(self, progress: Callable[[str], None] | None = None) -> dict[str, Any]:
-        """匯出最近一次執行（結果過期時拒絕）。
+        """匯出目前結果（任何案例未執行或失效時拒絕）。
 
 參數：
             progress: 進度回呼。
@@ -173,15 +581,15 @@ class EngineeringSession:
             寫出摘要。
 
 引發：
-            ValueError：沒有結果或結果已過期時。"""
-        if self.last_run is None or self.results_stale:
-            raise ValueError("結果與目前輸入不一致（或尚未執行），請先重新執行再匯出。")
-        return self.export_fn(self.params, self.cases, self.last_run.outcomes, self.last_run.verification, self.manual,
-                              progress or (lambda _m: None))
+            ValueError：結果不完整或已失效時。"""
+        if not self.all_valid:
+            missing = [c for c in self.cases if self.case_validity(c) != VALID]
+            raise ValueError(f"以下案例未計算或參數已變更，需重新計算後才能匯出：{', '.join(missing)}")
+        return self.export_fn(self.params, self.cases, dict(self.outcomes), list(self.verification), self.manual,
+                              progress or (lambda _m: None), self.row_fingerprint)
 
-    # ------------------------------------------------------------ 人工核對
     def set_manual_check(self, row: VerificationRow, status: str, reviewer: str, date: str, method: str, comment: str) -> None:
-        """寫入人工核對紀錄（綁定目前輸入指紋）。
+        """寫入人工核對紀錄（綁定該列的依賴指紋）。
 
 參數：
             row: 驗證列。
@@ -195,58 +603,220 @@ class EngineeringSession:
             無。
 
 引發：
-            ValueError：結果已過期、狀態不合法或已核對卻未填核對者時。"""
-        if self.results_stale:
-            raise ValueError("結果已過期：請先以目前輸入重新執行，再做人工核對。")
+            ValueError：結果已失效、狀態不合法或已核對卻未填核對者時。"""
+        if not self.row_valid(row):
+            raise ValueError("此列依據的結果參數已變更，需重新計算後才能做人工核對。")
         if status not in MANUAL_STATES:
             raise ValueError(f"狀態必須是 {MANUAL_STATES}")
         if status != "未核對" and not reviewer.strip():
             raise ValueError("請填寫核對者。")
         key = ManualCheckBook.key(row)
-        self.manual.records[key] = ManualCheckRecord(key, self.fingerprint, status, reviewer.strip(), date.strip(), method.strip(), comment.strip())
+        self.manual.records[key] = ManualCheckRecord(key, self.row_fingerprint(row), status, reviewer.strip(), date.strip(),
+                                                     method.strip(), comment.strip())
 
-    # ------------------------------------------------------------ 存檔／載入
-    def to_document(self) -> dict[str, Any]:
-        """工作階段文件。
+    def manual_status(self, row: VerificationRow) -> dict[str, Any]:
+        """該列的人工核對狀態（指紋不符時為過期）。
+
+參數：
+            row: 驗證列。
 
 回傳：
             dict。"""
-        return {"schema_version": SESSION_SCHEMA_VERSION, "parameters": self.params, "cases": self.cases,
-                "edits": self.edits, "manual_checks": self.manual.to_dict()}
+        return self.manual.status_for(row, self.row_fingerprint(row))
 
-    def save(self, name: str = "engineering_phase1_session") -> None:
-        """存檔。
-
-參數：
-            name: 文件名稱。
+    # ------------------------------------------------------------ 工程案例管理（存檔／載入／新建）
+    def result_digests(self) -> dict[str, dict[str, Any]]:
+        """有效結果的重現快照：依賴指紋＋全部結果欄位（存檔後重新載入並重算時比對）。
 
 回傳：
-            無。"""
+            案例 ID → {"dependency": 指紋, "values": {路徑: 值}}。"""
+        out = {}
+        for c in self.cases:
+            if self.case_validity(c) == VALID:
+                out[c] = {"dependency": self.outcomes[c].dependency_fingerprint, "values": _flatten(self.case_results(c))}
+        return out
+
+    def reproduction_check(self, rel_tol: float = REPRO_REL_TOL) -> dict[str, str]:
+        """與存檔時結果比較（數值相對容差見 ``REPRO_REL_TOL``）。
+
+參數：
+            rel_tol: 相對容差。
+
+回傳：
+            案例 ID → 一致／不一致（列出欄位數）／輸入不同／尚未重算／存檔時無結果。"""
+        now = self.result_digests()
+        out = {}
+        for cid in self.cases:
+            saved = self.saved_result_digests.get(cid)
+            if not isinstance(saved, dict):
+                out[cid] = "存檔時無結果"
+            elif cid not in now:
+                out[cid] = "尚未重算"
+            elif saved.get("dependency") != now[cid]["dependency"]:
+                out[cid] = "輸入不同（不可比較）"
+            else:
+                diffs = _compare(saved.get("values", {}), now[cid]["values"], rel_tol)
+                out[cid] = "一致" if not diffs else f"不一致（{len(diffs)} 個欄位，例如 {diffs[0]}）"
+        return out
+
+    def to_document(self) -> dict[str, Any]:
+        """工程案例文件（輸入、修改紀錄、人工核對、結果摘要指紋）。
+
+回傳：
+            dict。"""
+        return {"schema_version": SESSION_SCHEMA_VERSION, "case_key": self.case_key, "case_title": self.case_title,
+                "parameters": self.params, "cases": self.cases, "edits": self.edits, "manual_checks": self.manual.to_dict(),
+                "result_digests": self.result_digests()}
+
+    @staticmethod
+    def store_name(case_key: str) -> str:
+        """案例代號 → 文件名稱。
+
+參數：
+            case_key: 案例代號（小寫英數、底線、連字號）。
+
+回傳：
+            文件名稱。
+
+引發：
+            ValueError：代號不合法時。"""
+        if not _CASE_KEY.fullmatch(case_key or ""):
+            raise ValueError("案例代號只允許小寫英數、底線、連字號（1–41 字元，英數開頭）。")
+        return CASE_STORE_PREFIX + case_key
+
+    def save(self, case_key: str | None = None, case_title: str | None = None) -> str:
+        """存檔（可另存為新代號）。
+
+參數：
+            case_key: 案例代號（None = 目前代號）。
+            case_title: 顯示名稱（None = 不變）。
+
+回傳：
+            文件名稱。"""
         if self.store is None:
             raise ValueError("未設定存檔位置")
+        name = self.store_name(case_key or self.case_key)
+        if case_key:
+            self.case_key = case_key
+        if case_title is not None and case_title.strip():
+            self.case_title = case_title.strip()
         self.store.write(name, self.to_document())
+        return name
 
-    def load(self, name: str = "engineering_phase1_session") -> bool:
-        """載入（不存在時回傳 False；schema 或案例不合法時引發 ValueError）。
-
-參數：
-            name: 文件名稱。
+    def saved_cases(self) -> list[str]:
+        """已存檔的案例代號。
 
 回傳：
-            是否載入。"""
+            清單（store 不支援列出時為空）。"""
+        lister = getattr(self.store, "names", None)
+        if lister is None:
+            return []
+        return [n[len(CASE_STORE_PREFIX):] for n in lister(CASE_STORE_PREFIX)]
+
+    def load(self, case_key: str | None = None) -> bool:
+        """載入案例（不存在時 False）。載入後切換工作案例：舊結果與進行中執行的結果都不再使用。
+
+參數：
+            case_key: 案例代號（None = 目前代號）。
+
+回傳：
+            是否載入。
+
+引發：
+            ValueError：schema 或案例不合法時。"""
         if self.store is None:
             raise ValueError("未設定存檔位置")
-        doc = self.store.read(name)
+        key = case_key or self.case_key
+        doc = self.store.read(self.store_name(key))
         if doc is None:
             return False
-        if doc.get("schema_version") != SESSION_SCHEMA_VERSION:
+        if doc.get("schema_version") not in _ACCEPTED_SCHEMAS:
             raise ValueError("不支援的工作階段 schema")
-        ParameterRegistry.from_dict(doc["parameters"])
+        if not isinstance(doc.get("parameters"), dict) or not isinstance(doc.get("cases"), dict):
+            raise ValueError("存檔缺少 parameters 或 cases")
         unknown = set(doc["cases"]) - set(CASE_IDS)
         if unknown:
             raise ValueError(f"未知案例：{sorted(unknown)}")
-        self.params, self.cases = doc["parameters"], doc["cases"]
+        try:
+            ParameterRegistry.from_dict(doc["parameters"])
+            for payload in doc["cases"].values():
+                CaseDocument.from_dict(payload)
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"存檔內容不完整：{type(exc).__name__}: {exc}") from exc
+        self._switch_workspace(doc["parameters"], doc["cases"])
+        self.case_key = key
+        self.case_title = str(doc.get("case_title") or key)
         self.edits = list(doc.get("edits", []))
         self.manual = ManualCheckBook.from_dict(doc.get("manual_checks"))
-        self.last_run = None
+        self.saved_result_digests = dict(doc.get("result_digests", {}))
         return True
+
+    def new_case(self, case_key: str, case_title: str) -> None:
+        """以第一階段預設輸入建立新工程案例（未存檔）。
+
+參數：
+            case_key: 案例代號。
+            case_title: 顯示名稱。
+
+回傳：
+            無。"""
+        self.store_name(case_key)
+        assert self._defaults is not None
+        self._switch_workspace(copy.deepcopy(self._defaults[0]), copy.deepcopy(self._defaults[1]))
+        self.case_key, self.case_title = case_key, case_title.strip() or case_key
+        self.edits, self.manual, self.saved_result_digests = [], ManualCheckBook(), {}
+
+    def _switch_workspace(self, params: dict[str, Any], cases: dict[str, Any]) -> None:
+        """切換工作案例：清除結果與快取、使進行中的執行失效。"""
+        with self._lock:
+            self.params, self.cases = params, cases
+            self.outcomes, self.verification = {}, []
+            self.workspace_id = uuid.uuid4().hex
+            self._token += 1
+            if self._active is not None:  # 舊執行標為取消；保留到它回報（commit）為止，避免兩個模型計算同時進行
+                self._active.cancelled = True
+            self._cache.clear()
+            self.revision += 1
+            self.result_version += 1
+
+
+def _flatten(data: Any, prefix: str = "") -> dict[str, Any]:
+    """結果 → {路徑: 純量}（重現比對用）。"""
+    out: dict[str, Any] = {}
+    if isinstance(data, dict):
+        for k, v in data.items():
+            out.update(_flatten(v, f"{prefix}.{k}" if prefix else str(k)))
+    elif isinstance(data, list):
+        for i, v in enumerate(data):
+            out.update(_flatten(v, f"{prefix}[{i}]"))
+    else:
+        out[prefix] = data
+    return out
+
+
+_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_ABS_TOL = 1e-9  # 殘差等接近 0 的量（例如 9e-13 W 與 0 W）以絕對容差比較
+
+
+def _close(a: Any, b: Any, rel_tol: float) -> bool:
+    """兩值在容差內相等（字串中的數字也以容差比較，其餘文字須完全相同）。"""
+    import math
+
+    numeric = (int, float)
+    if isinstance(a, numeric) and isinstance(b, numeric) and not isinstance(a, bool) and not isinstance(b, bool):
+        if math.isnan(a) and math.isnan(b):
+            return True
+        return math.isclose(a, b, rel_tol=rel_tol, abs_tol=_ABS_TOL)
+    if isinstance(a, str) and isinstance(b, str) and a != b:
+        if _NUMBER.sub("#", a) != _NUMBER.sub("#", b):
+            return False
+        return all(math.isclose(float(x), float(y), rel_tol=max(rel_tol, 1e-6), abs_tol=_ABS_TOL)
+                   for x, y in zip(_NUMBER.findall(a), _NUMBER.findall(b)))
+    return a == b
+
+
+def _compare(saved: Mapping[str, Any], now: Mapping[str, Any], rel_tol: float) -> list[str]:
+    """不一致的欄位路徑（數值用相對容差；文字中的數字以顯示精度容差，其餘完全相等）。"""
+    diffs = [k for k in set(saved) ^ set(now)]
+    diffs += [k for k in set(saved) & set(now) if not _close(saved[k], now[k], rel_tol)]
+    return sorted(diffs)

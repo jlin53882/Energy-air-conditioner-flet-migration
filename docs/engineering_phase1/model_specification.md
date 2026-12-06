@@ -27,7 +27,7 @@ application/engineering/
 infrastructure/engineering_reports/
   figures.py, markdown.py, pdf.py, writer.py
 Flet_ui/engineering/composition.py   組合根（CLI 與 Flet 共用）
-Flet_ui/ui/views/engineering_view.py 工程頁（只呈現，不計算）
+Flet_ui/ui/views/engineering/ 工程建模與驗證頁（主 View＋八個分頁元件；只呈現，不計算，見 ui_architecture.md）
 scripts/run_engineering_phase1.py    命令列入口
 examples/engineering_phase1/         版本化輸入（parameters.json + C01–C08.json）
 ```

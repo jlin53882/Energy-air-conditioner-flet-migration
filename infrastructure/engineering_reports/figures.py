@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
+import io
 import math
+import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -59,11 +61,197 @@ def _style(ax: Any, title: str, xlabel: str, ylabel: str) -> None:
 
 def _save(fig: Any, path: Path) -> Path:
     """儲存並關閉（存檔前重新套用 CJK 字型：既有繪圖模組匯入時會覆寫全域字型清單）。"""
+    path.write_bytes(_png(fig))
+    return path
+
+
+def _png(fig: Any) -> bytes:
+    """Figure → PNG bytes 並關閉。"""
     configure_fonts()
     fig.tight_layout()
-    fig.savefig(path, dpi=160, facecolor="white")
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format="png", dpi=160, facecolor="white")
     plt.close(fig)
-    return path
+    return buffer.getvalue()
+
+
+# ------------------------------------------------------------------ 各圖（每張圖只依賴列出的案例）
+def _cycle(diagram: str):
+    """C01-D 循環 P-h／T-s 圖（重用既有熱力圖函式）。"""
+    def build(outcomes: Mapping[str, Any], cycle_diagram: CycleDiagram | None) -> Any:
+        c01 = outcomes.get("C01")
+        if c01 is None or "C01-D" not in c01.raw:
+            return None
+        if cycle_diagram is None:
+            raise FigureUnavailable(f"未注入熱力圖繪製函式，未產生 {diagram} 圖")
+        run = c01.raw["C01-D"]
+        points = [{"input_type": "P-h", "P_Pa": s.pressure_pa, "H_J_kg": s.enthalpy_j_kg, "label": s.key if i < 4 else ""}
+                  for i, s in enumerate(run.cycle.cycle_path)]
+        fig = cycle_diagram(run.cycle.fluid, diagram, points, run.cycle.reference_state)
+        fig.set_size_inches(8, 5.5)
+        ax = fig.axes[0]
+        ax.set_title("")  # 既有函式的置中標題，改由下方靠左標題取代
+        ax.set_title(f"C01-D R410A 指定設計點 {diagram} 圖（理論示範，ASHRAE 基準）", loc="left", fontsize=11)
+        return fig
+    return build
+
+
+def _c03_scan(outcomes: Mapping[str, Any], _cd: Any) -> Any:
+    """C03 吸氣管壓降掃描。"""
+    c03 = outcomes.get("C03")
+    if c03 is None or "suction_scan" not in c03.raw:
+        return None
+    fig, ax = plt.subplots(figsize=(7.5, 4.5))
+    series: dict[str, list[tuple[float, float]]] = {}
+    for p in c03.raw["suction_scan"]:
+        if p.dp_total_pa is not None:
+            series.setdefault(p.diameter_label, []).append((p.length_m, p.dp_total_pa / 1000.0))
+    for i, (label, pts) in enumerate(series.items()):
+        pts.sort()
+        ax.plot([x for x, _ in pts], [y for _, y in pts], color=SERIES[i % 3], linewidth=2, marker="o", markersize=6, label=label)
+        ax.annotate(label, pts[-1], textcoords="offset points", xytext=(6, 0), color=TEXT, fontsize=9, va="center")
+    _style(ax, "C03 吸氣管壓降掃描（長度為示範情境）", "管長 L [m]", "Δp [kPa]")
+    ax.legend(frameon=False, fontsize=9)
+    return fig
+
+
+def _c04_inventory(outcomes: Mapping[str, Any], _cd: Any) -> Any:
+    """C04 完整示範存量分布。"""
+    c04 = outcomes.get("C04")
+    if c04 is None or "inventory_complete_demo" not in c04.raw:
+        return None
+    inv = c04.raw["inventory_complete_demo"]
+    lines = [x for x in inv.lines if x.counted and x.mass_kg is not None]
+    lines.sort(key=lambda x: x.mass_kg)
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    ax.barh([f"{x.item_id} {x.component}" for x in lines], [x.mass_kg * 1000 for x in lines], color=SERIES[0], height=0.6)
+    for i, x in enumerate(lines):
+        ax.text(x.mass_kg * 1000, i, f" {x.mass_kg * 1000:.0f} g", va="center", color=TEXT, fontsize=9)
+    _style(ax, f"C04 完整示範存量分布（已知小計 {inv.known_subtotal_kg:.3f} kg，容積為示範）", "質量 [g]", "")
+    return fig
+
+
+def _c05_cop(outcomes: Mapping[str, Any], _cd: Any) -> Any:
+    """C05 三種邊界 COP。"""
+    c05 = outcomes.get("C05")
+    if c05 is None:
+        return None
+    variants = [k for k in c05.raw if c05.raw[k]["result"].cops]
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+    width = 0.25
+    for j, b in enumerate(("循環", "主機", "系統")):
+        xs, ys = [], []
+        for i, k in enumerate(variants):
+            cop = next((c for c in c05.raw[k]["result"].cops if c.boundary == b), None)
+            if cop is not None and cop.value is not None:
+                xs.append(i + (j - 1) * width)
+                ys.append(cop.value)
+                mark = "" if cop.status == "complete" else "*"
+                ax.text(xs[-1], ys[-1], f"{cop.value:.2f}{mark}", ha="center", va="bottom", fontsize=8, color=TEXT)
+        ax.bar(xs, ys, width=width - 0.03, color=SERIES[j], label=f"{b} COP")
+    ax.set_xticks(range(len(variants)), variants)
+    _style(ax, "C05 共同運轉點 COP（三種邊界；* = 部分邊界，未含未知電力）", "", "COP [—]")
+    ax.legend(frameon=False, fontsize=9, ncols=3)
+    return fig
+
+
+def _c06_tank(outcomes: Mapping[str, Any], _cd: Any) -> Any:
+    """C06 冰水桶時間響應。"""
+    c06 = outcomes.get("C06")
+    if c06 is None:
+        return None
+    fig, ax = plt.subplots(figsize=(7.5, 4.5))
+    for i, (key, label) in enumerate((("demo", "§10.1 示範（9 kW 入、12 kW 出）"), ("from_operating_point", "C05-WQ 熱流延伸（固定熱流）"))):
+        resp = c06.raw.get(key)
+        if resp is None:
+            continue
+        ax.plot([s.time_s / 60 for s in resp.series], [s.temperature_k - 273.15 for s in resp.series], color=SERIES[i],
+                linewidth=2, label=label)
+    ax.axhline(1.0, color="#999999", linestyle="--", linewidth=1)
+    ax.text(0, 1.0, " 模型停止溫度 1 °C", va="bottom", color=TEXT2, fontsize=8)
+    _style(ax, "C06 冰水桶時間響應（顯式 Euler，完全混合）", "時間 [min]", "桶溫 [°C]")
+    ax.legend(frameon=False, fontsize=9)
+    return fig
+
+
+def _c07_tornado(outcomes: Mapping[str, Any], _cd: Any) -> Any:
+    """C07 龍捲風圖。"""
+    c07 = outcomes.get("C07")
+    if c07 is None or c07.raw.get("operating_point") is None:
+        return None
+    res = c07.raw["operating_point"]
+    base = res.base_metrics["COP_unit"]
+    rows = [r for r in res.ranking if r["min"] is not None]
+    rows.reverse()
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for i, r in enumerate(rows):
+        lo, hi = r["min"] - base, r["max"] - base
+        ax.barh(i, hi - lo, left=lo, color=SERIES[0], height=0.55)
+        ax.text(max(hi, 0), i, f" {r['min']:.2f}–{r['max']:.2f}", va="center", fontsize=8, color=TEXT)
+    ax.axvline(0, color="#666666", linewidth=1)
+    ax.set_yticks(range(len(rows)), [r["label"] for r in rows])
+    _style(ax, f"C07 主機 COP 對各參數的敏感度（基準 {base:.3f}；研究掃描區間）", "COP_unit − 基準", "")
+    return fig
+
+
+def _c07_design(outcomes: Mapping[str, Any], _cd: Any) -> Any:
+    """C07 設計點 COP 對 Te／Tc。"""
+    c07 = outcomes.get("C07")
+    design = None if c07 is None else c07.raw.get("design_point")
+    if design is None:
+        return None
+    fig, ax = plt.subplots(figsize=(7.5, 4.5))
+    for i, key in enumerate(("Te", "Tc")):
+        pts = sorted([(p.value - 273.15, p.metrics["COP_cycle"]) for p in design.points if p.variable == key and p.success]
+                     + [(next(v["base"] for v in design.variables if v["key"] == key) - 273.15, design.base_metrics["COP_cycle"])])
+        ax.plot([x for x, _ in pts], [y for _, y in pts], color=SERIES[i], linewidth=2, marker="o", markersize=6,
+                label=f"改變 {key}（其餘固定）")
+    _style(ax, "C07 指定設計點循環 COP 對 Te／Tc（C01-D 基準）", "溫度 [°C]", "COP_cycle [—]")
+    ax.legend(frameon=False, fontsize=9)
+    return fig
+
+
+class FigureUnavailable(RuntimeError):
+    """圖無法產生（例如未注入繪圖函式）。"""
+
+
+# 圖名 → (標題, 依賴案例, 建構函式)。UI 依「依賴案例的依賴指紋」快取，報告匯出用同一組函式。
+FIGURES: dict[str, tuple[str, tuple[str, ...], Callable[[Mapping[str, Any], CycleDiagram | None], Any]]] = {
+    "C01_ph": ("C01-D P-h 圖", ("C01",), _cycle("P-h")),
+    "C01_ts": ("C01-D T-s 圖", ("C01",), _cycle("T-s")),
+    "C03_scan": ("C03 吸氣管壓降掃描", ("C03",), _c03_scan),
+    "C04_inventory": ("C04 存量分布", ("C04",), _c04_inventory),
+    "C05_cop": ("C05 COP 邊界", ("C05",), _c05_cop),
+    "C06_tank": ("C06 冰水桶時間響應", ("C06",), _c06_tank),
+    "C07_tornado": ("C07 敏感度龍捲風圖", ("C07",), _c07_tornado),
+    "C07_design": ("C07 設計點 COP 對 Te／Tc", ("C07",), _c07_design),
+}
+# Matplotlib pyplot 不是執行緒安全；UI 背景執行緒與匯出共用此鎖，一次只畫一張圖。
+_MPL_LOCK = threading.RLock()
+
+
+def render_figure(name: str, outcomes: Mapping[str, Any], cycle_diagram: CycleDiagram | None = None) -> bytes | None:
+    """產生單一圖表的 PNG（資料不足時 None）。
+
+參數：
+    name: 圖名（``FIGURES`` 的鍵）。
+    outcomes: 案例結果（含 raw）。
+    cycle_diagram: 既有熱力圖函式。
+
+回傳：
+    PNG bytes 或 None。
+
+引發：
+    FigureUnavailable、或繪圖本身的例外（呼叫端決定如何揭露）。"""
+    _title, _deps, builder = FIGURES[name]
+    with _MPL_LOCK:
+        configure_fonts()
+        try:
+            fig = builder(outcomes, cycle_diagram)
+        except BaseException:
+            plt.close("all")  # 建構失敗時不留下未關閉的 figure
+            raise
+        return None if fig is None else _png(fig)
 
 
 def build_figures(outcomes: Mapping[str, Any], out_dir: Path, cycle_diagram: CycleDiagram | None = None) -> tuple[dict[str, Path], list[str]]:
@@ -80,110 +268,19 @@ def build_figures(outcomes: Mapping[str, Any], out_dir: Path, cycle_diagram: Cyc
     if configure_fonts() is None:
         warnings.append("系統未找到 CJK 字型：圖中中文可能無法顯示")
     figs: dict[str, Path] = {}
-    c01 = outcomes.get("C01")
-    if c01 is not None and "C01-D" in c01.raw:
-        run = c01.raw["C01-D"]
-        points = [{"input_type": "P-h", "P_Pa": s.pressure_pa, "H_J_kg": s.enthalpy_j_kg, "label": s.key if i < 4 else ""}
-                  for i, s in enumerate(run.cycle.cycle_path)]
-        for name, diagram, pts in (("C01_ph", "P-h", points), ("C01_ts", "T-s", points)):
-            if cycle_diagram is None:
-                warnings.append(f"未注入熱力圖繪製函式，未產生 {diagram} 圖")
-                continue
-            try:
-                fig = cycle_diagram(run.cycle.fluid, diagram, pts, run.cycle.reference_state)
-                fig.set_size_inches(8, 5.5)
-                ax = fig.axes[0]
-                ax.set_title("")  # 既有函式的置中標題，改由下方靠左標題取代
-                ax.set_title(f"C01-D R410A 指定設計點 {diagram} 圖（理論示範，ASHRAE 基準）", loc="left", fontsize=11)
-                figs[name] = _save(fig, out_dir / f"{name}.png")
-            except Exception as exc:  # noqa: BLE001 - 圖表失敗不可中斷報告，但必須揭露
-                warnings.append(f"{diagram} 圖產生失敗：{type(exc).__name__}: {exc}")
-    c03 = outcomes.get("C03")
-    if c03 is not None and "suction_scan" in c03.raw:
-        scan = c03.raw["suction_scan"]
-        fig, ax = plt.subplots(figsize=(7.5, 4.5))
-        series: dict[str, list[tuple[float, float]]] = {}
-        for p in scan:
-            if p.dp_total_pa is not None:
-                series.setdefault(p.diameter_label, []).append((p.length_m, p.dp_total_pa / 1000.0))
-        for i, (label, pts) in enumerate(series.items()):
-            pts.sort()
-            ax.plot([x for x, _ in pts], [y for _, y in pts], color=SERIES[i % 3], linewidth=2, marker="o", markersize=6, label=label)
-            ax.annotate(label, pts[-1], textcoords="offset points", xytext=(6, 0), color=TEXT, fontsize=9, va="center")
-        _style(ax, "C03 吸氣管壓降掃描（長度為示範情境）", "管長 L [m]", "Δp [kPa]")
-        ax.legend(frameon=False, fontsize=9)
-        figs["C03_scan"] = _save(fig, out_dir / "C03_scan.png")
-    c04 = outcomes.get("C04")
-    if c04 is not None and "inventory_complete_demo" in c04.raw:
-        inv = c04.raw["inventory_complete_demo"]
-        lines = [x for x in inv.lines if x.counted and x.mass_kg is not None]
-        lines.sort(key=lambda x: x.mass_kg)
-        fig, ax = plt.subplots(figsize=(7.5, 4.8))
-        ax.barh([f"{x.item_id} {x.component}" for x in lines], [x.mass_kg * 1000 for x in lines], color=SERIES[0], height=0.6)
-        for i, x in enumerate(lines):
-            ax.text(x.mass_kg * 1000, i, f" {x.mass_kg * 1000:.0f} g", va="center", color=TEXT, fontsize=9)
-        _style(ax, f"C04 完整示範存量分布（已知小計 {inv.known_subtotal_kg:.3f} kg，容積為示範）", "質量 [g]", "")
-        figs["C04_inventory"] = _save(fig, out_dir / "C04_inventory.png")
-    c05 = outcomes.get("C05")
-    if c05 is not None:
-        variants = [k for k in c05.raw if c05.raw[k]["result"].cops]
-        boundaries = ("循環", "主機", "系統")
-        fig, ax = plt.subplots(figsize=(8, 4.6))
-        width = 0.25
-        for j, b in enumerate(boundaries):
-            xs, ys = [], []
-            for i, k in enumerate(variants):
-                cop = next((c for c in c05.raw[k]["result"].cops if c.boundary == b), None)
-                if cop is not None and cop.value is not None:
-                    xs.append(i + (j - 1) * width)
-                    ys.append(cop.value)
-                    mark = "" if cop.status == "complete" else "*"
-                    ax.text(xs[-1], ys[-1], f"{cop.value:.2f}{mark}", ha="center", va="bottom", fontsize=8, color=TEXT)
-            ax.bar(xs, ys, width=width - 0.03, color=SERIES[j], label=f"{b} COP")
-        ax.set_xticks(range(len(variants)), variants)
-        _style(ax, "C05 共同運轉點 COP（三種邊界；* = 部分邊界，未含未知電力）", "", "COP [—]")
-        ax.legend(frameon=False, fontsize=9, ncols=3)
-        figs["C05_cop"] = _save(fig, out_dir / "C05_cop.png")
-    c06 = outcomes.get("C06")
-    if c06 is not None:
-        fig, ax = plt.subplots(figsize=(7.5, 4.5))
-        for i, (key, label) in enumerate((("demo", "§10.1 示範（9 kW 入、12 kW 出）"), ("from_operating_point", "C05-WQ 熱流延伸（固定熱流）"))):
-            resp = c06.raw.get(key)
-            if resp is None:
-                continue
-            ax.plot([s.time_s / 60 for s in resp.series], [s.temperature_k - 273.15 for s in resp.series], color=SERIES[i],
-                    linewidth=2, label=label)
-        ax.axhline(1.0, color="#999999", linestyle="--", linewidth=1)
-        ax.text(0, 1.0, " 模型停止溫度 1 °C", va="bottom", color=TEXT2, fontsize=8)
-        _style(ax, "C06 冰水桶時間響應（顯式 Euler，完全混合）", "時間 [min]", "桶溫 [°C]")
-        ax.legend(frameon=False, fontsize=9)
-        figs["C06_tank"] = _save(fig, out_dir / "C06_tank.png")
-    c07 = outcomes.get("C07")
-    if c07 is not None and c07.raw.get("operating_point") is not None:
-        res = c07.raw["operating_point"]
-        base = res.base_metrics["COP_unit"]
-        rows = [r for r in res.ranking if r["min"] is not None]
-        rows.reverse()
-        fig, ax = plt.subplots(figsize=(8, 5))
-        for i, r in enumerate(rows):
-            lo, hi = r["min"] - base, r["max"] - base
-            ax.barh(i, hi - lo, left=lo, color=SERIES[0], height=0.55)
-            ax.text(max(hi, 0), i, f" {r['min']:.2f}–{r['max']:.2f}", va="center", fontsize=8, color=TEXT)
-        ax.axvline(0, color="#666666", linewidth=1)
-        ax.set_yticks(range(len(rows)), [r["label"] for r in rows])
-        _style(ax, f"C07 主機 COP 對各參數的敏感度（基準 {base:.3f}；研究掃描區間）", "COP_unit − 基準", "")
-        figs["C07_tornado"] = _save(fig, out_dir / "C07_tornado.png")
-        design = c07.raw.get("design_point")
-        if design is not None:
-            fig, ax = plt.subplots(figsize=(7.5, 4.5))
-            for i, key in enumerate(("Te", "Tc")):
-                pts = sorted([(p.value - 273.15, p.metrics["COP_cycle"]) for p in design.points if p.variable == key and p.success]
-                             + [(next(v["base"] for v in design.variables if v["key"] == key) - 273.15, design.base_metrics["COP_cycle"])])
-                ax.plot([x for x, _ in pts], [y for _, y in pts], color=SERIES[i], linewidth=2, marker="o", markersize=6,
-                        label=f"改變 {key}（其餘固定）")
-            _style(ax, "C07 指定設計點循環 COP 對 Te／Tc（C01-D 基準）", "溫度 [°C]", "COP_cycle [—]")
-            ax.legend(frameon=False, fontsize=9)
-            figs["C07_design"] = _save(fig, out_dir / "C07_design.png")
+    for name in FIGURES:
+        try:
+            png = render_figure(name, outcomes, cycle_diagram)
+        except FigureUnavailable as exc:
+            warnings.append(str(exc))
+            continue
+        except Exception as exc:  # noqa: BLE001 - 圖表失敗不可中斷報告，但必須揭露
+            warnings.append(f"{FIGURES[name][0]} 產生失敗：{type(exc).__name__}: {exc}")
+            continue
+        if png is not None:
+            path = out_dir / f"{name}.png"
+            path.write_bytes(png)
+            figs[name] = path
     return figs, warnings
 
 
@@ -197,15 +294,38 @@ def render_formula_png(latex: str, path: Path, fontsize: int = 15) -> bool:
 
 回傳：
     是否成功。"""
-    fig = plt.figure(figsize=(0.01, 0.01))
-    try:
-        fig.text(0, 0, f"${latex}$", fontsize=fontsize)
-        fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.04, facecolor="white")
-        return True
-    except Exception:  # noqa: BLE001 - mathtext 不支援的語法 → 文字公式
-        return False
-    finally:
-        plt.close(fig)
+    with _MPL_LOCK:
+        fig = plt.figure(figsize=(0.01, 0.01))
+        try:
+            fig.text(0, 0, f"${latex}$", fontsize=fontsize)
+            fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.04, facecolor="white")
+            return True
+        except Exception:  # noqa: BLE001 - mathtext 不支援的語法 → 文字公式
+            return False
+        finally:
+            plt.close(fig)
+
+
+def formula_png_bytes(latex: str, fontsize: int = 15) -> bytes | None:
+    """LaTeX 公式 → PNG bytes（UI 用；失敗回傳 None，由呼叫端改顯示文字公式）。
+
+參數：
+    latex: LaTeX 字串（不含 $）。
+    fontsize: 字級。
+
+回傳：
+    PNG bytes 或 None。"""
+    with _MPL_LOCK:
+        fig = plt.figure(figsize=(0.01, 0.01))
+        try:
+            fig.text(0, 0, f"${latex}$", fontsize=fontsize)
+            buffer = io.BytesIO()
+            fig.savefig(buffer, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04, facecolor="white")
+            return buffer.getvalue()
+        except Exception:  # noqa: BLE001 - mathtext 不支援的語法 → 文字公式
+            return None
+        finally:
+            plt.close(fig)
 
 
 def finite(value: Any) -> bool:

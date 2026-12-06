@@ -30,7 +30,7 @@ from .ui.views.air_process_view import AirProcessView
 from .ui.views.psychrometric_chart_view import PsychrometricChartView
 from .ui.views.thermo_diagram_view import ThermoDiagramView
 from .ui.views.unit_converter_view import UnitConverterView
-from .ui.views.engineering_view import EngineeringView
+from .ui.views.engineering import EngineeringWorkspaceView
 from .engineering.composition import build_session
 from .ui_components.analysis_modules.air_load_module import AirLoadModule
 from .ui_components.analysis_modules.batch_module import BatchModule
@@ -249,8 +249,9 @@ def main(page: ft.Page) -> None:
         "ts_chart": diagram_view,
         "psychrometric_chart": psychrometric_chart_view,
         "unit_converter": UnitConverterView(unit_converter),
-        # 第一階段工程模型：與命令列入口共用同一組合根；約 1 分鐘的執行在背景執行緒進行。
-        "engineering_phase1": EngineeringView(build_session(workspace_store), runner=FletCalculationRunner(page)),
+        # 第一階段「工程建模與驗證」：單一側欄入口，內含八個按需建立的分頁；與命令列入口共用同一組合根，
+        # 計算在背景執行緒進行。第二階段「動態模擬與性能改善」將是另一個主頁面，共用同一組服務。
+        "engineering_phase1": EngineeringWorkspaceView(build_session(workspace_store), runner=FletCalculationRunner(page)),
     }
 
     def on_unit_system_change(unit_system: str) -> None:

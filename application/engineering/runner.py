@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,7 +43,7 @@ from domain.engineering.tank import simulate_tank, tank_mass_from_volume
 from domain.engineering.trace import CalculationTrace, DetailLevel
 from domain.refrigeration.vapor_compression import VaporCompressionInputs
 
-from .cases import Bindings, CaseDocument, fingerprint, load_registry
+from .cases import CASE_DEPENDENCIES, MISSING_UPSTREAM, Bindings, CaseDocument, dependency_fingerprint, fingerprint, load_registry
 
 MODEL_VERSION = "engineering-phase1/1.0"
 
@@ -83,6 +84,10 @@ class CaseOutcome:
     parameters_used: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    accessed_parameters: list[str] = field(default_factory=list)
+    presence_parameters: list[str] = field(default_factory=list)
+    dependency_fingerprint: str = ""
+    elapsed_s: float = 0.0  # 執行時間（效能紀錄；不寫入 results.json，因為不可重現）
 
     def summary(self) -> dict[str, Any]:
         """序列化（不含 trace 與 raw 物件）。
@@ -93,6 +98,7 @@ class CaseOutcome:
             "case_id": self.case_id, "name": self.name, "case_kind": self.case_kind, "status": self.status,
             "input_fingerprint": self.input_fingerprint, "warnings": self.warnings, "error": self.error,
             "results": to_jsonable(self.results), "parameters_used": self.parameters_used,
+            "accessed_parameters": self.accessed_parameters, "dependency_fingerprint": self.dependency_fingerprint,
         }
 
 
@@ -127,16 +133,37 @@ class EngineeringPhase1Service:
 
 回傳：
             案例 ID → CaseOutcome。"""
-        outcomes: dict[str, CaseOutcome] = {}
-        for case_id in ("C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08"):
+        return self.run_cases(global_parameters, case_payloads, CASE_DEPENDENCIES, {}, progress, cancelled)
+
+    def run_cases(self, global_parameters: Mapping[str, Any], case_payloads: Mapping[str, Mapping[str, Any]],
+                  case_ids: Iterable[str], previous: Mapping[str, CaseOutcome] | None = None,
+                  progress: Callable[[str], None] | None = None,
+                  cancelled: Callable[[], bool] | None = None) -> dict[str, CaseOutcome]:
+        """依相依順序只執行指定案例（增量執行）；``previous`` 提供仍有效的上游結果。
+
+參數：
+            global_parameters: 全域參數文件。
+            case_payloads: 案例 ID → 案例文件。
+            case_ids: 要執行的案例。
+            previous: 仍有效、不需重算的案例結果（作為上游輸入）。
+            progress: 進度回呼。
+            cancelled: 取消查詢（回傳 True 時停止後續案例）。
+
+回傳：
+            只含本次執行的案例 ID → CaseOutcome。"""
+        wanted = set(case_ids)
+        known: dict[str, CaseOutcome] = dict(previous or {})
+        fresh: dict[str, CaseOutcome] = {}
+        for case_id in CASE_DEPENDENCIES:
+            if case_id not in wanted or case_id not in case_payloads:
+                continue
             if cancelled is not None and cancelled():
                 break
-            if case_id not in case_payloads:
-                continue
             if progress:
                 progress(case_id)
-            outcomes[case_id] = self.run_case(global_parameters, case_payloads[case_id], outcomes)
-        return outcomes
+            outcome = self.run_case(global_parameters, case_payloads[case_id], known)
+            known[case_id] = fresh[case_id] = outcome
+        return fresh
 
     def run_case(self, global_parameters: Mapping[str, Any], payload: Mapping[str, Any],
                  previous: Mapping[str, CaseOutcome] | None = None) -> CaseOutcome:
@@ -149,6 +176,7 @@ class EngineeringPhase1Service:
 
 回傳：
             CaseOutcome。"""
+        started = time.perf_counter()
         case = CaseDocument.from_dict(payload)
         registry = load_registry(global_parameters, case)
         trace = CalculationTrace(case.case_id, str(case.payload.get("name", "")), self.detail)
@@ -164,6 +192,13 @@ class EngineeringPhase1Service:
         if outcome.error:
             trace.note("案例失敗", outcome.error, warnings=[outcome.error])
         outcome.warnings = sorted(set(outcome.warnings) | set(trace.warnings))
+        outcome.accessed_parameters = sorted(registry.accessed)
+        outcome.presence_parameters = sorted(registry.presence_accessed - registry.accessed)
+        upstream = {dep: previous[dep].dependency_fingerprint if previous and dep in previous else MISSING_UPSTREAM
+                    for dep in CASE_DEPENDENCIES[case.case_id]}
+        outcome.dependency_fingerprint = dependency_fingerprint(global_parameters, case.payload, outcome.accessed_parameters, upstream,
+                                                        outcome.presence_parameters)
+        outcome.elapsed_s = time.perf_counter() - started
         return outcome
 
     # ------------------------------------------------------------ 共用

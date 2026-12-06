@@ -1,0 +1,202 @@
+# 工程建模與驗證頁：UI 架構、共用狀態、重用、效能與限制
+
+> 依「第一階段追加開發規格：UI 架構與功能分頁」§10 撰寫。本頁是理論工程建模與計算驗證的操作介面，不是實機性能認證。
+
+## 1. UI 架構與檔案配置
+
+左側導覽只新增**一個**主入口：「工程模型 → 工程建模與驗證」（路由 `engineering_phase1`）。主分支原有的 17 條路由全部保留
+（`tests/engineering/test_workspace_ui.py::test_sidebar_has_single_phase1_entry_and_keeps_existing_routes`）。第二階段「動態模擬與性能
+改善」日後會是另一個主頁面，所以這次**沒有**建立空白頁或預留分頁。
+
+```
+Flet_ui/
+  engineering/composition.py          組合根：建立 EngineeringSession，注入 CoolProp 服務、驗證、匯出、圖表、公式圖
+  ui/navigation.py                    單一路由「工程建模與驗證」
+  flet_app.py                         建立頁面（EngineeringWorkspaceView + FletCalculationRunner）
+  ui/views/engineering/
+    __init__.py                       匯出 EngineeringWorkspaceView、TAB_CLASSES、TAB_KEYS
+    workspace_view.py   (237 行)      主 View：頁首狀態、進度、取消、分頁列、分頁切換、背景計算協調（沒有工程計算）
+    context.py          ( 99 行)      TabContext（共用 session、runner、request_run、notify、refresh、select）與 EngineeringTab 基底
+    presentation.py     (215 行)      顯示格式：單位換算（重用 CanonicalUnitConverter）、W→kW 與比值→% 的顯示縮放、標籤、扁平化
+    widgets.py          (342 行)      共用元件：PagedTable、FigureSlot、FullResultView、stale_notice、kv_table、chips…
+    parameter_editor.py (141 行)      參數表＋修改表單（多個分頁共用）
+    trace_viewer.py     (158 行)      Calculation Trace 分頁瀏覽（每頁 30 步）
+    tab_overview.py     (207 行)  01 系統總覽：案例管理（新建／存檔／另存／載入／重現比對）、執行、KPI、架構圖、設備狀態
+    tab_parameters.py   ( 59 行)  02 設備參數：來源分布、未知參數、分組篩選、修改與修改紀錄
+    tab_equipment.py    (101 行)  03 設備模型：循環 C01（狀態點、P-h／T-s 圖）與 C02 各設備獨立模型
+    tab_piping.py       ( 85 行)  04 管路設計：C03 管段、兩相剖面、選管、掃描圖
+    tab_charge.py       ( 73 行)  05 冷媒存量：C04 HEM 示範、三種存量情境、分區檢查、分布圖
+    tab_steady.py       ( 97 行)  06 穩態求解：C05 四個變體、邊界、未知數與殘差、能量平衡、COP、求解器紀錄
+    tab_verification.py (190 行)  07 計算驗證：公式目錄與變形、逐步演算、驗證矩陣與人工核對、誤差比較
+    tab_analysis.py     (174 行)  08 研究分析：敏感度、設備匹配、水桶響應、歷史比對、圖表與報告匯出
+application/engineering/
+    session.py                        共用工程案例（狀態、依賴追蹤、增量執行、執行世代、快取、存取、重現比對）
+    catalog.py                        公式目錄與 SymPy 變形（按需、lru_cache）
+    runner.py / cases.py              run_cases（增量）、CASE_DEPENDENCIES、依賴指紋
+    verification.py                   V01–V22 驗證矩陣與人工核對紀錄（第一階段既有，本頁只呈現）
+```
+
+原本的單檔 `Flet_ui/ui/views/engineering_view.py` 已刪除。架構測試會檢查：八個分頁各自一個檔案、每檔少於 400 行，UI 套件不匯入
+CoolProp、domain 的計算模組（formulas、system、cycle、equipment…）、numpy、scipy、sympy，也沒有物理常數或算式（273.15、4186、9.81、π、log、sqrt 等）
+（`test_architecture_and_independence.py`）。
+
+### 分層
+
+```
+Flet UI（ui/views/engineering）──呼叫──> EngineeringSession（application）──注入函式──> run_cases / build_verification / write_run / render_figure
+          │ 只呈現 session 的結果                              │ 不匯入 infrastructure、Flet
+          └─ 背景執行：FletCalculationRunner（既有）            └─ domain/engineering：純模型（不匯入 CoolProp、Flet、matplotlib）
+```
+
+## 2. 共用狀態
+
+八個分頁共用**同一個** `EngineeringSession`（同一個工程案例），分頁本身不保存結果的副本。
+
+| 狀態 | 位置 | 說明 |
+|---|---|---|
+| 參數與案例文件 | `session.params`、`session.cases` | 修改經 `set_parameter`：理由必填，來源改為 E（研究假設），並保留原值 |
+| 結果 | `session.outcomes` | 每個案例一份 `CaseOutcome`，含 trace、讀取到的參數、依賴指紋、執行時間 |
+| 有效性 | `session.case_validity(cid)` | `not_run`／`valid`／`stale`；目前依賴指紋 ≠ 結果的指紋 → stale |
+| 修改版本 | `revision`、`result_version` | 每個分頁以 `(workspace_id, revision, result_version, running, 分頁本身選項)` 判斷是否需要重建 |
+| 工作案例 | `workspace_id`、`case_key`、`case_title` | 新建或載入時換新的 `workspace_id`，進行中的舊案例計算結果一律丟棄 |
+| 快取 | `session._cache`（鍵：種類＋依賴案例指紋） | 圖表、結果 JSON 轉換；commit 時清除過期項目 |
+
+**依賴追蹤**：`ParameterRegistry` 會記錄每個案例實際讀到的參數（`accessed`），以及只檢查「是否已知」的參數（`presence_accessed`）。
+依賴指紋包含：案例文件、讀到的參數完整內容、presence 參數的已知旗標、上游案例指紋
+（`CASE_DEPENDENCIES`：C03←C01、C04←C01+C03、C06←C05、C07←C01+C05）。實測：
+- 改 C03 管徑（`C03.LIQ.D`）只會使 C03、C04 失效。
+- 改 `P.EVAP.UA` 會使 C02、C05、C06、C07 失效；C08 只讀取參數「是否已知」，所以不失效。
+  但 C08 會列出所有未知參數（`unknown_ids`），所以**任何**參數由已知改為未知（或反過來）都會使 C08 失效（測試：P.EVAP.UA 設為未知時 C08 失效）。
+- 改 `P.CYC.SH_DEMO` 會使 C01–C07 失效。
+
+修改前，表單會預覽「數值修改」與「改為未知」各會使哪些案例失效。
+
+**失效顯示**：受影響的分頁不顯示舊數值，改顯示「參數已變更，需重新計算。失效結果不顯示，請重新計算。」並附上該分頁的計算按鈕；
+分頁列標示 ⚠；頁首列出需要重算的案例。驗證列與人工核對依「列所屬案例」的指紋判斷，報告匯出要求全部有效。
+
+**切換分頁**：分頁物件第一次選取時才建立，之後保留（選擇的變體、子區段、頁碼都不會遺失）。狀態沒有變時直接回傳原本的控制項，
+不重建也不重算。狀態改變後，重建時會換一個新的根控制項。這是瀏覽器實測找到的問題：在已卸載的控制項上直接替換內容再重新掛載，
+Flet 網頁用戶端會拋出例外，畫面變成空白。已加入回歸測試 `test_rebuilt_tab_uses_new_root_and_unchanged_tab_keeps_it`。
+
+**背景計算與執行世代**：`begin_run` 會建立 `RunJob`，帶有 token 與 workspace_id，並只計算失效或未算的案例及其失效上游；
+同一時間只允許一個執行。`commit` 會拒絕兩種結果：
+1. 已切換案例（workspace_id 不同）。
+2. 較新的執行已開始（token 不同）。
+
+計算中如果修改參數，回填的結果依指紋判斷會直接標成失效。取消在案例之間生效。
+
+## 3. 重用清單（沒有複製公式）
+
+| 重用項目 | 來源 | 在本頁的用途 |
+|---|---|---|
+| CoolProp 狀態服務 | `infrastructure` 既有物性服務（經 `build_service`） | 所有冷媒物性（C01–C08） |
+| 濕空氣服務 | 既有 psychrometric service | FCU／空氣側（C02、C05-AQ／AS） |
+| `generate_thermo_diagram` | 既有 P-h／T-s 圖模組 | 03 設備模型的 P-h、T-s 圖 |
+| `CanonicalUnitConverter` | 既有單位換算 | 顯示用 K→°C、Pa→kPa、J/kg→kJ/kg |
+| `EngineeringCard`、theme（TOKENS、chip、style_*） | 既有 UI 元件 | 全部卡片、按鈕、下拉、文字欄位 |
+| `FletCalculationRunner`／`run_work` | 既有背景執行器 | 計算、圖表、SymPy 變形、公式圖 |
+| `JsonDocumentStore` | 既有使用者工作區存取（新增 `names(prefix)`） | 工程案例存檔／載入（`engcase_<代號>`） |
+| Calculation Trace、公式目錄 | `domain/engineering`（第一階段） | 07 逐步演算、公式目錄；畫面只呈現 trace，不重算 |
+| SymPy 公式與變形 | `domain/engineering/formulas` | 公式變形（`catalog.formula_variants`，按需計算＋快取） |
+| matplotlib 圖表 | `infrastructure/engineering_reports/figures.py`（拆成單張建構函式） | 畫面圖表與報告圖表使用同一組函式 |
+| 報告輸出 | `write_run` | 08 匯出與命令列入口使用同一份輸出 |
+
+畫面、trace、圖表與報告都引用同一份 `session.outcomes`。`test_screen_report_and_session_use_the_same_results` 會檢查畫面上的 COP、報告輸入，
+以及 session 的結果是否一致。
+
+## 4. Lazy loading 與快取
+
+- 分頁：進入頁面時只建立框架與 01 系統總覽，其他分頁第一次被選取時才建立（測試：`test_lazy_tabs_only_first_built_on_entry`）。
+- 表格：`PagedTable` 一次只建立一頁（40 列）。1000 列的表格只建立 40 列。
+- Trace：每頁 30 步。實測最大的 trace 是 C03（466 步）：一頁 3.5 ms；全部建立需要 57 ms。
+- 圖表：`FigureSlot` 已在快取時直接顯示；否則在背景產生，同一組有效結果只產生一次。
+- 公式：LaTeX 圖與 SymPy 變形在選取公式時才在背景計算（開發時一次求出全部 57 條約需 3.6 s，所以不預先計算；單條實測見 §5）。
+- 完整結果表（扁平化）：可收合，展開時才建立。
+
+## 5. 效能結果（實測）
+
+環境：本工作階段的雲端容器（`nproc` = 4、x86_64、Python 3.13），使用真實 CoolProp。原始資料：
+[ui_performance_headless.json](ui_performance_headless.json)（`scripts/measure_engineering_ui.py`）、
+[ui_performance_browser.json](ui_performance_browser.json)（`scripts/ui_walkthrough/`，Flet 網頁模式＋無頭 Chromium）。
+
+| 項目 | 無頭（Python 端，真實控制項） | 瀏覽器（網頁模式） |
+|---|---|---|
+| 應用程式載入到側欄出現 | — | 1.85 s |
+| 建立 session／工程頁框架 | 0.39 s／0.017 s | 伺服器端 select 0.5 ms |
+| 完整計算 C01–C08 | 43.6 s（C07 38.3 s、C05 4.9 s，其餘每個 < 0.2 s） | 53.6 s（背景執行，期間可切換分頁） |
+| 分頁第一次切換（有結果） | 0.4–96 ms（最慢：06 穩態求解） | 伺服器端：02–08 為 6–41 ms；01 在進入頁面時已建立，0.4 ms |
+| 分頁第二次切換（狀態未變） | 0.1–0.2 ms（不重建） | 伺服器端 0.4–1.2 ms |
+| 增量重算：改 C03 管徑 | C03＋C04，0.16 s | — |
+| 增量重算：改 `P.EVAP.UA` | C02、C05、C06、C07，43.1 s（C08 不重算） | — |
+| 增量重算：改 `P.CYC.SH_DEMO` | — | C01–C07，47.8 s（C08 不重算） |
+| 套用參數修改後重繪 | — | 伺服器端 7 ms |
+| 大型 trace（C03，466 步）一頁 | 3.5 ms（全部建立 57 ms） | 開啟逐步演算 10 ms |
+| 圖表第一次產生／快取命中 | 0.10–0.57 s／< 0.1 ms | — |
+| 公式變形第一次／快取 | 67 ms／< 0.1 ms | — |
+
+說明：
+- 瀏覽器欄的「伺服器端」時間取自工程頁的 debug log（`select`、`run`）。Playwright 以 50 ms 間隔輪詢 log，所以 `wall_s` 約 0.05 s
+  只是輪詢的解析度，**不含瀏覽器繪製時間**；繪製狀況以截圖人工確認。
+- 計算時間主要來自 C07 敏感度掃描（每個掃描點都重解 C05）。分頁切換與失效標示與計算時間無關。
+
+## 6. 測試與回歸
+
+新增或改寫的測試：
+- `tests/engineering/test_workspace_ui.py`（20 項）：
+  - 單一側欄入口；八個分頁與子區段都能 render。
+  - lazy 建立；切換不重算也不重建；重建時換新的根控制項。
+  - 跨分頁失效與預覽。
+  - 依賴追蹤：只影響讀到該參數的案例；soundness。
+  - 增量執行與從頭重算結果相同。
+  - 背景結果防覆寫（舊案例、舊執行、計算中修改、重複執行），以及 view 的「已丟棄」訊息。
+  - 圖表按需產生並快取；trace 與表格分頁；畫面、報告、session 一致；存檔後載入能重現結果。
+- `test_architecture_and_independence.py`：UI 套件禁止的匯入、常數與公式樣式、元件拆分。
+- `test_session_writer_view.py`：改用新的 session API；人工核對依列所屬案例過期；以案例代號存檔與載入。
+
+完整回歸結果見 [delivery.md](delivery.md)「UI 追加開發」一節。
+
+**實際 UI 操作測試**：Flet 網頁模式＋無頭 Chromium 1440×960。走查內容如下：
+1. 從側欄進入，計算全部。
+2. 依序走過八個分頁兩輪。
+3. 檢查設備圖表、逐步演算、驗證矩陣、誤差比較、設備匹配、水桶、報告圖表。
+4. 在 03 設備模型修改 `P.CYC.SH_DEMO`。
+5. 確認 01、04 等分頁顯示失效。
+6. 增量重算。
+
+截圖在 [ui_screenshots/](ui_screenshots/)。已逐張檢視版面、文字換行、捲動與圖表，發現並修正的問題：
+- 失效分頁重新掛載時空白（見 §2）。
+- 參數下拉選單選項太多，改成可輸入篩選。
+- 「新 SI 值」欄位標籤換行，已加寬。
+- 「使用案例」欄出現重複的案例代號。
+- 修改預覽把只讀取「是否已知」的 C08 也列為失效，改為分開列出。
+
+| 截圖 | 內容 |
+|---|---|
+| 01_overview_before_run／01_overview／01_overview_diagram | 計算前；計算後（8/8 有效、各案例執行時間）；KPI 與架構圖 |
+| 02_parameters | 來源分布、未知參數、分組篩選 |
+| 03_equipment／03_equipment_figures | C01 狀態點；P-h／T-s 圖 |
+| 04_piping | 管段結果（修正欄寬後重拍，整張表完整顯示）、兩相剖面 |
+| 05_charge | HEM 示範、三種存量情境 |
+| 06_steady | C05 變體、邊界條件 |
+| 07_verification／07_trace／07_matrix／07_errors | 公式目錄、逐步演算（每頁 30 步）、驗證矩陣、誤差比較 |
+| 08_analysis／08_matching／08_tank／08_report | 敏感度、設備匹配、水桶響應、報告與圖表 |
+| 03_edit_form／03_after_edit | 修改表單（含失效預覽）、修改後的失效提示 |
+| 04_stale／01_partial_stale／01_after_incremental | 其他分頁的失效顯示；增量重算後恢復有效（C08 沒有重算） |
+
+## 7. 未解決問題與限制
+
+- **重現容差**：同一程序內 CoolProp 的呼叫歷史會帶來約 1e-13–1e-12 的雜訊，經過相減的差值可放大到約 1e-7。所以「存檔後載入
+  重現比對」使用相對容差 1e-6、絕對容差 1e-9，字串內的數字也以容差比對。這是數值雜訊，不是模型差異。
+- **重現比對的絕對容差**：絕對容差 1e-9（SI）會讓量級小於 1e-9 的真實變化被視為一致。本模型沒有這種量級的有意義輸出，但比對結果不適用於這類量。
+- **失敗時整批不採用**：多案例執行中只要有一個案例拋出例外，整批結果都不採用（已完成的案例也要重算）。這是保守處理。
+- **並行測試**：自動化測試使用同步執行器，沒有真正的多執行緒。背景計算的保護靠執行世代、工作案例 ID 與鎖的設計，加上瀏覽器實測。
+- **寬表格**：網頁版的滑鼠滾輪不會水平捲動，所以表格都有常駐水平捲軸，需拖曳捲軸查看右側欄位。
+- **取消**：只能在案例之間取消。C07 單一案例約 38 s，執行中無法中斷。
+- **只測過網頁模式**：桌面（Flet 原生視窗）沒有在本環境實測。
+- **瀏覽器量測不含繪製時間**：見 §5 說明。
+- **自動化限制**：Flet 網頁版的文字欄位與下拉選單沒有可用的無障礙標籤。走查腳本以「套用修改」按鈕為基準，用相對座標點擊欄位，
+  版面改變時需要調整。
+- **存檔格式**：工程案例以 `engcase_<代號>` 存在使用者工作區。前一版單一工作階段檔（`engineering_phase1_session.json`）不會自動
+  轉移（第一階段之前沒有正式發布）。
+- **人工核對**仍需由人填寫；介面不會自動標示「已核對」。
+- C07 的計算時間是目前的主要等待；改成每個掃描點平行計算或縮小掃描範圍，留待第二階段評估。

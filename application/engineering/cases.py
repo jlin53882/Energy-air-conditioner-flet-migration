@@ -19,6 +19,12 @@ from domain.engineering.parameters import CaseKind, Parameter, ParameterRegistry
 
 CASE_SCHEMA_VERSION = "engineering-case/1.0"
 CASE_IDS = ("C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08")
+# 案例間的結果依賴（下游案例讀取上游案例的 raw 結果）。與 runner 中各 ``_run_cXX`` 讀取 ``previous`` 的方式一致，
+# 由 tests/engineering 的依賴測試逐一核對。
+CASE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
+    "C01": (), "C02": (), "C03": ("C01",), "C04": ("C01", "C03"), "C05": (), "C06": ("C05",), "C07": ("C01", "C05"), "C08": (),
+}
+MISSING_UPSTREAM = "missing"
 _ALLOWED_CASE_KEYS = {
     "schema_version", "case_id", "name", "case_kind", "model_mode", "settings", "variants", "bindings", "parameters",
     "notes", "source_cycle", "source_piping", "source_operating_point", "base_operating_point", "base_design_point",
@@ -54,6 +60,41 @@ def fingerprint(*payloads: Any) -> str:
         digest.update(canonical_json(payload).encode("utf-8"))
         digest.update(b"\x1e")
     return digest.hexdigest()
+
+
+def parameter_index(global_parameters: Mapping[str, Any], case_payload: Mapping[str, Any]) -> dict[str, Any]:
+    """參數 ID → 參數文件（全域 + 案例專屬）。
+
+參數：
+    global_parameters: 全域參數文件。
+    case_payload: 案例文件。
+
+回傳：
+    dict。"""
+    index = {p["parameter_id"]: p for p in global_parameters.get("parameters", [])}
+    index.update({p["parameter_id"]: p for p in case_payload.get("parameters", [])})
+    return index
+
+
+def dependency_fingerprint(global_parameters: Mapping[str, Any], case_payload: Mapping[str, Any], accessed: list[str],
+                           upstream: Mapping[str, str], presence: list[str] | None = None) -> str:
+    """案例結果的依賴指紋：案例文件 + 計算實際讀取的參數（值、來源、狀態）+ 上游案例的依賴指紋。
+
+只要其中任一項改變，該案例結果就視為「參數已變更，需重新計算」；沒讀取的參數改變不影響此指紋。
+
+參數：
+    global_parameters: 全域參數文件。
+    case_payload: 案例文件。
+    accessed: 實際讀取的參數 ID。
+    upstream: 上游案例 ID → 依賴指紋（未執行為 ``MISSING_UPSTREAM``）。
+    presence: 只讀取「是否已知」的參數 ID（只比對值是否為 None）。
+
+回傳：
+    十六進位字串。"""
+    index = parameter_index(global_parameters, case_payload)
+    used = {pid: index.get(pid) for pid in sorted(set(accessed))}
+    known = {pid: pid in index and index[pid].get("si_value") is not None for pid in sorted(set(presence or ()) - set(accessed))}
+    return fingerprint({"case": dict(case_payload), "parameters": used, "known": known, "upstream": dict(sorted(upstream.items()))})
 
 
 def _check_finite(value: Any, where: str) -> None:

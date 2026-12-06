@@ -1,0 +1,59 @@
+"""02 設備參數：設備規格、參數來源、適用工況、未知參數、假設值與驗證狀態；修改紀錄。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import flet as ft
+
+from .context import EngineeringTab
+from .parameter_editor import ParameterEditor
+from .presentation import SOURCE_LABELS, fmt
+from .widgets import PagedTable, caption, card, chips
+
+# 依參數 ID 前綴分組（搜尋欄同時比對 ID 與名稱）
+GROUPS = (("all", "全部"), ("P.CMP", "壓縮機"), ("P.EVAP", "蒸發器"), ("P.COND", "冷凝器"), ("P.OUT", "室外側"), ("PUMP", "水泵"),
+          ("P.FCU", "FCU"), ("P.T811", "表 8.1.1"), ("P.CW", "冰水"), ("P.HW", "熱水"), ("P.TANK", "水桶"), ("P.CYC", "循環／歷史"),
+          ("C03.", "管路（C03）"), ("C04.", "存量（C04）"))
+
+
+class ParametersTab(EngineeringTab):
+    """設備參數。"""
+
+    key, title, icon = "parameters", "設備參數", ft.Icons.TUNE
+    cases = ()
+
+    def __init__(self, ctx: Any) -> None:
+        super().__init__(ctx)
+        self.group = "all"
+        self.editor: ParameterEditor | None = None
+
+    def _on_group(self, value: str) -> None:
+        self.group = value
+        if self.editor is not None:
+            self.editor.query.value = "" if value == "all" else value
+        self.touch()
+
+    def render(self) -> list[ft.Control]:
+        s = self.session
+        if self.editor is None:
+            self.editor = ParameterEditor(self.ctx)
+        else:
+            self.editor.refresh(update=False)
+        params = s.all_parameters()
+        by_source: dict[str, int] = {}
+        for p in params:
+            by_source[p["source_type"]] = by_source.get(p["source_type"], 0) + 1
+        unknown = [p for p in params if p["si_value"] is None]
+        edits = [[e["parameter_id"], fmt(e["from"]), fmt(e["to"]), e["reason"]] for e in s.edits]
+        return [
+            card("參數來源分布", caption("；".join(f"{SOURCE_LABELS.get(k, k)}：{v}" for k, v in sorted(by_source.items()))
+                                         + f"；合計 {len(params)} 個。"),
+                 caption("示範與研究假設（E）不是實機參數；未知（F）不補值，相關結果標為部分結果或資料缺口。"), icon=ft.Icons.SOURCE_OUTLINED),
+            card(f"未知參數（{len(unknown)}）", PagedTable(["參數 ID", "名稱", "影響（出處／說明）"],
+                                                        [[p["parameter_id"], str(p.get("name", "")), str(p.get("source_locator", ""))] for p in unknown],
+                                                        [190, 200, 560]), icon=ft.Icons.HELP_OUTLINE),
+            card("設備規格與參數", chips(GROUPS, self.group, self._on_group), self.editor, icon=ft.Icons.TUNE),
+            card(f"修改紀錄（{len(edits)}）", PagedTable(["參數", "原值", "新值", "理由"], edits, [190, 110, 110, 420]) if edits
+                 else caption("尚無修改。"), icon=ft.Icons.HISTORY),
+        ]
