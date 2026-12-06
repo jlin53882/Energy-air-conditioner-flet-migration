@@ -18,7 +18,7 @@ from typing import Any
 from application.engineering.runner import to_jsonable
 from application.engineering.verification import VERIFICATION_SCHEMA_VERSION, ManualCheckBook, matrix_summary
 
-from .figures import CycleDiagram, build_figures, uncertainty_png
+from .figures import CycleDiagram, build_figures, compressor_fit_png, uncertainty_png
 from .literature_report import literature_report
 from .markdown import DOCUMENTS as BASE_DOCUMENTS
 from .markdown import ReportContext
@@ -132,7 +132,8 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
               make_pdf: bool = True, progress: Callable[[str], None] | None = None,
               manual_checks: ManualCheckBook | None = None,
               row_fingerprint: Callable[[Any], str] | None = None,
-              literature: Mapping[str, Any] | None = None, uncertainty: Mapping[str, Any] | None = None) -> dict[str, Any]:
+              literature: Mapping[str, Any] | None = None, uncertainty: Mapping[str, Any] | None = None,
+              studies: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """寫出一次執行的全部成果。
 
 參數：
@@ -150,6 +151,7 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
     row_fingerprint: 驗證列 → 人工核對綁定的指紋（UI 工作階段提供；None 時用整體輸入指紋）。
     literature: 文獻與工程假設文件（None 時第五份報告註明無資料）。
     uncertainty: 不確定參數敏感度結果（None 時第五份報告註明未執行）。
+    studies: 研究輔助結果（壓縮機類比效率擬合、UA 反推；None 時第五份報告註明未執行）。
 
 回傳：
     寫出摘要（路徑、PDF 統計、警示）。"""
@@ -188,11 +190,23 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
             tmp.write_bytes(png)
             os.replace(tmp, fig_dir / "uncertainty.png")
             figs["uncertainty"] = fig_dir / "uncertainty.png"
+    if studies:
+        atomic_write(run_dir / "engineering_studies.json", dump_json(studies))
+        if studies.get("compressor_fit"):
+            try:
+                png = compressor_fit_png(studies["compressor_fit"])
+            except Exception as exc:  # noqa: BLE001 - 圖表失敗不可中斷報告，但必須揭露
+                fig_warnings.append(f"壓縮機擬合圖產生失敗：{type(exc).__name__}: {exc}")
+                png = None
+            if png is not None:
+                (fig_dir / "compressor_fit.png.tmp").write_bytes(png)
+                os.replace(fig_dir / "compressor_fit.png.tmp", fig_dir / "compressor_fit.png")
+                figs["compressor_fit"] = fig_dir / "compressor_fit.png"
     if literature:
         atomic_write(run_dir / "literature_assumptions.json", dump_json(literature))
     ctx = ReportContext(outcomes, verification, summary, registry, metadata,
                         {k: os.path.relpath(p, rep_dir) for k, p in figs.items()}, fig_warnings, literature, uncertainty,
-                        input_snapshot.get("cases"))
+                        input_snapshot.get("cases"), studies)
     written: dict[str, Any] = {"run_dir": str(run_dir), "figures": {k: str(p) for k, p in figs.items()}, "reports": {},
                                "warnings": list(fig_warnings), "pdf_stats": {}}
     for stem, (title, builder) in DOCUMENTS.items():

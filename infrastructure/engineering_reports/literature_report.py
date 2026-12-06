@@ -53,7 +53,91 @@ def literature_report(ctx: ReportContext) -> str:
     L += _applicability(book)
     L += _sensitivity(ctx, book)
     L += _priority(ctx, book)
+    L += _compressor_fit(ctx)
+    L += _ua_study(ctx)
     return "\n".join(L)
+
+
+def _compressor_fit(ctx: ReportContext) -> list[str]:
+    study = (ctx.studies or {}).get("compressor_fit")
+    L = ["## 8. 壓縮機類比效率擬合（選擇性研究，非本機性能曲線）", ""]
+    if not study:
+        return L + ["本次執行沒有產生壓縮機擬合研究（缺少轉錄資料或未執行）。", ""]
+    d, ed = study["distribution"], study["external_distribution"]
+    L += [f"**狀態：{study['status_label']}。** 第一階段共同運轉點仍使用固定效率基準模型，本節不改變任何案例結果。", "",
+          "### 8.1 資料", "",
+          table(["項目", "擬合資料", "外部比對"], [
+              ["資料集", study["datasets"]["fit"]["dataset_id"], study["datasets"]["external"]["dataset_id"]],
+              ["出處", study["datasets"]["fit"]["locator"], study["datasets"]["external"]["locator"]],
+              ["點數", d["count"], ed["count"]],
+              ["Te 範圍 °C", f"{num(d['te_c'][0], 4)}～{num(d['te_c'][1], 4)}", f"{num(ed['te_c'][0], 4)}～{num(ed['te_c'][1], 4)}"],
+              ["Tc 範圍 °C", f"{num(d['tc_c'][0], 4)}～{num(d['tc_c'][1], 4)}", f"{num(ed['tc_c'][0], 4)}～{num(ed['tc_c'][1], 4)}"],
+              ["壓縮比 PR", f"{num(d['pr'][0], 4)}～{num(d['pr'][1], 4)}", f"{num(ed['pr'][0], 4)}～{num(ed['pr'][1], 4)}"],
+              ["η_is", f"{num(d['eta_is'][0], 4)}～{num(d['eta_is'][1], 4)}", f"{num(ed['eta_is'][0], 4)}～{num(ed['eta_is'][1], 4)}"],
+              ["η_v", f"{num(d['eta_v'][0], 4)}～{num(d['eta_v'][1], 4)}", f"{num(ed['eta_v'][0], 4)}～{num(ed['eta_v'][1], 4)}"],
+              ["η_em", f"{num(d['eta_em'][0], 4)}～{num(d['eta_em'][1], 4)}", f"{num(ed['eta_em'][0], 4)}～{num(ed['eta_em'][1], 4)}"]]), "",
+          f"各點效率由轉錄的排氣溫度、質量流率與輸入功率以物性服務反算；報告列出的 η_is 可由排氣溫度重現（最大差 "
+          f"{num(study['reproduction_max_diff_eta_is'], 3)}）。特徵：{study['feature_note']}。", "",
+          "### 8.2 相關性（皮爾森係數）", "", "壓縮比與 Te、Tc 本身相關，因此不預設只用壓縮比解釋效率；候選式同時比較壓縮比式與 Te–Tc 式。", ""]
+    c = study["correlations"]
+    cols = ("pr", "te_c", "tc_c")
+    L += [table(["", "PR", "Te", "Tc"], [[lab, *[num(c[k][x], 3) for x in cols]] for k, lab in
+                                        (("eta_is", "η_is"), ("eta_v", "η_v"), ("eta_em", "η_em"), ("pr", "PR"))]), ""]
+    L += ["### 8.3 候選式與交叉驗證", "", f"選式規則：{study['selection_rule']} LOO = 留一；LOGO = 整組蒸發溫度留出；"
+          "外部 = 以 AREP #11 擬合式預測 TM-2013/414 重測值。", ""]
+    for key, t in study["targets"].items():
+        rows = [[r["name"] + ("（採用）" if r["name"] == t["selected"]["name"] else ""), r["formula"], r["n_params"], num(r["rmse"], 3),
+                 num(r["loo_rmse"], 3), num(r["logo_rmse"], 3), num(r["external_rmse"], 3), num(r["external_bias"], 3),
+                 num(r["external_rmse_bias_removed"], 3)] for r in t["candidates"]]
+        sel, phys = t["selected"], t["physical_check"]
+        L += [f"#### {t['label']}", "", table(["式", "形式", "參數數", "RMSE", "LOO", "LOGO", "外部 RMSE", "外部平均偏差", "扣偏差後外部 RMSE"], rows), "",
+              "採用式係數（± 標準誤）：" + "、".join(f"c{i} = {num(v, 5)} ± {num(e, 2)}" for i, (v, e) in
+                                                  enumerate(zip(sel["coefficients"], sel["std_errors"]))) +
+              f"；設計矩陣條件數 {num(sel['condition_number'], 3)}；最大殘差 {num(sel['max_abs_residual'], 3)}。", "",
+              f"物理範圍檢查（資料凸包內 {phys['grid_points']} 個格點）：{num(phys['min'], 4)}～{num(phys['max'], 4)}，"
+              f"{'全部在 0 < η ≤ 1' if phys['within_0_1'] else '有格點超出 0 < η ≤ 1'}。", "",
+              "各蒸發溫度組的平均殘差：" + "、".join(f"{k} °C：{num(v, 2)}" for k, v in sel["residual_by_te"].items()) + "。", ""]
+    pw = study["power_relation"]
+    L += ["### 8.4 冷媒側功率與輸入電功率", "", f"{pw['formula']}：a = {num(pw['a_w'], 4)} W、b = {num(pw['b'], 4)}、R² = {num(pw['r2'], 5)}、"
+          f"RMSE {num(pw['rmse_w'], 3)} W、LOO RMSE {num(pw['loo_rmse_w'], 3)} W。{pw['note']}", "",
+          figure(ctx, "compressor_fit", "類比效率擬合：量測反算值 vs 擬合式（對角線為一致）"), "",
+          "### 8.5 在共同運轉點的比較（只供參考，不代入模型）", ""]
+    ops = study.get("operating_points", [])
+    if ops:
+        L += [table(["運轉點", "Te °C", "Tc °C", "PR", "在資料範圍內", "η_is 擬合／固定", "η_v 擬合／固定", "η_em 擬合／固定", "警示"],
+                    [[o["label"], num(o["te_c"], 4), num(o["tc_c"], 4), num(o["pr"], 4), "是" if o["inside_envelope"] else "否（外推）",
+                      *[f"{num(o['predicted'][k], 3)}／{num(o['fixed'].get(k), 3)}" for k in ("eta_is", "eta_v", "eta_em")],
+                      o["warning"] or "—"] for o in ops]), ""]
+    else:
+        L += ["沒有收斂的共同運轉點可評估。", ""]
+    L += ["### 8.6 限制", "", *[f"- {x}" for x in study["limitations"]], "",
+          "**結論：** 擬合式在資料範圍內的交叉驗證誤差小，但它描述的是類比壓縮機在其試驗條件下的效率趨勢；"
+          "本機原廠資料（Hitachi E505DH-49A2W 性能表、操作包絡線）未取得，因此第一階段保留固定效率基準與其敏感度範圍。", ""]
+    return L
+
+
+def _ua_study(ctx: ReportContext) -> list[str]:
+    study = (ctx.studies or {}).get("ua")
+    L = ["## 9. 換熱器 UA：歷史資料反推與流量修正評估", ""]
+    if not study:
+        return L + ["本次執行沒有產生 UA 研究（缺少歷史設計點資料或未執行）。", ""]
+    cond = study["condenser"]
+    b = cond["backcalculation"]
+    L += ["### 9.1 板式冷凝器：選型工況反推（校正，非驗證）", "", f"資料來源：{cond['design_source']}（資料類別 {cond['data_category']}）。"
+          f"流動配置：{cond['flow_arrangement']}。", "",
+          table(["項目", "值"], [["設計熱量 Q", f"{num(b['heat_w'], 6)} W"], ["水流量", f"{num(b['water_flow_kg_s'], 4)} kg/s"],
+                                ["進水／出水溫度", f"{num(b['water_inlet_c'], 5)}／{num(b['water_outlet_c'], 5)} °C（出水 = 進水 + Q/(ṁ·c_p)）"],
+                                ["冷凝溫度", f"{num(b['condensing_c'], 4)} °C"], ["端點溫差 ΔT1／ΔT2", f"{num(b['delta_t1_k'], 4)}／{num(b['delta_t2_k'], 4)} K"],
+                                ["ΔT_lm（重算）／轉錄", f"{num(b['lmtd_k'], 5)}／{num(b['lmtd_reported_k'], 4)} K"],
+                                ["反推 UA = Q/ΔT_lm", f"{num(b['ua_w_k'], 5)} W/K（以轉錄 LMTD 計為 {num(b['ua_reported_basis_w_k'], 5)} W/K）"],
+                                ["NTU", num(b["ntu"], 4)]]), "",
+          table(["一致性檢查", "結果", "說明"], [[c["check"], "通過" if c["passed"] else "未通過", c["detail"]] for c in b["checks"]]), "",
+          cond["comparison"], "",
+          "### 9.2 板式蒸發器", "", study["evaporator"]["reason"], "",
+          "### 9.3 流量相關 UA 修正", "", f"公式（若採用）：{study['flow_correction']['formula']}。", "",
+          study["flow_correction"]["reason"] or "已採用。", "", "取得以下資料後才可建立：", "",
+          *[f"- {x}" for x in study["flow_correction"]["data_needed"]], "", "### 9.4 限制", "", *[f"- {x}" for x in study["limitations"]], ""]
+    return L
 
 
 def _references(book: AssumptionBook) -> list[str]:

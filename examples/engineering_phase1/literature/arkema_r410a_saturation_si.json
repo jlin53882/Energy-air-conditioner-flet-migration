@@ -1,0 +1,115 @@
+{
+ "schema_version": "literature-dataset/1.0",
+ "dataset_id": "REF-ARKEMA-410A-SI.SAT",
+ "reference_id": "REF-ARKEMA-410A-SI",
+ "locator": "「Thermodynamic Properties of R-410A - Saturation」SI 表（逐 1 °C；本檔只轉錄 −10、0、5、10、20、30、40、50、60 °C 九列）",
+ "transcription": "由公開 PDF 文字層（pdftotext -layout）逐格轉錄；欄位：溫度、液／氣壓力（泡點／露點，kPa）、液／氣密度、液／氣焓、液／氣熵",
+ "conditions": {
+  "fluid": "R-410A（50.0 % R-32、50.0 % R-125 質量比）",
+  "pressure": "絕對壓力 kPa（−51 °C 泡點 103.6 kPa ≈ 1 atm 可佐證為絕對壓力）",
+  "enthalpy_reference": "0 °C 飽和液 h = 200.00 kJ/kg、s = 1.0000 kJ/(kg·K)（即 IIR 基準）",
+  "generator": "NIST REFPROP 9.0（表頭註明）",
+  "independence_note": "REFPROP 9.0 與 CoolProp 皆採 Lemmon（2003）擬純流體狀態方程式；此比對檢查 CoolProp 實作、版本、單位與參考基準，不檢查狀態方程式本身的準確度"
+ },
+ "rows": [
+  {
+   "T_C": -10.0,
+   "P_bubble_kPa": 574.6,
+   "P_dew_kPa": 572.7,
+   "rho_liquid_kg_m3": 1208.7,
+   "rho_vapor_kg_m3": 21.942,
+   "h_liquid_kJ_kg": 185.02,
+   "h_vapor_kJ_kg": 417.97,
+   "s_liquid_kJ_kgK": 0.9449,
+   "s_vapor_kJ_kgK": 1.8303
+  },
+  {
+   "T_C": 0.0,
+   "P_bubble_kPa": 800.7,
+   "P_dew_kPa": 798.1,
+   "rho_liquid_kg_m3": 1170.0,
+   "rho_vapor_kg_m3": 30.576,
+   "h_liquid_kJ_kg": 200.0,
+   "h_vapor_kJ_kg": 421.31,
+   "s_liquid_kJ_kgK": 1.0,
+   "s_vapor_kJ_kgK": 1.8104
+  },
+  {
+   "T_C": 5.0,
+   "P_bubble_kPa": 936.2,
+   "P_dew_kPa": 933.2,
+   "rho_liquid_kg_m3": 1149.6,
+   "rho_vapor_kg_m3": 35.863,
+   "h_liquid_kJ_kg": 207.66,
+   "h_vapor_kJ_kg": 422.73,
+   "s_liquid_kJ_kgK": 1.0274,
+   "s_vapor_kJ_kgK": 1.8007
+  },
+  {
+   "T_C": 10.0,
+   "P_bubble_kPa": 1088.4,
+   "P_dew_kPa": 1084.8,
+   "rho_liquid_kg_m3": 1128.4,
+   "rho_vapor_kg_m3": 41.917,
+   "h_liquid_kJ_kg": 215.46,
+   "h_vapor_kJ_kg": 423.96,
+   "s_liquid_kJ_kgK": 1.0547,
+   "s_vapor_kJ_kgK": 1.7912
+  },
+  {
+   "T_C": 20.0,
+   "P_bubble_kPa": 1447.6,
+   "P_dew_kPa": 1443.0,
+   "rho_liquid_kg_m3": 1083.1,
+   "rho_vapor_kg_m3": 56.814,
+   "h_liquid_kJ_kg": 231.54,
+   "h_vapor_kJ_kg": 425.73,
+   "s_liquid_kJ_kgK": 1.1094,
+   "s_vapor_kJ_kgK": 1.7719
+  },
+  {
+   "T_C": 30.0,
+   "P_bubble_kPa": 1889.3,
+   "P_dew_kPa": 1883.5,
+   "rho_liquid_kg_m3": 1032.7,
+   "rho_vapor_kg_m3": 76.553,
+   "h_liquid_kJ_kg": 248.41,
+   "h_vapor_kJ_kg": 426.31,
+   "s_liquid_kJ_kgK": 1.1645,
+   "s_vapor_kJ_kgK": 1.7515
+  },
+  {
+   "T_C": 40.0,
+   "P_bubble_kPa": 2425.6,
+   "P_dew_kPa": 2418.7,
+   "rho_liquid_kg_m3": 975.3,
+   "rho_vapor_kg_m3": 103.27,
+   "h_liquid_kJ_kg": 266.33,
+   "h_vapor_kJ_kg": 425.26,
+   "s_liquid_kJ_kgK": 1.221,
+   "s_vapor_kJ_kgK": 1.7286
+  },
+  {
+   "T_C": 50.0,
+   "P_bubble_kPa": 3070.6,
+   "P_dew_kPa": 3062.8,
+   "rho_liquid_kg_m3": 906.8,
+   "rho_vapor_kg_m3": 141.14,
+   "h_liquid_kJ_kg": 285.85,
+   "h_vapor_kJ_kg": 421.72,
+   "s_liquid_kJ_kgK": 1.2801,
+   "s_vapor_kJ_kgK": 1.7007
+  },
+  {
+   "T_C": 60.0,
+   "P_bubble_kPa": 3841.8,
+   "P_dew_kPa": 3834.4,
+   "rho_liquid_kg_m3": 815.5,
+   "rho_vapor_kg_m3": 200.78,
+   "h_liquid_kJ_kg": 308.41,
+   "h_vapor_kJ_kg": 413.54,
+   "s_liquid_kJ_kgK": 1.3461,
+   "s_vapor_kJ_kgK": 1.6618
+  }
+ ]
+}

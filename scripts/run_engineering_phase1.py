@@ -23,6 +23,7 @@ from Flet_ui.engineering.composition import (  # noqa: E402
     cycle_diagram,
     default_run_id,
     load_inputs,
+    run_engineering_studies,
     run_metadata,
     run_phase1,
 )
@@ -54,10 +55,12 @@ def main(argv: list[str] | None = None) -> int:
     study = None
     if not args.skip_uncertainty:
         study = run_uncertainty_study(service.run_cases, params, cases, progress=lambda m: print(f"[不確定參數] {m}", flush=True))
+    studies = run_engineering_studies(service, params, outcomes["C05"].results if "C05" in outcomes else None)
     written = write_run(output_root=args.output_root, run_id=args.run_id, metadata=metadata,
                         input_snapshot={"parameters": params, "cases": cases}, outcomes=outcomes, verification=rows,
                         registry=registry, cycle_diagram=cycle_diagram, make_pdf=not args.no_pdf,
-                        progress=lambda m: print(f"[輸出] {m}", flush=True), literature=params.get(LITERATURE_KEY), uncertainty=study)
+                        progress=lambda m: print(f"[輸出] {m}", flush=True), literature=params.get(LITERATURE_KEY), uncertainty=study,
+                        studies=studies)
     for cid, o in outcomes.items():
         print(f"{cid} {o.status:8s} 步驟 {len(o.trace.steps):5d} 警示 {len(o.warnings):3d} {o.error or ''}")
     passed = sum(1 for r in rows if r.status == "pass")

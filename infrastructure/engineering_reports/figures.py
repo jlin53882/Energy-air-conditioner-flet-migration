@@ -369,3 +369,38 @@ def uncertainty_png(study: Mapping[str, Any]) -> bytes | None:
         except BaseException:
             plt.close("all")
             raise
+
+
+def compressor_fit_png(study: Mapping[str, Any]) -> bytes | None:
+    """壓縮機類比效率擬合：量測反算值 vs 擬合值（擬合資料與外部重測資料分色；對角線為完全一致）。
+
+參數：
+    study: ``application.engineering.compressor_study.run_compressor_fit_study`` 的結果。
+
+回傳：
+    PNG bytes（沒有資料時 None）。"""
+    targets = study.get("targets", {})
+    if not targets or not study.get("points"):
+        return None
+    with _MPL_LOCK:
+        configure_fonts()
+        try:
+            fig, axes = plt.subplots(1, len(targets), figsize=(11.0, 3.9))
+            for ax, (key, t) in zip(axes, targets.items()):
+                for pts, color, label, marker in ((study["points"], SERIES[0], "AREP #11（擬合資料）", "o"),
+                                                  (study.get("external_points", []), SERIES[1], "TM-2013/414（外部比對）", "s")):
+                    ax.scatter([p[key] for p in pts], [p[f"pred_{key}"] for p in pts], s=16, color=color, label=label, marker=marker,
+                               edgecolors="white", linewidths=0.6)
+                vals = [p[key] for p in study["points"]] + [p[key] for p in study.get("external_points", [])]
+                lo, hi = min(vals) - 0.01, max(vals) + 0.01
+                ax.plot([lo, hi], [lo, hi], color=TEXT2, linewidth=1.0)
+                ax.set_xlim(lo, hi)
+                ax.set_ylim(lo, hi)
+                sel = t["selected"]
+                _style(ax, f"{t['label']}（LOGO RMSE {sel['logo_rmse']:.4f}）", "由量測反算", "擬合式預測")
+            axes[0].legend(fontsize=7, frameon=False, loc="upper left")
+            fig.suptitle("類比壓縮機（Copeland ZP21K5E-PFV）效率擬合：非本機性能曲線", fontsize=10, color=TEXT)
+            return _png(fig)
+        except BaseException:
+            plt.close("all")
+            raise

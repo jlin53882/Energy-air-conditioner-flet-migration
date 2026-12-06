@@ -38,6 +38,7 @@ class ReportContext:
     literature: Mapping[str, Any] | None = None  # 文獻與工程假設（AssumptionBook 文件）
     uncertainty: Mapping[str, Any] | None = None  # 不確定參數敏感度結果（未執行時 None）
     case_inputs: Mapping[str, Any] | None = None  # 案例文件（案例專屬參數；第五份報告比對用）
+    studies: Mapping[str, Any] | None = None  # 研究輔助（壓縮機類比效率擬合、UA 反推；未執行時 None）
 
 
 # ------------------------------------------------------------------ 格式化
@@ -333,7 +334,9 @@ def verification_report(ctx: ReportContext) -> str:
     L += ["## 1. 驗證原則", "",
           "- 同一函數輸出的數值與 Trace 只能證明 Trace 一致，不構成獨立驗證。",
           "- 「獨立參考驗算」以直接四則運算重算，不呼叫被測公式函數；這是 AI 產生、**待人工核對**的參考驗算，不是學生親自完成的手算。",
-          "- 以固定物性（模型輸出的焓、密度）手算只驗證工程算式，**不驗證 CoolProp 物性本身**；物性需與可核對的物性表比對，本階段未取得 → 待驗證。",
+          "- 以固定物性（模型輸出的焓、密度）手算只驗證工程算式，**不驗證 CoolProp 物性本身**；V01 另以冷媒製造商飽和物性表（Arkema，NIST REFPROP 9.0 產生）"
+          "比較壓力、密度與焓。該表與 CoolProp 採同一 Lemmon（2003）狀態方程式，比較的是實作、版本、單位與參考基準，不是狀態方程式準確度。",
+          "- 全部自動檢查通過 ≠ 物理模型已獲實機認證；「實機性能驗證」與「歷史實驗資料比較」在本階段仍為待驗證或無資料。",
           "- 歷史數據重現屬「校正」或「內部一致性」，不等於模型已被實測驗證。",
           "- 人工核對欄位一律預設「未核對」，只能由使用者填寫；輸入改變（指紋不同）後原紀錄自動視為過期。", "",
           "## 2. 驗證矩陣摘要", "",
@@ -341,6 +344,8 @@ def verification_report(ctx: ReportContext) -> str:
           table(["ID", "項目", "通過", "未通過", "待驗證"], [[k, r.item, v["pass"], v["fail"], v["pending"]]
                                                        for k, v in s["by_id"].items()
                                                        for r in [next(x for x in ctx.verification if x.verification_id == k)]]), "",
+          "### 2.1 依驗證類別", "", "人工核對另見各列「人工核對」欄與 §7；本表不把任何列算成人工核對完成。", "",
+          table(["驗證類別", "通過", "未通過", "待驗證"], [[k, v["pass"], v["fail"], v["pending"]] for k, v in s.get("by_class", {}).items()]), "",
           "## 3. 驗證明細", ""]
     for vid in sorted({r.verification_id for r in ctx.verification}):
         rows = [r for r in ctx.verification if r.verification_id == vid]

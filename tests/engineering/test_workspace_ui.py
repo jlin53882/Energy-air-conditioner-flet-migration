@@ -417,7 +417,7 @@ def test_verification_reference_rows_follow_the_case_fluid(monkeypatch):
 
     calls = []
     monkeypatch.setattr(composition, "build_service", lambda: type("S", (), {"state_service": object()})())
-    monkeypatch.setattr(composition, "reference_state_rows", lambda _svc, fluid: calls.append(fluid) or [fluid])
+    monkeypatch.setattr(composition, "reference_state_rows", lambda _svc, fluid, _table=None: calls.append(fluid) or [fluid])
     monkeypatch.setattr(composition, "build_verification", lambda outcomes, reference: list(reference))
     session = composition.build_session(store=None)
     r410a = {"C01": {"settings": {"fluid": "R410A"}}}

@@ -189,6 +189,15 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
         rows.append(VerificationRow("V11", "C02", ITEMS["V11"], "實功率 P = √3·V·I·PF", "三相實功率", {"PF": None}, "PF 未量測",
                                     "需量測 PF 或功率計", None, pump.real_power_w, "W", None, None, "—", "實測", PENDING,
                                     reason="功率因數未量測；模型輸出實功率為 None（未知），不以 PF = 1 補值").evaluate())
+        s_va = math.sqrt(3.0) * b["V_L"] * b["I_L"]
+        p_hyd = rho * g * pump.volume_flow_m3_s * h
+        rows.append(VerificationRow(
+            "V11", "C02", ITEMS["V11"], "條件式參考：實功率範圍與總效率下限", "P = S·PF；η_total = P_hyd／P ≥ P_hyd／S",
+            {"S": s_va, "P_hyd": p_hyd, "PF 情境": "0.70–1.00（假設 A-PF，探索範圍，非量測）"}, "PF 為探索情境範圍，不是量測值",
+            "以視在功率 S 與 PF 情境上下限求實功率範圍；因 P ≤ S，水泵總效率（含馬達與變頻器）至少為 P_hyd／S",
+            None, pump.real_power_w, "W", None, None, "—", "實測", PENDING,
+            reason=(f"條件式：P = {0.7 * s_va:.0f}–{s_va:.0f} W（PF 0.70–1.00）；η_total ≥ {p_hyd / s_va:.3f}。"
+                    "視在功率 VA ≠ 實功率 W ≠ 水力功率 W；實機實功率須以功率計量測，本列維持待驗證")).evaluate())
         fcu = c02.raw["fcu_table_8_1_1"]
         hin, hout = float(fcu.inlet["H"]), float(fcu.outlet["H"])
         win, wout = float(fcu.inlet["W"]), float(fcu.outlet["W"])
@@ -351,12 +360,13 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
     return sorted(rows, key=lambda r: (r.verification_id, r.case_id))
 
 
-def reference_state_rows(state_service: Any, fluid: str) -> list[VerificationRow]:
-    """V01：參考基準定義檢查與物性待驗證列（物性服務由組合根注入）。
+def reference_state_rows(state_service: Any, fluid: str, table: Mapping[str, Any] | None = None) -> list[VerificationRow]:
+    """V01：參考基準定義檢查與物性表比較列（物性服務與物性表由組合根注入）。
 
 參數：
     state_service: 具 ``calculate_state_si`` 的物性服務。
     fluid: 冷媒。
+    table: 冷媒製造商飽和物性表（``literature-dataset/1.0``；None 或冷媒不符時保留待驗證列）。
 
 回傳：
     驗證列。"""
@@ -372,12 +382,7 @@ def reference_state_rows(state_service: Any, fluid: str) -> list[VerificationRow
     rows.append(_row("V01", "全域", "IIR 基準：0 °C 飽和液 s = 1 kJ/(kg·K)", expected=1000.0, model=float(iir["S"]), unit="J/(kg·K)",
                      formula="IIR 參考基準定義", inputs={"T": 273.15, "Q": 0}, method="基準定義", tol_abs=1e-6, tol_rel=None,
                      tol_basis="定義值", vtype="物理（定義）"))
-    for label, inputs in (("5 °C 露點壓力", [("T", 278.15), ("Q", 1.0)]), ("60 °C 泡點壓力", [("T", 333.15), ("Q", 0.0)])):
-        p = float(state_service.calculate_state_si(fluid, inputs, "ASHRAE")["P"])
-        rows.append(VerificationRow("V01", "全域", ITEMS["V01"], f"R410A {label}（CoolProp 值 {p:.6g} Pa）", "CoolProp HEOS",
-                                    {"inputs": str(inputs)}, "", "需與可核對的物性表（ASHRAE Handbook／NIST REFPROP 輸出）比對",
-                                    None, p, "Pa", None, 1e-3, "物性表讀值精度", "物理（物性）", PENDING,
-                                    reason="本階段未取得可引用的獨立物性表；不以記憶數值充當參考").evaluate())
+    rows += property_table_rows(state_service, fluid, table)
     deltas = {}
     for ref in ("ASHRAE", "IIR"):
         h_dew = float(state_service.calculate_state_si(fluid, [("T", 278.15), ("Q", 1.0)], ref)["H"])
@@ -389,6 +394,92 @@ def reference_state_rows(state_service: Any, fluid: str) -> list[VerificationRow
                      vtype="物理（定義）", independence=CONSISTENCY,
                      assumptions="同一物性引擎內的基準一致性；不驗證物性絕對值"))
     return rows
+
+
+PROPERTY_TABLE = "物性表比較（獨立實作，同一狀態方程式）"
+# 物性表比較的溫度點與欄位：(溫度 °C, 欄位, CoolProp 查詢, 單位換算, 容許相對誤差, 說明)
+_TABLE_CHECKS: tuple[tuple[float, str, tuple[tuple[str, float], ...], str, float, str], ...] = (
+    (5.0, "P_dew_kPa", (("Q", 1.0),), "P", 1e3, "5 °C 露點壓力（蒸發側）"),
+    (10.0, "P_dew_kPa", (("Q", 1.0),), "P", 1e3, "10 °C 露點壓力"),
+    (50.0, "P_bubble_kPa", (("Q", 0.0),), "P", 1e3, "50 °C 泡點壓力"),
+    (60.0, "P_bubble_kPa", (("Q", 0.0),), "P", 1e3, "60 °C 泡點壓力（冷凝側）"),
+    (5.0, "rho_vapor_kg_m3", (("Q", 1.0),), "D", 1.0, "5 °C 飽和氣密度（吸氣密度量級）"),
+    (40.0, "rho_liquid_kg_m3", (("Q", 0.0),), "D", 1.0, "40 °C 飽和液密度（液管存量）"),
+)
+
+
+def property_table_rows(state_service: Any, fluid: str, table: Mapping[str, Any] | None) -> list[VerificationRow]:
+    """V01 物性表比較：CoolProp 值 vs 冷媒製造商飽和物性表（表值不是本專案計算結果）。
+
+表值與 CoolProp 皆源自 Lemmon（2003）擬純流體狀態方程式（表由 REFPROP 9.0 產生），因此這是「獨立實作」的比較：
+可檢出 CoolProp 版本、單位、泡點／露點混用與參考基準錯誤，不能證明狀態方程式本身的準確度。
+
+參數：
+    state_service: 物性服務。
+    fluid: 冷媒。
+    table: 物性表文件或 None。
+
+回傳：
+    驗證列。"""
+    rows: list[VerificationRow] = []
+    usable = table is not None and fluid.strip().upper() == "R410A" and table.get("rows")
+    if not usable:
+        for label, t_k, q in (("5 °C 露點壓力", 278.15, 1.0), ("60 °C 泡點壓力", 333.15, 0.0)):
+            p = float(state_service.calculate_state_si(fluid, [("T", t_k), ("Q", q)], "ASHRAE")["P"])
+            rows.append(VerificationRow("V01", "全域", ITEMS["V01"], f"{fluid} {label}（CoolProp 值 {p:.6g} Pa）", "CoolProp HEOS",
+                                        {"T": t_k, "Q": q}, "", "需與可核對的物性表比對", None, p, "Pa", None, 1e-3, "物性表讀值精度",
+                                        "物理（物性）", PENDING, reason="沒有此冷媒可引用的獨立物性表；不以記憶數值充當參考").evaluate())
+        return rows
+    by_t = {float(r["T_C"]): r for r in table["rows"]}
+    src = f"{table.get('reference_id', '物性表')}：{table.get('locator', '')}"
+    basis = ("表列有效位數（壓力 0.1 kPa、密度 0.1 kg/m³）與 REFPROP 9.0／CoolProp 實作差異；容許 0.1 %（工程判斷，"
+             "小於壓縮機與換熱器假設的不確定度數個量級）")
+    for t_c, col, quality, code, scale, label in _TABLE_CHECKS:
+        row = by_t.get(t_c)
+        if row is None:
+            continue
+        t_k = t_c + 273.15
+        model = float(state_service.calculate_state_si(fluid, [("T", t_k), *quality], "ASHRAE")[code])
+        rows.append(_row("V01", "全域", f"R410A {label}：CoolProp vs 物性表", expected=float(row[col]) * scale, model=model,
+                         unit="Pa" if code == "P" else "kg/m³", formula=src, inputs={"T": t_k, "Q": quality[0][1]},
+                         method="以飽和溫度與乾度查 CoolProp，與表列值比較（絕對壓力；露點／泡點對應表的氣／液欄）",
+                         assumptions="表與 CoolProp 同用 Lemmon（2003）狀態方程式：驗證實作與單位，不驗證狀態方程式準確度",
+                         tol_rel=1e-3, tol_basis=basis, vtype="物性表", independence=PROPERTY_TABLE))
+    row = by_t.get(5.0)
+    if row is not None:
+        hv = float(state_service.calculate_state_si(fluid, [("T", 278.15), ("Q", 1.0)], "IIR")["H"])
+        rows.append(_row("V01", "全域", "R410A 5 °C 飽和氣焓（IIR 基準）：CoolProp vs 物性表", expected=float(row["h_vapor_kJ_kg"]) * 1e3,
+                         model=hv, unit="J/kg", formula=src, inputs={"T": 278.15, "Q": 1.0, "基準": "IIR"},
+                         method="表的焓基準為 0 °C 飽和液 200 kJ/kg（IIR），故以 IIR 基準查詢比較",
+                         assumptions="同一狀態方程式；比較焓值須先確認參考基準一致", tol_abs=500.0, tol_rel=None,
+                         tol_basis="表列 0.01 kJ/kg；容許 0.5 kJ/kg（約 0.1 %，工程判斷）", vtype="物性表", independence=PROPERTY_TABLE))
+    return rows
+
+
+VERIFICATION_CLASSES = ("數學公式驗證", "量綱驗證", "獨立參考驗算", "內部一致性檢查", "物性表比較", "人工核對", "歷史實驗資料比較", "實機性能驗證")
+
+
+def verification_class(row: VerificationRow) -> str:
+    """驗證列所屬的驗證類別（規格 §11.4）；人工核對另由人工紀錄表示，不由此函式判定。
+
+參數：
+    row: 驗證列。
+
+回傳：
+    類別名稱。"""
+    if row.independence == PROPERTY_TABLE:
+        return "物性表比較"
+    if row.independence == CONSISTENCY or row.verification_type == "數值":
+        return "內部一致性檢查"
+    if row.verification_type == "實測":
+        return "實機性能驗證"
+    if "單位" in row.verification_type or "量綱" in row.verification_type:
+        return "量綱驗證"
+    if row.verification_type in ("數學", "物理（定義）"):
+        return "數學公式驗證"
+    if row.independence == PENDING:
+        return "實機性能驗證"
+    return "獨立參考驗算"
 
 
 @dataclass
@@ -478,6 +569,9 @@ def matrix_summary(rows: list[VerificationRow]) -> dict[str, Any]:
         d = by_id.setdefault(r.verification_id, {"pass": 0, "fail": 0, "pending": 0})
         d[r.status] += 1
     missing = [k for k in ITEMS if k not in by_id]
-    return {"by_id": by_id, "missing": missing, "total": len(rows),
+    classes: dict[str, dict[str, int]] = {c: {"pass": 0, "fail": 0, "pending": 0} for c in VERIFICATION_CLASSES}
+    for r in rows:
+        classes[verification_class(r)][r.status] += 1
+    return {"by_id": by_id, "missing": missing, "total": len(rows), "by_class": classes,
             "pass": sum(1 for r in rows if r.status == "pass"), "fail": sum(1 for r in rows if r.status == "fail"),
             "pending": sum(1 for r in rows if r.status == "pending")}

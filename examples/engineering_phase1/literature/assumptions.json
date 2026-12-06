@@ -181,6 +181,30 @@
     "DOI 解析頁未開啟（DOI 取自 OSTI 書目頁）"
    ],
    "notes": "同型號壓縮機的重複試驗，用於交叉檢查 AREP #11 反算的效率（非本機資料）。"
+  },
+  {
+   "reference_id": "REF-ARKEMA-410A-SI",
+   "title": "Forane 410A Thermodynamic Properties (Saturation) - SI",
+   "authors": [],
+   "organization": "Arkema（Forane 冷媒製造商技術文件）",
+   "year": null,
+   "kind": "冷媒製造商物性表",
+   "url": "https://www.arkema.com/files/live/sites/shared_arkema/files/downloads/fluorochemicals/forane-410a-thermodynamic-properties-si.pdf",
+   "publication": "Forane 410A 技術資料（PDF）",
+   "accessed": "2026-12-06",
+   "access_method": "下載公開 PDF，以 pdftotext -layout 讀取文字層後逐格轉錄",
+   "verified_fields": [
+    "組成 50.0 % R-32／50.0 % R-125（質量）",
+    "表頭註明由 NIST REFPROP 9.0 產生",
+    "飽和表欄位：溫度 °C、液／氣壓力 kPa、比容、密度、焓 kJ/kg、熵 kJ/(kg·K)",
+    "0 °C 飽和液 h = 200.00 kJ/kg、s = 1.0000（IIR 基準）",
+    "−10～60 °C 九列數值（轉錄於 arkema_r410a_saturation_si.json）"
+   ],
+   "unverified_fields": [
+    "出版年份與版次（文件未載）",
+    "壓力為絕對壓力：文件未明文標示，由 −51 °C 泡點 103.6 kPa ≈ 1 atm 推定"
+   ],
+   "notes": "作為 V01 物性表比較的獨立參考：數值非由本專案 CoolProp 計算；但 REFPROP 與 CoolProp 採同一 Lemmon（2003）狀態方程式，故不是獨立量測資料。"
   }
  ],
  "assumptions": [

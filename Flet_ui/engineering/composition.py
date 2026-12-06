@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from application.engineering.cases import CASE_IDS, LITERATURE_KEY, fingerprint
+from application.engineering.compressor_study import operating_points_from_c05, run_compressor_fit_study
 from application.engineering.runner import MODEL_VERSION, CaseOutcome, EngineeringPhase1Service
+from application.engineering.ua_study import run_ua_study
 from application.engineering.uncertainty import run_uncertainty_study
 from application.engineering.verification import build_verification, reference_state_rows
 from domain.engineering.parameters import ParameterRegistry
@@ -81,6 +83,50 @@ def load_inputs(directory: Path = EXAMPLES_DIR) -> tuple[dict[str, Any], dict[st
     return params, cases
 
 
+LITERATURE_DIR = EXAMPLES_DIR / "literature"
+STUDY_FILES = {"fit": LITERATURE_DIR / "ornl_arep11_table_a1.json", "external": LITERATURE_DIR / "ornl_tm2013_414_table_a1.json",
+               "property_table": LITERATURE_DIR / "arkema_r410a_saturation_si.json",
+               "condenser_design": EXAMPLES_DIR / "historical" / "condenser_design_point.json"}
+
+
+def load_study_inputs() -> dict[str, Any]:
+    """讀取研究輔助資料（文獻轉錄表、物性表、歷史設計點）；缺檔的項目為 None。
+
+回傳：
+    dict。"""
+    return {k: json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None for k, p in STUDY_FILES.items()}
+
+
+def run_engineering_studies(service: EngineeringPhase1Service, params: dict[str, Any], c05_results: Any,
+                            inputs: dict[str, Any] | None = None) -> dict[str, Any]:
+    """壓縮機類比效率擬合與 UA 研究（不改變任何案例結果）。
+
+參數：
+    service: 服務（物性查詢）。
+    params: 全域參數。
+    c05_results: C05 結果（評估擬合式於各共同運轉點；None 時只做擬合）。
+    inputs: ``load_study_inputs`` 結果（None 時讀檔）。
+
+回傳：
+    {"compressor_fit": ..., "ua": ...}；資料缺檔的研究為 None。"""
+    inputs = inputs if inputs is not None else load_study_inputs()
+    reg = ParameterRegistry.from_dict(params)
+    state = service.state_service
+    out: dict[str, Any] = {"compressor_fit": None, "ua": None}
+    if inputs.get("fit") and inputs.get("external"):
+        fixed = {k: reg.optional(pid) for k, pid in (("eta_is", "P.CMP.ETA_IS_DEMO"), ("eta_v", "P.CMP.ETA_V_DEMO"),
+                                                     ("eta_em", "P.CMP.ETA_EM_DEMO"))}
+        out["compressor_fit"] = run_compressor_fit_study({"fit": inputs["fit"], "external": inputs["external"]},
+                                                         lambda f, k: state.calculate_state_si(f, k, "DEF"),
+                                                         operating_points_from_c05(c05_results), fixed)
+    design = inputs.get("condenser_design")
+    if design:
+        cp = reg.value("P.W.CP")  # 與案例相同的水比熱參數（IAPWS-95 範圍見假設紀錄）
+        out["ua"] = run_ua_study(design, cp, {"condenser_ua_w_k": reg.value("P.COND.UA"), "condenser_flow_kg_s": reg.value("P.HW.FLOW_RATED"),
+                                              "evaporator_ua_w_k": reg.value("P.EVAP.UA"), "evaporator_flow_kg_s": reg.value("P.CW.FLOW_60HZ")})
+    return out
+
+
 def git_commit() -> str:
     """目前 commit（工作樹有未提交變更時加註 dirty）。
 
@@ -139,7 +185,7 @@ def run_phase1(params: dict[str, Any], cases: dict[str, Any], *, service: Engine
     service = service or build_service()
     outcomes = service.run_all(params, cases, progress=progress, cancelled=cancelled)
     fluid = next((c["settings"]["fluid"] for c in cases.values()), "R410A")
-    rows = build_verification(outcomes, reference_state_rows(service.state_service, fluid))
+    rows = build_verification(outcomes, reference_state_rows(service.state_service, fluid, load_study_inputs().get("property_table")))
     return service, outcomes, rows, ParameterRegistry.from_dict(params)
 
 
@@ -187,7 +233,7 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
         # V01 只依冷媒：每種冷媒計算一次（載入其他冷媒的案例時重新計算，不沿用舊冷媒的列）
         fluid = next((c["settings"]["fluid"] for c in current_cases.values()), "R410A")
         if fluid not in reference_rows:
-            reference_rows[fluid] = reference_state_rows(service.state_service, fluid)
+            reference_rows[fluid] = reference_state_rows(service.state_service, fluid, load_study_inputs().get("property_table"))
         return build_verification(outcomes, list(reference_rows[fluid]))
 
     def export(p, c, outcomes, rows, manual, progress, row_fingerprint, uncertainty=None):
