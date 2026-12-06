@@ -235,7 +235,7 @@ def stale_notice(ctx: TabContext, case_ids: Sequence[str]) -> ft.Control | None:
         return None
     stale = any(v == STALE for _c, v in bad)
     msg = "；".join(f"{c} {VALIDITY_LABELS[v]}" for c, v in bad)
-    color = TOKENS.error if stale else TOKENS.text_secondary
+    color = TOKENS.warning if stale else TOKENS.text_secondary  # 失效用警示色；紅色只用於失敗
     return ft.Container(
         content=ft.Row([ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED if stale else ft.Icons.INFO_OUTLINE, color=color, size=18),
                         ft.Container(text(msg + ("。失效結果不顯示，請重新計算。" if stale else "。"), size=TOKENS.caption, color=color), expand=True),
@@ -243,7 +243,7 @@ def stale_notice(ctx: TabContext, case_ids: Sequence[str]) -> ft.Control | None:
                                icon=ft.Icons.PLAY_ARROW_ROUNDED, disabled=ctx.session.running)],
                        vertical_alignment=ft.CrossAxisAlignment.CENTER),
         padding=TOKENS.spacing_sm, border=ft.Border.all(1, color), border_radius=ft.BorderRadius.all(TOKENS.radius_sm),
-        bgcolor=TOKENS.error_soft if stale else TOKENS.surface_variant)
+        bgcolor=TOKENS.warning_soft if stale else TOKENS.surface_variant)
 
 
 class FigureSlot(ft.Container):

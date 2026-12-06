@@ -48,7 +48,8 @@ REPRO_REL_TOL = 1e-6
 
 NOT_RUN, VALID, STALE = "not_run", "valid", "stale"
 VALIDITY_LABELS = {NOT_RUN: "尚未計算", VALID: "有效", STALE: "參數已變更，需重新計算"}
-DISPLAY_MODES = ("basic", "full")  # 基礎解讀／完整工程（只影響顯示）
+DISPLAY_MODES = ("basic", "full")
+PREFERENCES_NAME = "engineering_ui_preferences"  # 基礎解讀／完整工程（只影響顯示）
 
 
 class DocumentStore(Protocol):
@@ -583,6 +584,22 @@ class EngineeringSession:
         return self._active.progress_case if self._active is not None else ""
 
     # ------------------------------------------------------------ 快取（圖表、衍生呈現資料）
+    def peek_cached(self, kind: str, deps: Iterable[str]) -> Any:
+        """只讀取已快取的衍生結果（不產生；未快取或依賴失效時 None）。
+
+參數：
+            kind: 快取種類。
+            deps: 依賴案例。
+
+回傳：
+            值或 None。"""
+        deps = tuple(deps)
+        with self._lock:
+            if any(self.case_validity(d) != VALID for d in deps):
+                return None
+            fps = self.current_fingerprints()
+            return self._cache.get((kind, *[fps[d] for d in deps]))
+
     def cached(self, kind: str, deps: Iterable[str], build: Callable[[Mapping[str, Any]], Any]) -> Any:
         """依「依賴案例的目前依賴指紋」快取衍生結果；依賴未有效時不快取並回傳 None。
 
@@ -612,11 +629,12 @@ class EngineeringSession:
             self._cache[key] = value
         return value
 
-    def set_display_mode(self, mode: str) -> None:
+    def set_display_mode(self, mode: str, *, persist: bool = True) -> None:
         """切換資訊顯示模式（basic 基礎解讀／full 完整工程）。只改顯示：不改輸入版本、不使結果失效、不重新計算。
 
 參數：
             mode: "basic" 或 "full"。
+            persist: 是否寫入使用者偏好（下次開啟沿用）。
 
 回傳：
             無。
@@ -626,6 +644,26 @@ class EngineeringSession:
         if mode not in DISPLAY_MODES:
             raise ValueError(f"顯示模式只能是 {', '.join(DISPLAY_MODES)}")
         self.display_mode = mode
+        if persist and self.store is not None:
+            try:
+                self.store.write(PREFERENCES_NAME, {"schema_version": "engineering-ui-preferences/1.0", "display_mode": mode})
+            except OSError:  # 偏好寫入失敗不影響計算與顯示
+                pass
+
+    def load_preferences(self) -> None:
+        """讀取使用者偏好（顯示模式）；沒有或不合法時維持預設「基礎解讀」。
+
+回傳：
+            無。"""
+        if self.store is None:
+            return
+        try:
+            doc = self.store.read(PREFERENCES_NAME) or {}
+        except (OSError, ValueError):
+            return
+        mode = doc.get("display_mode")
+        if mode in DISPLAY_MODES:
+            self.display_mode = str(mode)
 
     def engineering_studies(self) -> dict[str, Any] | None:
         """壓縮機類比效率擬合與 UA 研究（依 C05 有效結果快取；C05 失效時 None）。

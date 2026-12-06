@@ -6,11 +6,13 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS, CASE_GUIDE, OPERATION_GUIDE, VARIANT_GUIDE
 from application.engineering.session import VALID, VALIDITY_LABELS
 
 from ...theme import TOKENS, style_dropdown, style_text_field
 from .context import EngineeringTab
 from .presentation import STATUS_LABELS, fmt, quantity
+from .explain import GlossaryBrowser, info_button
 from .widgets import PagedTable, button, caption, card, kpi, text
 
 # 設備 → (顯示名稱, 模型, 主要結果所在案例, C05 結果欄位)
@@ -25,8 +27,7 @@ EQUIPMENT = (
     ("piping", "冷媒與水側管路", "Darcy-Weisbach／均相流", "C03", None),
     ("charge", "冷媒存量", "ρ×V 分區（均相）", "C04", None),
 )
-CASE_TITLES = {"C01": "指定設計點循環", "C02": "設備獨立模型", "C03": "管路設計", "C04": "冷媒存量", "C05": "共同運轉點",
-               "C06": "水桶時間響應", "C07": "敏感度", "C08": "歷史比對"}
+CASE_TITLES = {cid: name for cid, (name, _purpose) in CASE_GUIDE.items()}  # 案例中文名稱（唯一來源：術語登錄表）
 
 
 class OverviewTab(EngineeringTab):
@@ -151,16 +152,16 @@ class OverviewTab(EngineeringTab):
             rows.append([cid, CASE_TITLES.get(cid, ""), VALIDITY_LABELS[validity],
                          STATUS_LABELS.get(o.status, o.status) if o is not None else "—", str(len(o.trace.steps)) if o else "—",
                          str(len(o.warnings)) if o else "—", f"{o.elapsed_s:.2f} s" if o else "—", (o.error or "") if o else ""])
-            colors.append(TOKENS.error if validity == "stale" else None)
+            colors.append(TOKENS.error if (o is not None and o.status == "failed") else (TOKENS.warning if validity == "stale" else None))
         plan = s.plan()
         return card("執行模型", ft.Row([
-            button("計算全部（只算失效／未算案例）", lambda _e: self.ctx.request_run(None), icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True,
+            button(BUTTONS["run_all"], lambda _e: self.ctx.request_run(None), icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True,
                    disabled=s.running or not plan),
-            button("強制全部重算", lambda _e: self.ctx.request_run(tuple(s.cases), force=True), icon=ft.Icons.REPLAY,
+            button(BUTTONS["force_all"], lambda _e: self.ctx.request_run(tuple(s.cases), force=True), icon=ft.Icons.REPLAY,
                    disabled=s.running)], wrap=True),
             caption(f"需計算：{', '.join(plan) if plan else '無（全部有效）'}。修改參數後只重算受影響的案例與其下游。"),
             PagedTable(["案例", "內容", "結果狀態", "模型狀態", "演算步驟", "警示", "執行時間", "錯誤"], rows,
-                       [45, 120, 170, 80, 70, 50, 80, 300], row_colors=colors),
+                       [45, 150, 170, 80, 70, 50, 80, 300], row_colors=colors),
             icon=ft.Icons.PLAY_CIRCLE_OUTLINE)
 
     def _equipment(self) -> ft.Control:
@@ -209,5 +210,35 @@ class OverviewTab(EngineeringTab):
         return card("重要結果總覽", ft.Row(tiles, wrap=True) if tiles else caption("尚無有效結果；請先計算。"),
                     caption(f"有效結果中的警示 {len(warn)} 則（詳見各分頁）。"), icon=ft.Icons.INSIGHTS)
 
+    # ------------------------------------------------------------ 說明與導覽
+    def _status_panel(self) -> ft.Control:
+        """模型狀態：結果有效性、數值求解、物理適用性、人工驗證、實機驗證分開列出（不把有效結果數當成物理驗證）。"""
+        rows = self.session.interpretation_bundle()["status"]
+        return card("模型狀態（分開判讀）", *[ft.Row([ft.Container(text(k, weight=ft.FontWeight.W_600), width=110),
+                                              ft.Container(caption(v), expand=True)]) for k, v in rows],
+                    caption("「有效結果 8/8」只代表八個案例都已依目前參數算完，不等於工程物理驗證，也不等於實機驗證。"),
+                    icon=ft.Icons.RULE)
+
+    def _case_guide(self) -> ft.Control:
+        """案例說明（保留原始 ID，加中文名稱與用途；C05 四個變體）。"""
+        rows = [[cid, name, purpose] for cid, (name, purpose) in CASE_GUIDE.items()]
+        rows += [[vid, name, purpose] for vid, (name, purpose) in VARIANT_GUIDE.items()]
+        return card("案例說明", PagedTable(["案例", "中文名稱", "用途"], rows, [70, 150, 640], page_size=20),
+                    ft.Row([caption("準穩態與整體穩態的差別"), info_button(self.ctx, "QUASI"), info_button(self.ctx, "STEADY")], spacing=2),
+                    icon=ft.Icons.LIST_ALT)
+
+    def _operation_guide(self) -> ft.Control:
+        """操作導引（按鈕名稱與實際按鈕一致）。"""
+        rows = [[f"{i + 1}. {step}", how] for i, (step, how) in enumerate(OPERATION_GUIDE)]
+        return card("操作導引", PagedTable(["步驟", "怎麼做"], rows, [130, 730], page_size=20), icon=ft.Icons.MAP_OUTLINED)
+
+    def _glossary(self) -> ft.Control:
+        return card("工程術語表", caption("每個術語含物理意義、用途、增減影響、常見誤解；完整工程模式另含公式、適用條件、合理範圍與文獻。"),
+                    GlossaryBrowser(self.ctx), icon=ft.Icons.MENU_BOOK_OUTLINED)
+
     def render(self) -> list[ft.Control]:
-        return [self._case_management(), self._run_card(), self._key_results(), self._diagram(), self._equipment()]
+        if self.full:
+            return [self._case_management(), self._run_card(), self._status_panel(), self._key_results(), self._diagram(),
+                    self._equipment(), self._case_guide(), self._glossary()]
+        return [self._run_card(), self._status_panel(), self._key_results(), self._diagram(), self._case_guide(),
+                self._operation_guide(), self._glossary(), self._equipment(), self._case_management()]

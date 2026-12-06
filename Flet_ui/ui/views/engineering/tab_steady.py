@@ -6,10 +6,15 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS, VARIANT_GUIDE
+from application.engineering.interpretation import energy_flow
+
+from ...theme import TOKENS
 from .context import EngineeringTab
+from .explain import field_info, info_button, interpretation_view
 from .parameter_editor import ParameterEditor
-from .presentation import cop_row, fmt, quantity, quantity_rows
-from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kv_table, stale_notice, warnings_block
+from .presentation import cop_row, fmt, label, quantity, quantity_rows
+from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kpi, kv_table, stale_notice, text, warnings_block
 
 MODE_LABELS = {"quasi_steady": "準穩態（固定水桶溫度）", "whole_steady": "整體穩態（水桶能量殘差為零）"}
 SIDE_LABELS = {"water": "水冷", "air": "氣冷"}
@@ -46,7 +51,8 @@ class SteadyTab(EngineeringTab):
             for i, st in enumerate(starts):
                 for j, ev in enumerate(st.get("evaluations", [])):
                     evals.append([f"{i + 1}.{j + 1}", fmt(ev.get("x"), 8), fmt(ev.get("residual_scaled"), 6), ev.get("error") or ""])
-        return card("求解紀錄", caption(f"未知數 {', '.join(solver.get('unknowns', []))}；尺度 {fmt(solver.get('scale_w'))} W。{solver.get('note', '')}"),
+        return card("D. 完整求解紀錄", caption("每列是一組初值的求解結果；展開後的「函數評估」是求解器計算殘差的每個試探點（含線搜尋與數值微分），"
+                                     "不是被接受的迭代步。"), caption(f"未知數 {', '.join(solver.get('unknowns', []))}；尺度 {fmt(solver.get('scale_w'))} W。{solver.get('note', '')}"),
                     PagedTable(["初值", "初值向量", "方法", "收斂", "解（無因次）", "nfev", "訊息"], rows, [40, 160, 200, 40, 200, 50, 260]),
                     button("隱藏函數評估" if self.show_solver else "顯示每次函數評估（按需載入）", lambda _e: self._set("show_solver", not self.show_solver),
                            icon=ft.Icons.LIST_ALT),
@@ -55,7 +61,8 @@ class SteadyTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        head = [ft.Row([button("計算 C05", lambda _e: self.ctx.request_run(("C05",)), icon=ft.Icons.PLAY_ARROW_ROUNDED, disabled=s.running)]),
+        head = [ft.Row([button(BUTTONS["run_c05"], lambda _e: self.ctx.request_run(("C05",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
+                               disabled=s.running)]),
                 caption("模型 B：以設備模型與邊界條件聯立求 Te、Tc（整體穩態另含水桶溫度）。準穩態與整體穩態分開；COP 依邊界分別計算，"
                         "含未知電力項時只為部分邊界，不以 0 填補。")]
         params = card("C05 參數", button("隱藏參數" if self.show_params else "顯示並修改運轉點參數", lambda _e: self._set("show_params", not self.show_params),
@@ -74,14 +81,31 @@ class SteadyTab(EngineeringTab):
         unknowns = [[k, *quantity(k, v, 8)] for k, v in res.get("unknowns", {}).items()]
         residuals = [[k, fmt(v, 4), "W", fmt(res.get("acceptance_w"), 4)] for k, v in res.get("residuals_w", {}).items()]
         checks = [[c[0], "通過" if c[1] else "未通過", c[2]] for c in res.get("checks", [])]
-        return [
+        interp = (s.interpretation_bundle().get("c05") or {}).get(self.variant, [])
+        variant_name = VARIANT_GUIDE.get(self.variant, (entry["label"], ""))
+        common = [
             *head,
-            chips([(k, k) for k in r], self.variant, lambda v: self._set("variant", v)),
-            caption(f"{entry['label']}：{res.get('message', '')}"),
+            chips([(k, f"{k} {VARIANT_GUIDE.get(k, (k, ''))[0]}") for k in r], self.variant, lambda v: self._set("variant", v)),
+            caption(f"{variant_name[0]}：{variant_name[1]}。{res.get('message', '')}"),
+            self._summary(res),
+            self._energy_flow(entry),
+            card("C. 工程解讀", caption("以下由固定規則依實際結果產生（不使用 AI 服務）；資料不足時直接說明無法判定。"),
+                 interpretation_view(interp, full=self.full), icon=ft.Icons.PSYCHOLOGY_ALT_OUTLINED),
             card("工程適用性（與數值收斂分開）",
-                 *([caption(f"超出適用範圍：{n}") for n in res.get("applicability_notes", [])]
+                 *([caption(f"超出適用範圍：{n}", color=TOKENS.warning) for n in res.get("applicability_notes", [])]
                    or [caption("在模型適用範圍內（仍未經實機驗證）。")]),
                  caption("系統 COP 分子只含 FCU 乾盤管顯熱，不是總冷房能力。"), icon=ft.Icons.RULE),
+            card("COP（依邊界）", PagedTable(["邊界", "COP", "狀態", "分子", "分母項", "未含項（未知）"], [cop_row(c) for c in res.get("cops", [])],
+                                             [60, 70, 80, 220, 300, 220]),
+                 ft.Row([caption("COP 邊界說明"), info_button(self.ctx, "COP_CYCLE"), info_button(self.ctx, "COP_UNIT"),
+                         info_button(self.ctx, "COP_SYSTEM")], spacing=2),
+                 FigureSlot(self.ctx, "C05_cop"), icon=ft.Icons.SPEED),
+            card("警示", warnings_block(res.get("warnings", [])), icon=ft.Icons.WARNING_AMBER_OUTLINED),
+        ]
+        if not self.full:
+            return [*common, caption("邊界條件、殘差、完整求解紀錄與原始結果請切換到「完整工程」模式查看。"), params]
+        return [
+            *common,
             card("邊界條件", PagedTable(["項目", "值", "單位"], boundary, [220, 200, 80], page_size=60),
                  caption("壓縮機：" + "、".join(f"{k} {fmt(v, 5)}" for k, v in comp.items())), icon=ft.Icons.BORDER_OUTER),
             card("共同運轉點（解）", PagedTable(["未知數", "解", "單位"], unknowns, [180, 160, 80]),
@@ -92,10 +116,40 @@ class SteadyTab(EngineeringTab):
                                                                   "T_fcu_air_out_k"])), icon=ft.Icons.HUB_OUTLINED),
             card("能量平衡與質量守恆", kv_table(quantity_rows(res.get("values", {}), list(ENERGY_KEYS))),
                  PagedTable(["檢查", "結果", "說明"], checks, [200, 70, 560]), icon=ft.Icons.BALANCE),
-            card("COP（依邊界）", PagedTable(["邊界", "COP", "狀態", "分子", "分母項", "未含項（未知）"], [cop_row(c) for c in res.get("cops", [])],
-                                             [60, 70, 80, 220, 300, 220]),
-                 FigureSlot(self.ctx, "C05_cop"), icon=ft.Icons.SPEED),
             self._solver(res.get("solver", {})),
-            card("警示", warnings_block(res.get("warnings", [])), icon=ft.Icons.WARNING_AMBER_OUTLINED),
             FullResultView(entry, f" {self.variant} 完整結果"), params,
         ]
+
+    def _summary(self, res: dict[str, Any]) -> ft.Control:
+        """A. 主要結果摘要（每個數值旁有說明按鈕）。"""
+        v = res.get("values", {})
+        tiles: list[ft.Control] = []
+        for key in ("Te_k", "Tc_k", "Q_e_cycle_w", "Q_c_cycle_w", "P_comp_el_w", "W_r_w", "cold_tank_net_w", "hot_tank_net_w"):
+            if key not in v:
+                continue
+            shown, unit = quantity(key, v[key], 4)
+            tiles.append(ft.Row([kpi(label(key), shown, unit), field_info(self.ctx, key)], spacing=0,
+                                vertical_alignment=ft.CrossAxisAlignment.START))
+        for c in res.get("cops", []):
+            if c.get("boundary") in ("循環", "主機", "系統"):
+                note = "完整邊界（非實測）" if c.get("status") == "complete" else "部分結果：含未知項未計"
+                term = {"循環": "COP_CYCLE", "主機": "COP_UNIT", "系統": "COP_SYSTEM"}[c["boundary"]]
+                tiles.append(ft.Row([kpi(f"{c['boundary']} COP", fmt(c.get("value"), 4), "—", note=note), info_button(self.ctx, term)],
+                                    spacing=0, vertical_alignment=ft.CrossAxisAlignment.START))
+        state = "數值收斂" if res.get("success") else "數值求解失敗"
+        scope = "；超出模型適用範圍" if res.get("applicability") == "outside" else ""
+        return card("A. 主要結果摘要", ft.Row(tiles, wrap=True) if tiles else caption("目前資料不足，無法判定。"),
+                    ft.Row([caption(f"求解狀態：{state}{scope}", color=TOKENS.error if not res.get("success") else
+                                    (TOKENS.warning if scope else TOKENS.text_secondary)), info_button(self.ctx, "CONVERGE"),
+                            info_button(self.ctx, "APPLICABILITY")], spacing=2),
+                    icon=ft.Icons.SUMMARIZE_OUTLINED)
+
+    def _energy_flow(self, entry: dict[str, Any]) -> ft.Control:
+        """B. 系統能量流向（標示每一項屬於哪個邊界；未知功率不以 0 顯示）。"""
+        rows = []
+        for r in energy_flow(entry):
+            shown, unit = quantity("x_w", r["value_w"], 4)
+            rows.append([r["item"], shown, unit if r["value_w"] is not None else "", r["boundary"], r["note"]])
+        return card("B. 系統能量流向", caption("能量守恆：冷凝器排熱 ≈ 蒸發器吸熱 ＋ 冷媒側壓縮功；電力項只進入各自的 COP 邊界。「未知」表示沒有可靠資料，不是 0。"),
+                    PagedTable(["項目", "數值", "單位", "所屬邊界", "說明"], rows, [220, 90, 50, 150, 380]) if rows
+                    else text("目前資料不足，無法判定（求解失敗或尚未計算）。"), icon=ft.Icons.MOVING)

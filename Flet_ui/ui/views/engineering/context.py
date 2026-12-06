@@ -67,10 +67,18 @@ class EngineeringTab:
 回傳：
             tuple。"""
         s = self.session
-        return (s.workspace_id, s.revision, s.result_version, s.running, self.local_version)
+        return (s.workspace_id, s.revision, s.result_version, s.running, s.display_mode, self.local_version)
+
+    @property
+    def full(self) -> bool:
+        """是否為完整工程模式（基礎解讀模式為預設）。
+
+回傳：
+            布林。"""
+        return self.session.display_mode == "full"
 
     def show(self) -> ft.Column:
-        """顯示前確保內容為最新（狀態未變時不重建）。
+        """顯示前確保內容為最新（狀態未變時不重建；顯示模式改變只重建畫面，不重新計算）。
 
 回傳：
             根控制項。"""
@@ -78,7 +86,10 @@ class EngineeringTab:
         if key != self._state or self.root is None:
             # 重建時換一個新的根控制項：不在已卸載的舊控制項上改內容（Flet 網頁用戶端重新掛載
             # 已卸載且內容被替換的控制項時會拋例外，畫面變成空白）。
-            self.root = ft.Column(self.render(), spacing=TOKENS.spacing_md)
+            from .explain import guide_card
+
+            guide = guide_card(self.key, full=self.full)
+            self.root = ft.Column(([guide] if guide is not None else []) + self.render(), spacing=TOKENS.spacing_md)
             self._state = key
             self.render_count += 1
         return self.root

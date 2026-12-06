@@ -12,6 +12,8 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS, terms_for_parameter
+
 from ...theme import TOKENS, style_dropdown, style_text_field
 from .context import TabContext
 from .presentation import SOURCE_LABELS, fmt
@@ -45,6 +47,7 @@ class ParameterEditor(ft.Column):
         self.edit_value = style_text_field(ft.TextField(label="新 SI 值（空白 = 未知）", dense=True, width=230), dense=True)
         self.edit_reason = style_text_field(ft.TextField(label="修改理由（必填）", dense=True, width=300), dense=True)
         self.preview = caption("")
+        self.explain_box = ft.Column(spacing=2)
         self.table_holder = ft.Column()
         self.refresh(update=False)
 
@@ -87,12 +90,12 @@ class ParameterEditor(ft.Column):
             無。"""
         rows = self.rows()
         table = PagedTable(
-            ["參數 ID", "名稱", "值（SI）", "單位", "來源", "驗證狀態", "適用工況", "範圍", "使用案例", "出處／說明"],
-            [[p["parameter_id"], str(p.get("name", "")), fmt(p["si_value"]), p.get("si_unit", ""), SOURCE_LABELS.get(p["source_type"], p["source_type"]),
+            ["參數 ID", "名稱", "相關術語（用途）", "值（SI）", "單位", "來源", "驗證狀態", "適用工況", "範圍", "使用案例", "出處／說明"],
+            [[p["parameter_id"], str(p.get("name", "")), "、".join(t.zh for t in terms_for_parameter(p["parameter_id"])[:2]) or "—", fmt(p["si_value"]), p.get("si_unit", ""), SOURCE_LABELS.get(p["source_type"], p["source_type"]),
               str(p.get("status", "")), str(p.get("applicable_condition", "")) or "—",
               "—" if p.get("lower") is None and p.get("upper") is None else f"{fmt(p.get('lower'))}–{fmt(p.get('upper'))}",
               ", ".join(p.get("cases", [])) or "—", str(p.get("source_locator", ""))] for p in rows],
-            [170, 150, 90, 60, 80, 90, 130, 110, 90, 330], page_size=25,
+            [170, 150, 150, 90, 60, 80, 90, 130, 110, 90, 330], page_size=25,
             row_colors=[TOKENS.warning if p["si_value"] is None else None for p in rows])
         self.edit_id.options = [ft.dropdown.Option(p["parameter_id"], f"{p['parameter_id']}  {p.get('name', '')}"[:60]) for p in rows]
         filters = [ft.Row([self.query, self.source, self.unknown_only, button("篩選", lambda _e: self.refresh(), icon=ft.Icons.FILTER_LIST)],
@@ -104,8 +107,9 @@ class ParameterEditor(ft.Column):
             table,
             ft.Divider(height=1),
             text("修改參數（研究情境）", weight=ft.FontWeight.W_600),
-            ft.Row([self.edit_id, self.edit_value, self.edit_reason, button("套用修改", self._apply, icon=ft.Icons.EDIT_NOTE)], wrap=True),
+            ft.Row([self.edit_id, self.edit_value, self.edit_reason, button(BUTTONS["apply_param"], self._apply, icon=ft.Icons.EDIT_NOTE)], wrap=True),
             self.preview,
+            self.explain_box,
             caption("修改後來源一律標為 E 研究假設並保留原值與理由；受影響的結果會標示「參數已變更，需重新計算」。"),
         ]
         if update:
@@ -121,6 +125,30 @@ class ParameterEditor(ft.Column):
             self.preview.value = (f"修改 {pid} 的數值會使下列有效結果失效：{', '.join(hit) if hit else '（目前沒有依賴此參數數值的有效結果）'}"
                                   + (f"；若改為未知（或由未知改為已知）另使 {', '.join(extra)} 失效" if extra else ""))
             safe_update(self.preview)
+            self.explain_box.controls = self.explain(pid)
+            safe_update(self.explain_box)
+
+    def explain(self, pid: str) -> list[ft.Control]:
+        """參數的用途與增減影響（取自術語登錄表；未連結術語時明確說明）。
+
+參數：
+            pid: 參數 ID。
+
+回傳：
+            控制項清單。"""
+        from .explain import info_button
+
+        terms = terms_for_parameter(pid)
+        if not terms:
+            return [caption(f"{pid}：術語表尚未連結此參數的用途說明；請參考「出處／說明」欄與工程假設紀錄。")]
+        out: list[ft.Control] = []
+        for t in terms[:3]:
+            out.append(ft.Row([text(f"{t.title}：{t.purpose}", size=TOKENS.caption), info_button(self.ctx, t.term_id)], spacing=2, wrap=True))
+            if t.increase:
+                out.append(caption(f"　數值變大：{t.increase}"))
+            if t.decrease:
+                out.append(caption(f"　數值變小：{t.decrease}"))
+        return out
 
     def _apply(self, _e: Any) -> None:
         """套用修改。"""

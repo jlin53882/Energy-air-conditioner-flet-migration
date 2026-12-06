@@ -419,3 +419,95 @@ def c05_interpretations(c05: Mapping[str, Any] | None, variant_ids: Sequence[str
             continue
         out[vid] = [interpret_cop(vid, item), interpret_tank(vid, item), interpret_solver(vid, item)]
     return out
+
+
+# ------------------------------------------------------------------ 驗證項目學習說明（規格 §8.7：16 個面向）
+VERIFICATION_PURPOSE: dict[str, tuple[str, str]] = {
+    "V01": ("確認物性來源與參考基準正確", "冷媒的焓、熵只有差值有物理意義；比較數值前必須使用相同參考基準（ASHRAE 或 IIR）。"),
+    "V02": ("確認冷凍效果的計算", "冷凍效果是每公斤冷媒在蒸發器吸收的熱量，等於蒸發器出口與入口比焓差。"),
+    "V03": ("確認實際壓縮排氣焓", "實際壓縮比等熵壓縮多耗功；等熵效率把理想焓升放大成實際焓升。"),
+    "V04": ("確認壓縮機質量流率與單位", "容積式壓縮機每轉吸入固定容積；質量流率 = 吸氣密度 × 排氣量 × 轉速 × 容積效率。"),
+    "V05": ("確認冷媒側壓縮功率", "冷媒側功率 = 質量流率 × 實際焓升；不是電功率。"),
+    "V06": ("確認蒸發器冷媒側熱量", "穩態下冷媒側吸熱 = 質量流率 × 焓差。"),
+    "V07": ("確認蒸發器水側熱量", "水側放熱 = 水流量 × 比熱 × 溫差；穩態應與冷媒側相等。"),
+    "V08": ("確認冷凝器排熱", "冷凝器排熱 = 質量流率 ×（排氣焓 − 冷凝器出口焓）。"),
+    "V09": ("確認換熱器 ε-NTU 關係", "等溫相變一側時 ε = 1 − exp(−NTU)；熱量 = ε × C × 最大溫差。"),
+    "V10": ("確認膨脹過程等焓", "節流不對外作功、近似絕熱：出口焓 = 入口焓。"),
+    "V11": ("確認水泵水力功率與電功率邊界", "水力功率 = ρ g V̇ H；電功率還需效率或實功率量測，視在功率 VA 不等於實功率 W。"),
+    "V12": ("確認 FCU 熱量", "空氣側全熱 = 乾空氣流量 × 焓差；顯熱與潛熱分開。"),
+    "V13": ("確認管內流速與雷諾數", "流速 = 質量流率 ÷（密度 × 截面積）；Re 決定層流或紊流。"),
+    "V14": ("確認管路壓降", "Darcy-Weisbach 摩擦壓降 ＋ 局部損失 ＋ 高差壓降。"),
+    "V15": ("確認管路內容積", "圓管內容積 = π D² L / 4。"),
+    "V16": ("確認單相存量", "單相區存量 = 密度 × 容積。"),
+    "V17": ("確認兩相空隙率", "均相流空隙率由乾度與兩相密度比決定。"),
+    "V18": ("確認存量加總", "已知小計 = 所有已計入元件存量之和；未知元件不計入。"),
+    "V19": ("確認能量守恆", "穩態循環：冷凝器排熱 = 蒸發器吸熱 + 冷媒側壓縮功。"),
+    "V20": ("確認 COP 邊界", "COP = 有效熱量 ÷ 邊界內電功率；未知電力項不能當成 0。"),
+    "V21": ("確認穩態解滿足方程", "把求得的 Te、Tc 代回蒸發器與冷凝器方程，兩側熱量應相等。"),
+    "V22": ("確認水桶時間步進", "完全混合水桶：溫度變化率 = 淨熱量 ÷（質量 × 比熱）。"),
+}
+
+COOLPROP_EXPLANATION: tuple[str, ...] = (
+    "查詢方式：以兩個獨立的狀態量（例如壓力與溫度、壓力與比焓、溫度與乾度）決定一個平衡狀態，再取得比焓 h、比熵 s、密度 ρ 與相態。",
+    "為什麼要兩個量：單一成分（或近共沸混合物）在單相區有兩個自由度；飽和區壓力與溫度不獨立，因此用溫度＋乾度或壓力＋比焓。",
+    "回傳值意義：h 用於能量平衡（熱量、功率），s 用於等熵壓縮，ρ 用於質量流率與存量；相態判斷是否為過熱、過冷或兩相。",
+    "R410A 是近共沸混合物：蒸發溫度 Te 取露點、冷凝溫度 Tc 取泡點；同壓力下兩者約差 0.1 K。",
+    "獨立驗證方式：查冷媒物性表（例如 Arkema R-410A SI 飽和表）在同一溫度的壓力、密度與焓，與模型值比較；比焓需先換算到相同參考基準。",
+    "限制：CoolProp 內部以 Helmholtz 狀態方程式與迭代求解，不在本頁展開；物性表與 CoolProp 使用同一狀態方程式（Lemmon 2003），"
+    "比較屬於實作一致性檢查，不是獨立實驗資料。",
+)
+
+READING_ORDER: tuple[str, ...] = (
+    "1. 驗證摘要：先看通過、未通過、待驗證數量與各驗證類別。",
+    "2. 未通過或待驗證項目：讀「原因」欄，確認是資料缺少還是計算問題。",
+    "3. 物性表比較（V01）：確認物性來源可信，再看其他項目。",
+    "4. 依循環順序讀 V02–V10（冷凍效果 → 壓縮 → 蒸發器 → 冷凝器 → 膨脹）。",
+    "5. 讀 V19–V21：能量守恆、COP 邊界與穩態解代回。",
+    "6. 到「逐步演算」選同一案例，對照公式、代入數值與中間結果，用計算機手算一次。",
+    "7. 手算完成後在驗證矩陣點選該列，填寫核對結論並按「記錄核對」。",
+)
+
+
+def verification_learning(row: Any, manual: Mapping[str, Any] | None = None) -> list[tuple[str, str]]:
+    """驗證列的 16 個學習面向（目的、概念、已知、未知、公式…人工核對紀錄）。資料沒有的面向明確指出查看位置，不臆造。
+
+參數：
+    row: VerificationRow。
+    manual: 人工核對狀態（session.manual_status）。
+
+回傳：
+    [(面向, 說明)]，共 16 列。"""
+    purpose, concept = VERIFICATION_PURPOSE.get(row.verification_id, (row.item, "（此項目沒有登錄的概念說明）"))
+    known = "、".join(f"{k} = {v:.6g}" if _ok(v) else f"{k} = {v}" for k, v in (row.known_inputs or {}).items()) or "—"
+
+    def num(x: Any) -> str:
+        return f"{x:.8g}" if _ok(x) else "—"
+    tol = []
+    if row.tolerance_abs is not None:
+        tol.append(f"絕對 {row.tolerance_abs:.3g}")
+    if row.tolerance_rel is not None:
+        tol.append(f"相對 {row.tolerance_rel:.3g}")
+    err = (f"絕對誤差 {num(row.abs_error)}、相對誤差 {num(row.rel_error)}；容許值 {('、'.join(tol)) or '—'}（{row.tolerance_basis or '—'}）")
+    m = dict(manual or {})
+    manual_text = (f"{m.get('status', '未核對')}" + (f"（{m.get('reviewer', '')}，{m.get('date', '')}，{m.get('method', '')}）" if m.get("reviewer") else "")
+                   + ("；結果已變更，紀錄過期" if m.get("stale") else ""))
+    trace_hint = f"見「逐步演算」{row.case_id} 的對應公式步驟"
+    return [
+        ("1. 驗證目的", purpose),
+        ("2. 工程物理概念", concept),
+        ("3. 已知條件", known),
+        ("4. 未知數", f"待驗證的量：{row.item}（單位 {row.unit or '—'}）"),
+        ("5. 使用公式", row.check),
+        ("6. 公式來源", row.formula_source or "—"),
+        ("7. 公式變形", f"{trace_hint}（SymPy 變形可在「公式」區按「產生公式變形（SymPy）」）"),
+        ("8. 單位轉換", f"結果單位 {row.unit or '—'}；量綱檢查{trace_hint}"),
+        ("9. 數值代入", f"{trace_hint}"),
+        ("10. 中間演算", f"{trace_hint}"),
+        ("11. 最終結果", f"{num(row.model)} {row.unit}".strip()),
+        ("12. 程式計算值", f"{num(row.model)} {row.unit}".strip()),
+        ("13. 獨立參考驗算值", (f"{num(row.expected)} {row.unit}（方法：{row.method}；獨立性：{row.independence}）" if row.expected is not None
+                               else f"尚無獨立參考值（{row.reason or row.independence}）")),
+        ("14. 誤差與容許值", err),
+        ("15. 人工核對建議", f"用已知條件與第 5 項公式以計算機手算，與第 12 項比較；假設：{row.assumptions or '—'}"),
+        ("16. 實際人工核對紀錄", manual_text),
+    ]

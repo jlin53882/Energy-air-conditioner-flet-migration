@@ -17,11 +17,13 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS
 from application.engineering.session import VALID, EngineeringSession
 
 from ...calculation_runner import CalculationOutcome, CalculationRunner
 from ...theme import TOKENS, chip_button_style
 from .context import EngineeringTab, TabContext
+from .explain import mode_toggle
 from .presentation import DISCLAIMER
 from .tab_analysis import AnalysisTab
 from .tab_charge import ChargeTab
@@ -61,13 +63,19 @@ class EngineeringWorkspaceView(ft.Column):
         self.message = caption("修改參數後只會重算受影響的案例；失效結果會標示「參數已變更，需重新計算」。")
         self.status = caption("")
         self.progress = ft.ProgressBar(visible=False, color=TOKENS.primary, bgcolor=TOKENS.surface_muted)
-        self.cancel_button = button("取消計算", self._on_cancel, icon=ft.Icons.STOP_CIRCLE_OUTLINED, disabled=True)
+        self.cancel_button = button(BUTTONS["cancel"], self._on_cancel, icon=ft.Icons.STOP_CIRCLE_OUTLINED, disabled=True)
+        self.run_button = button(BUTTONS["run_all"], lambda _e: self.request_run(None), icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True)
+        self.force_button = button(BUTTONS["force_all"], lambda _e: self.request_run(tuple(self.session.cases), force=True),
+                                   icon=ft.Icons.REPLAY)
+        self.run_state = caption("")
+        self.mode_row = ft.Row()
         self.tab_bar = ft.Row(wrap=True, spacing=TOKENS.spacing_xs)
         self.body = ft.Container()
         self.controls = [
             caption(DISCLAIMER),
-            ft.Row([self.status, self.cancel_button], wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            self.progress, self.message, self.tab_bar, self.body,
+            ft.Row([self.mode_row, self.run_button, self.force_button, self.cancel_button, self.run_state], wrap=True,
+                   vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=TOKENS.spacing_sm),
+            self.status, self.progress, self.message, self.tab_bar, self.body,
         ]
         self.select(self.current, update=False)
 
@@ -149,10 +157,49 @@ class EngineeringWorkspaceView(ft.Column):
         running = f"；計算中 {s.progress_case or '…'}" if s.running else ""
         self.status.value = (f"工作案例：{s.case_title}（{s.case_key}）｜有效結果 {valid}/{len(s.cases)}"
                              + (f"｜參數已變更、需重新計算：{', '.join(stale)}" if stale else "") + running)
-        self.status.color = TOKENS.error if stale else TOKENS.text_secondary
+        self.status.color = TOKENS.warning if stale else TOKENS.text_secondary  # 紅色只用於失敗
         self.progress.visible = s.running
         self.cancel_button.disabled = not s.running
+        self.run_button.disabled = self.force_button.disabled = s.running
+        self.run_state.value, self.run_state.color = self.run_state_text()
+        self.mode_row.controls = [mode_toggle(s.display_mode, self.set_mode)]
         self.tab_bar.controls = self._tab_bar()
+
+    def run_state_text(self) -> tuple[str, str]:
+        """主要計算按鈕旁的狀態（尚未計算／計算中／完成／部分結果／失敗／需重新計算）。
+
+回傳：
+            (文字, 顏色)。"""
+        s = self.session
+        if s.running:
+            return f"計算中：{s.progress_case or '…'}", TOKENS.info
+        status = [s.outcomes[c].status for c in s.cases if c in s.outcomes]
+        if not status:
+            return f"尚未計算：請按「{BUTTONS['run_all']}」", TOKENS.text_secondary
+        if s.stale_cases():
+            return "參數已變更，需重新計算", TOKENS.warning
+        if "failed" in status:
+            return "部分案例計算失敗（見各分頁）", TOKENS.error
+        if len(status) < len(s.cases):
+            return f"已完成 {len(status)}/{len(s.cases)} 個案例", TOKENS.text_secondary
+        if "partial" in status:
+            return "計算完成（含部分結果）", TOKENS.text_secondary
+        return "計算完成", TOKENS.success
+
+    def set_mode(self, mode: str) -> None:
+        """切換顯示模式：只重建目前分頁畫面，不重新計算、不呼叫物性、不重產圖表。
+
+參數：
+            mode: "basic" 或 "full"。
+
+回傳：
+            無。"""
+        if mode == self.session.display_mode:
+            return
+        started = time.perf_counter()
+        self.session.set_display_mode(mode)
+        self.refresh()
+        self.timings.setdefault("mode", []).append(time.perf_counter() - started)
 
     def notify(self, message: str) -> None:
         """顯示訊息。

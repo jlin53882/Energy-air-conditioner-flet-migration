@@ -255,6 +255,8 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
     def figure(name, outcomes):
         return render_figure(name, outcomes, cycle_diagram)
 
-    return EngineeringSession(params, cases, run, verify, export, store, figure_fn=figure, uncertainty_fn=uncertainty,
-                              figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=formula_png_bytes,
-                              studies_fn=studies)
+    session = EngineeringSession(params, cases, run, verify, export, store, figure_fn=figure, uncertainty_fn=uncertainty,
+                                 figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=formula_png_bytes,
+                                 studies_fn=studies)
+    session.load_preferences()  # 顯示模式偏好（基礎解讀／完整工程）
+    return session

@@ -6,7 +6,10 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS
+
 from .context import EngineeringTab
+from .explain import explanation_card, interpretation_view
 from .parameter_editor import ParameterEditor
 from .presentation import fmt, quantity
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, stale_notice, warnings_block
@@ -36,7 +39,7 @@ class PipingTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        head = [ft.Row([button("計算 C03（必要時含 C01）", lambda _e: self.ctx.request_run(("C03",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
+        head = [ft.Row([button(BUTTONS["run_c03"], lambda _e: self.ctx.request_run(("C03",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                disabled=s.running)], wrap=True),
                 caption("單相管段：Darcy-Weisbach＋Colebrook／64/Re；兩相管段：均相流（條件式估算）。管長、K 值為示範情境。")]
         params = card("C03 管路參數（管徑、長度、粗糙度、局部損失）",
@@ -69,9 +72,18 @@ class PipingTab(EngineeringTab):
         coupling = card("管路與冷凍循環的耦合狀態", caption(f"計算依據：{cp.get('source_case', '—')}"),
                         *[caption("・" + cp[k]) for k in ("cycle_pressure_drop", "not_c05", "cop_effect", "water_flow") if cp.get(k)],
                         icon=ft.Icons.LINK_OFF) if cp else caption("")
+        interp = s.interpretation_bundle().get("piping")
+        learn = explanation_card("管路設計在算什麼", [
+            "流速 = 體積流率 ÷ 截面積。流速太低：吸氣管與排氣管可能回油不良；流速太高：壓降、噪音與沖蝕增加。",
+            "壓降 = 摩擦壓降（Darcy-Weisbach，f 由 Re 與粗糙度決定）＋ 局部壓降（彎頭、閥件 K 值）＋ 高差壓降。",
+            "冷媒管的壓降會換算成飽和溫度降 ΔT_sat：吸氣管 ΔT_sat 越大，壓縮機實際吸氣壓力越低，冷量與 COP 下降。",
+            "管路內容積會傳給冷媒存量（C04）；液管內容積對存量影響最大。",
+        ], terms=("VEL", "RE", "F_DARCY", "DP_F", "DP_MINOR", "DT_SAT", "OIL_RETURN"), ctx=self.ctx, icon=ft.Icons.SCHOOL_OUTLINED)
         return [
             *head,
             coupling,
+            card("管路工程解讀", interpretation_view([interp] if interp else [], full=self.full), icon=ft.Icons.PSYCHOLOGY_ALT_OUTLINED),
+            learn,
             card("管段計算結果", PagedTable(["管段", "ID", "截面積", "內容積", "流速", "Re", "流態", "f", "摩擦 Δp", "局部 Δp", "高差 Δp", "總 Δp", "ΔT_sat"],
                                          rows, [100, 50, 85, 85, 72, 68, 80, 52, 78, 74, 74, 74, 70]),
                  warnings_block(sorted(set(warns))), icon=ft.Icons.LINEAR_SCALE),
@@ -86,5 +98,5 @@ class PipingTab(EngineeringTab):
                          f"嚴格條件情境：{infeasible.get('message', '—')}"), icon=ft.Icons.SWAP_VERT),
             card("吸氣管情境掃描", PagedTable(["情境", "管長", "管規", "流速", "總 Δp", "冷媒質量"], scan, [120, 80, 120, 100, 100, 100]),
                  FigureSlot(self.ctx, "C03_scan"), icon=ft.Icons.SHOW_CHART),
-            FullResultView(r, " C03 完整結果"), params,
+            *([FullResultView(r, " C03 完整結果")] if self.full else []), params,
         ]

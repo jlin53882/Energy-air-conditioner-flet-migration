@@ -7,14 +7,29 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS
+
 from ...theme import TOKENS
 from .context import EngineeringTab
+from .explain import explanation_card, interpretation_view
 from .presentation import fmt, pct, quantity
 from .uncertainty_view import uncertainty_section
 from .widgets import FigureSlot, PagedTable, button, caption, card, chips, kpi, stale_notice, text, warnings_block
 
-SECTIONS = (("sensitivity", "敏感度分析"), ("uncertainty", "不確定參數與實驗優先"), ("matching", "設備匹配與性能瓶頸"), ("tank", "水桶時間響應"), ("history", "歷史比對"),
-            ("report", "圖表與報告匯出"))
+SECTIONS = (("sensitivity", "敏感度分析"), ("uncertainty", "不確定參數與實驗優先"), ("studies", "壓縮機類比擬合與 UA 研究"),
+            ("matching", "設備匹配與性能瓶頸"), ("tank", "水桶時間響應"), ("history", "歷史比對"), ("report", "圖表與報告匯出"))
+
+SENSITIVITY_GUIDE = (
+    "目的：找出模型結果最依賴哪些參數，作為優先量測或查證的依據。",
+    "基準：C05-WQ 共同運轉點（研究分析的共同運轉點敏感度）與 C01-D 指定設計點；基準參數為「設備參數」頁目前的值。",
+    "變動範圍：每個掃描變數的「區間類型」與「依據」欄位說明來源（類比資料分布、規格書、或探索性研究範圍）；沒有依據的範圍不使用。",
+    "方法：一次只改一個參數（單變數掃描），其餘維持基準；每個點重新求解共同運轉點。",
+    "各輸出的變化方向：看最小／最大欄位與龍捲風圖；同一參數對冷量、電功率與 COP 的方向可能不同。",
+    "排序意義：最大相對變化越大，模型結果越依賴該參數；不同輸出（冷量、排熱、電功率、COP、壓降、存量）分開排序，不混成單一排名。",
+    "實驗優先順序：敏感度高且來源等級低（E 研究假設、F 未知）的參數，優先取得本機資料。",
+    "未收斂情境：「有效點」欄位列出成功點數；未收斂點不會用 0 或內插補值，失敗原因保留在結果中。",
+    "使用限制：高敏感度不代表設備故障，也不代表更換設備可節省相同百分比的能源；不含參數交互作用。",
+)
 FIGURE_NAMES = ("C01_ph", "C01_ts", "C03_scan", "C04_inventory", "C05_cop", "C06_tank", "C07_tornado", "C07_design")
 
 
@@ -34,6 +49,8 @@ class AnalysisTab(EngineeringTab):
         self.section = "sensitivity"
         self.export_result: dict[str, Any] | None = None
         self.tank_series = "from_operating_point"
+        self.studies_loading = False
+        self.studies_tried: int | None = None
 
     def _set(self, attr: str, value: Any) -> None:
         setattr(self, attr, value)
@@ -55,6 +72,8 @@ class AnalysisTab(EngineeringTab):
                                                                                                     "COP_system_partial")], c["reason"] or "—"]
                   for c in op.get("combinations", [])]
         return [
+            explanation_card("敏感度分析怎麼看", SENSITIVITY_GUIDE, terms=("SENS", "OAT", "BASE", "BOUNDS", "REL_CHANGE", "PRIORITY"), ctx=self.ctx,
+                             icon=ft.Icons.SCHOOL_OUTLINED),
             card("共同運轉點敏感度（C05-WQ 基準，單變數掃描）",
                  ft.Row([kpi("基準主機 COP", fmt(op.get("base_metrics", {}).get("COP_unit"), 4)),
                          kpi("基準 Te", fmt(op.get("base_metrics", {}).get("Te_C"), 4), "°C"),
@@ -68,6 +87,71 @@ class AnalysisTab(EngineeringTab):
             card("指定設計點敏感度（C01-D 基準）", PagedTable(["排名", "參數", "指標", "最大相對變化 %", "最小", "最大", "有效點"], ranking(dp),
                                                        [40, 160, 90, 110, 80, 80, 60]), FigureSlot(self.ctx, "C07_design"), icon=ft.Icons.SHOW_CHART),
         ]
+
+    def _uncertainty(self) -> list[ft.Control]:
+        """不確定參數敏感度＋各輸出組的工程解讀。"""
+        out = uncertainty_section(self.ctx, self.touch)
+        if self.session.uncertainty_valid:
+            items = self.session.interpretation_bundle().get("sensitivity") or []
+            out.append(card("敏感度工程解讀（依輸出分組）", interpretation_view(items, full=self.full), icon=ft.Icons.PSYCHOLOGY_ALT_OUTLINED))
+        return out
+
+    def _studies(self) -> list[ft.Control]:
+        """壓縮機類比效率擬合與 UA 研究（依 C05 有效結果快取；第一次在背景計算）。"""
+        s = self.session
+        if (n := stale_notice(self.ctx, ("C05",))) is not None:
+            return [n]
+        cached = s.peek_cached("studies", ("C05",))
+        if cached is None and (s.studies_fn is None or self.studies_tried == s.result_version):
+            return [caption("目前資料不足，無法判定（研究輸入檔不存在或計算未產生結果）。")]
+        if cached is None:
+            if not self.studies_loading:
+                self.studies_loading = True
+                version = s.result_version
+
+                def done(outcome: Any) -> None:
+                    self.studies_loading = False
+                    self.studies_tried = version  # 同一組結果只嘗試一次（避免無結果時重複送出）
+                    if outcome.error is not None:
+                        self.ctx.notify(f"研究計算失敗：{type(outcome.error).__name__}: {outcome.error}")
+                    self.touch()
+
+                self.ctx.runner.submit(s.engineering_studies, done)
+            cached = s.peek_cached("studies", ("C05",))  # 同步執行器（測試、量測）下已完成
+        if cached is None:
+            return [card("壓縮機類比擬合與 UA 研究", caption("背景計算中（約數秒；同一組 C05 結果只算一次）…"), icon=ft.Icons.SCIENCE_OUTLINED)]
+        cmp_ = cached.get("compressor_fit") or {}
+        ua = cached.get("ua") or {}
+        blocks: list[ft.Control] = []
+        if cmp_:
+            rows = []
+            for key, t in cmp_.get("targets", {}).items():
+                sel = t["selected"]
+                rows.append([key, sel["name"], fmt(sel["rmse"], 3), fmt(sel["logo_rmse"], 3), fmt(sel.get("external_rmse"), 3),
+                             fmt(sel.get("external_bias"), 3)])
+            ops = [[o["label"], fmt(o["te_c"], 4), fmt(o["tc_c"], 4), "是" if o["inside_envelope"] else "否",
+                    fmt(o["predicted"].get("eta_is"), 3), fmt(o["predicted"].get("eta_v"), 3), o["warning"] or "—"] for o in cmp_.get("operating_points", [])]
+            blocks.append(card(f"壓縮機效率類比擬合（{cmp_.get('status_label', '類比資料')}）",
+                               caption("以同型 R410A 渦卷壓縮機公開量測（ORNL）擬合 η_is、η_v、η_em 對 Te、Tc 的關係；以「留一組」交叉驗證選模，"
+                                       "並以另一份 ORNL 報告做外部比對。結果只代表相似設備，不是本機性能，不改變第一階段基準模型。"),
+                               PagedTable(["效率", "選定模型", "訓練 RMSE", "交叉驗證 RMSE", "外部 RMSE", "外部偏差"], rows, [70, 90, 90, 110, 90, 90]),
+                               PagedTable(["C05 運轉點", "Te °C", "Tc °C", "在資料範圍內", "η_is（擬合）", "η_v（擬合）", "警示"], ops,
+                                          [80, 70, 70, 90, 90, 90, 330]),
+                               *[caption("・" + x) for x in cmp_.get("limitations", [])[: (99 if self.full else 3)]],
+                               caption("擬合誤差的對照圖（實測 vs 擬合）在匯出報告 05 的 §8。"),
+                               icon=ft.Icons.SCIENCE_OUTLINED))
+        if ua:
+            cond = ua.get("condenser", {})
+            back = cond.get("backcalculation") or {}
+            blocks.append(card("冷凝器與蒸發器 UA 研究",
+                               caption(cond.get("comparison", "")),
+                               PagedTable(["檢查", "結果", "說明"], [[c["check"], "通過" if c["passed"] else "未通過", c["detail"]]
+                                                                for c in back.get("checks", [])], [330, 60, 420]),
+                               caption(f"反推 UA {fmt(back.get('ua_w_k'), 5)} W/K；LMTD {fmt(back.get('lmtd_k'), 5)} K（資料類別 {cond.get('data_category', 'C')}）"),
+                               caption("蒸發器：" + str((ua.get("evaporator") or {}).get("reason", ""))),
+                               caption("流量修正：" + str((ua.get("flow_correction") or {}).get("reason", ""))),
+                               *[caption("・" + x) for x in ua.get("limitations", [])], icon=ft.Icons.WHATSHOT_OUTLINED))
+        return blocks or [caption("目前資料不足，無法判定。")]
 
     def _matching(self) -> list[ft.Control]:
         s = self.session
@@ -161,16 +245,16 @@ class AnalysisTab(EngineeringTab):
                        for stem, p in res.get("reports", {}).items()],
                      *[text(f"⚠ {w}", size=TOKENS.caption, color=TOKENS.warning) for w in res.get("warnings", [])]]
         ready = s.all_valid and not s.running
-        return [card("工程報告匯出", button("匯出報告（MD + PDF）", self._export, icon=ft.Icons.PICTURE_AS_PDF_OUTLINED, primary=True, disabled=not ready),
+        return [card("工程報告匯出", button(BUTTONS["export"], self._export, icon=ft.Icons.PICTURE_AS_PDF_OUTLINED, primary=True, disabled=not ready),
                      caption("報告、圖表與畫面引用同一份有效結果（同一個 session）；任何案例失效時不可匯出。" if ready else
                              "需全部案例有效才能匯出；請先在「系統總覽」計算。"), *files, icon=ft.Icons.DESCRIPTION_OUTLINED),
                 card("圖表（按需產生並快取）", ft.Row([FigureSlot(self.ctx, n, width=460) for n in FIGURE_NAMES], wrap=True), icon=ft.Icons.INSIGHTS)]
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        body = {"sensitivity": self._sensitivity, "uncertainty": lambda: uncertainty_section(self.ctx, self.touch), "matching": self._matching, "tank": self._tank, "history": self._history,
-                "report": self._report}[self.section]()
+        body = {"sensitivity": self._sensitivity, "uncertainty": self._uncertainty, "studies": self._studies, "matching": self._matching,
+                "tank": self._tank, "history": self._history, "report": self._report}[self.section]()
         return [ft.Row([chips(SECTIONS, self.section, lambda v: self._set("section", v)),
-                        button("計算 C06–C08", lambda _e: self.ctx.request_run(("C06", "C07", "C08")), icon=ft.Icons.PLAY_ARROW_ROUNDED,
+                        button(BUTTONS["run_analysis"], lambda _e: self.ctx.request_run(("C06", "C07", "C08")), icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                disabled=s.running)], wrap=True),
                 caption("研究分析為示範參數下的理論結果；敏感度與瓶頸排名不代表實機性能。"), *body]

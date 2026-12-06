@@ -11,12 +11,14 @@ import math
 import re
 from typing import Any
 
+from application.engineering.glossary import STATUS_TERMS, TERMS, field_label
 from domain.units.converter import CanonicalUnitConverter
 
 _CONVERTER = CanonicalUnitConverter()
 
 STATUS_LABELS = {"success": "成功", "partial": "部分結果", "failed": "失敗", "pass": "通過", "fail": "未通過", "pending": "待驗證",
-                 "complete": "完整", True: "通過", False: "未通過"}
+                 "complete": "完整", "undefined": "不適用／無法定義", "stale": "參數已變更，需重新計算", "outside": "超出適用範圍",
+                 "conditional": "條件式結果", True: "通過", False: "未通過"}
 SOURCE_LABELS = {"A": "A 實測", "B": "B 原廠", "C": "C 歷史設計", "L": "L 文獻推估", "D": "D 理論推算", "E": "E 研究假設", "F": "F 未知"}
 DISCLAIMER = "理論工程建模與計算驗證，非實機性能認證；示範參數不是實機參數。"
 
@@ -151,7 +153,24 @@ def label(key: str) -> str:
 
 回傳：
     字串。"""
+    found = field_label(key)  # 術語登錄表優先（唯一來源）；舊表只作為尚未登錄欄位的備援
+    if found:
+        return found
     return LABELS.get(key, key)
+
+
+def status_label(status: Any) -> str:
+    """狀態的中文名稱（術語登錄表的狀態術語優先）。
+
+參數：
+    status: 狀態鍵。
+
+回傳：
+    字串。"""
+    tid = STATUS_TERMS.get(status) if isinstance(status, str) else None
+    if tid and tid in TERMS:
+        return TERMS[tid].zh
+    return STATUS_LABELS.get(status, str(status))
 
 
 def quantity_rows(data: dict[str, Any], keys: list[str] | None = None, digits: int = 5) -> list[list[str]]:

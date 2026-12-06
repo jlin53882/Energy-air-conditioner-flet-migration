@@ -37,6 +37,40 @@ def _timed(fn: Any) -> float:
     return round(time.perf_counter() - started, 4)
 
 
+def _measure_mode_switch(session: Any, view: Any, tab_keys: Any) -> dict[str, Any]:
+    """切換「基礎解讀／完整工程」的耗時，並確認沒有重算、沒有物性查詢、沒有重產圖表。
+
+參數：
+        session: 工程案例。
+        view: 主頁面。
+        tab_keys: 分頁鍵。
+
+回傳：
+        dict。"""
+    from domain.thermodynamics import state_service as ss
+
+    calls = {"coolprop": 0}
+    original = ss.ThermodynamicStateService.calculate_state_si
+
+    def counting(self: Any, *a: Any, **k: Any) -> Any:
+        calls["coolprop"] += 1
+        return original(self, *a, **k)
+
+    ss.ThermodynamicStateService.calculate_state_si = counting  # type: ignore[method-assign]
+    try:
+        before = {"result_version": session.result_version, "revision": session.revision, "misses": session.cache_stats["misses"]}
+        per_tab: dict[str, Any] = {}
+        for k in tab_keys:
+            view.select(k, update=False)
+            per_tab[k] = {"to_full_s": _timed(lambda: view.set_mode("full")), "to_basic_s": _timed(lambda: view.set_mode("basic"))}
+        after = {"result_version": session.result_version, "revision": session.revision, "misses": session.cache_stats["misses"]}
+    finally:
+        ss.ThermodynamicStateService.calculate_state_si = original  # type: ignore[method-assign]
+    return {"per_tab": per_tab, "recomputed": before["result_version"] != after["result_version"],
+            "revision_changed": before["revision"] != after["revision"], "coolprop_calls": calls["coolprop"],
+            "new_cache_misses": after["misses"] - before["misses"]}
+
+
 def measure() -> dict[str, Any]:
     """執行量測。
 
@@ -74,6 +108,9 @@ def measure() -> dict[str, Any]:
 
         out["select_after_run_first_s"] = {k: _timed(lambda k=k: view.select(k, update=False)) for k in TAB_KEYS}
         out["select_after_run_second_s"] = {k: _timed(lambda k=k: view.select(k, update=False)) for k in TAB_KEYS}
+
+        # 顯示模式切換：只重建畫面；不重算案例、不查物性、不重產圖表（以計數驗證）
+        out["mode_switch"] = _measure_mode_switch(session, view, TAB_KEYS)
 
         biggest = max(session.outcomes, key=lambda c: len(session.outcomes[c].trace.steps))
         steps = [s for s in session.outcomes[biggest].trace.steps if s.kind is not StepKind.GROUP]

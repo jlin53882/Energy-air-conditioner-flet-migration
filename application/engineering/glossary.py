@@ -474,13 +474,13 @@ _ENTRIES: tuple[GlossaryEntry, ...] = (
     _e("FIELD_VERIFY", "實機驗證", "field verification", "—", "—", "研究分析", "以本機量測資料比對模型。", "最終驗證。",
        misconceptions="本階段尚未完成實機驗證。"),
     # ------------------------------------------------------------------ 結果狀態
-    _e("ST_SUCCESS", "成功", "success", "", "", "結果狀態", "數值收斂並通過目前模型的物理檢查。", "", misconceptions="成功不等於已實機驗證。"),
-    _e("ST_PARTIAL", "部分結果", "partial", "", "", "結果狀態", "部分項目已算出，另有項目未知、未計入或超出適用範圍。", ""),
-    _e("ST_FAILED", "求解失敗", "failed", "", "", "結果狀態", "數值求解或輸入驗證失敗，不產生可信性能結論。", ""),
-    _e("ST_UNDEFINED", "不適用／無法定義", "undefined", "", "", "結果狀態", "數學上無法定義（例如分子或分母不為正）。", ""),
-    _e("ST_STALE", "參數已變更，需重新計算", "stale", "", "", "結果狀態", "輸入改變後原結果已失效。", ""),
-    _e("ST_OUTSIDE", "超出模型適用範圍", "outside applicability", "", "", "結果狀態", "數值可算出，但模型假設不成立；只作探索情境。", ""),
-    _e("ST_CONDITIONAL", "條件式研究結果", "conditional", "", "", "結果狀態", "所列假設成立時才成立的結果。", ""),
+    _e("ST_SUCCESS", "成功", "success", "", "", "結果狀態", "數值收斂並通過目前模型的物理檢查。", "告訴使用者此結果可以進一步解讀（仍需看適用範圍與驗證狀態）。", misconceptions="成功不等於已實機驗證。"),
+    _e("ST_PARTIAL", "部分結果", "partial", "", "", "結果狀態", "部分項目已算出，另有項目未知、未計入或超出適用範圍。", "提醒使用者數值不完整，不能當成完整系統量。"),
+    _e("ST_FAILED", "求解失敗", "failed", "", "", "結果狀態", "數值求解或輸入驗證失敗，不產生可信性能結論。", "避免把未收斂或無效輸入的數值當成結論。"),
+    _e("ST_UNDEFINED", "不適用／無法定義", "undefined", "", "", "結果狀態", "數學上無法定義（例如分子或分母不為正）。", "區分「無法定義」與「數值為 0」，避免誤用。"),
+    _e("ST_STALE", "參數已變更，需重新計算", "stale", "", "", "結果狀態", "輸入改變後原結果已失效。", "避免顯示與目前參數不一致的舊結果。"),
+    _e("ST_OUTSIDE", "超出模型適用範圍", "outside applicability", "", "", "結果狀態", "數值可算出，但模型假設不成立；只作探索情境。", "提醒數學解存在但工程假設不成立，只能作探索情境。"),
+    _e("ST_CONDITIONAL", "條件式研究結果", "conditional", "", "", "結果狀態", "所列假設成立時才成立的結果。", "提醒結果只在所列假設成立時有效。"),
 )
 
 TERMS: dict[str, GlossaryEntry] = {e.term_id: e for e in _ENTRIES}
@@ -581,15 +581,47 @@ def term_for_field(key: str) -> GlossaryEntry | None:
     return TERMS.get(item[1]) if item else None
 
 
+# 參數 ID 規則 → 術語（參數本身沒有直接連結術語時使用；依序比對，前綴或片段吻合即採用）
+PARAMETER_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("C06.T0", ("TANK_C",)), ("C06.Q", ("TANK_NET",)), ("C06.D", ("TANK_C",)), ("C06.MIN_T", ("TANK_C",)),
+    ("P.CYC.TE", ("TE",)), ("P.CYC.TC", ("TC",)), ("P.CYC.MDOT", ("MDOT_R",)), (".SH_", ("SH",)), (".SC_", ("SC",)),
+    ("P.CYC.COPH", ("COP_CYCLE",)), ("P.CYC.W_", ("W_R",)), ("P.CYC.QC", ("QC",)),
+    ("ETA_IS", ("ETA_IS",)), ("ETA_V", ("ETA_V",)), ("ETA_EM", ("ETA_EM",)), ("REV_PER_HZ", ("KREV", "N")), ("P.CMP.FREQ", ("FREQ",)),
+    ("P.CMP.F_M", ("FREQ", "APPLICABILITY")), ("P.CMP.VD", ("VD",)), ("P.CMP.RATED", ("ANALOG", "QE", "P_EL")), ("SHELL_VOLUME", ("V_COMP", "UNCOUNTED")),
+    ("P.W.CP", ("CP_W",)), ("P.W.RHO", ("MDOT_W",)), (".FLOW", ("MDOT_W", "VDOT_W", "C_RATE")), ("P.TANK.VOLUME", ("TANK_C",)),
+    ("P.TANK.UA", ("TANK_NET",)), ("P.AMB.T", ("TANK_NET", "BC")), (".T_QUASI", ("QUASI", "BC")), ("P.HOT.LOAD", ("TANK_NET", "BC")),
+    ("P.FREEZE", ("TE",)), ("P.EVAP.UA", ("UA", "NTU")), ("P.COND.UA", ("UA", "NTU")), ("P.COND.LMTD", ("LMTD", "CALIB")),
+    ("P.COND.Q", ("QC", "CALIB")), ("P.OUT.UA", ("UA", "NTU")), ("P.OUT.AIR", ("C_RATE",)), ("P.OUT.Q", ("QC",)), ("FAN_POWER", ("COP_SYSTEM", "COP_UNIT")),
+    ("P.AIR.CP", ("C_RATE",)), ("P.FCU.UA", ("UA", "DRY_COIL")), ("P.FCU.AIR_RH", ("RH", "TDP", "DRY_COIL")), ("P.FCU.AIR", ("TDB", "C_RATE")),
+    ("P.FCU.CP", ("C_RATE",)), ("P.T811.AIR_IN_RH", ("RH", "TDP")), ("P.T811.AIR_OUT_RH", ("RH", "Q_LAT")), ("P.T811.AIR", ("TDB", "Q_SENS")),
+    ("P.T811.WATER", ("DT_W",)), ("P.PUMP.PF", ("PF", "P_REAL")), ("P.PUMP.ETA", ("ETA_PUMP",)), ("HEAD_RATED", ("HEAD", "P_HYD")),
+    ("P.PUMP.V60", ("S_VA",)), ("P.PUMP.I60", ("S_VA",)), ("P.PUMP.S60", ("S_VA", "P_REAL")),
+    ("C03.ROUGH", ("ROUGH", "F_DARCY")), ("C03.MAXDP", ("DT_SAT", "DP_F")), ("C03.MAXV", ("VEL",)), ("C03.MINV", ("VEL", "OIL_RETURN")),
+    (".D", ("D_IN", "VEL", "AREA_PIPE")), (".L", ("L_ACT", "DP_F")), (".K", ("K_MINOR", "DP_MINOR")),
+    (".DZ", ("DP_Z",)), ("C03.V.RHO", ("RHO",)), ("C03.V.M", ("MDOT_R",)), ("C03.V.F", ("F_DARCY",)),
+    ("C04.HEM", ("HEM", "ALPHA")), ("C04.RECEIVER", ("UNCOUNTED", "M_INV")), ("F_TP", ("ZONE_RATIO", "ZONE_TP")), ("F_DSH", ("ZONE_RATIO", "ZONE_DSH")),
+    ("C04.", ("M_INV",)),
+    ("C02.T_EVAP", ("TE",)), ("C02.DEMO", ("MDOT_W", "DT_W")), ("C02.TC", ("TC",)),
+)
+
+
 def terms_for_parameter(parameter_id: str) -> list[GlossaryEntry]:
-    """參數 ID 連結的術語。
+    """參數 ID 連結的術語（先用術語本身的 parameter_ids，否則依 PARAMETER_RULES 比對）。
 
 參數：
     parameter_id: 參數 ID。
 
 回傳：
-    清單。"""
-    return [e for e in _ENTRIES if parameter_id in e.parameter_ids]
+    清單（可能為空）。"""
+    direct = [e for e in TERMS.values() if parameter_id in e.parameter_ids]
+    if direct:
+        return direct
+    for pattern, term_ids in PARAMETER_RULES:
+        # 短的「.X」規則只比對結尾（管段 .D／.L／.K），其餘比對片段
+        hit = parameter_id.endswith(pattern) if pattern.startswith(".") and len(pattern) <= 3 else pattern in parameter_id
+        if hit:
+            return [TERMS[t] for t in term_ids if t in TERMS]
+    return []
 
 
 def search(text: str = "", category: str = "", *, include_advanced: bool = True) -> list[GlossaryEntry]:
@@ -700,6 +732,7 @@ def check_registry(formula_ids: Mapping[str, Any] = FORMULAS, assumption_ids: It
         if e.category not in CATEGORIES:
             problems.append(f"{e.term_id}：分類 {e.category} 不合法")
     problems += [f"欄位 {k}：術語 {tid} 不存在" for k, (_l, tid) in FIELDS.items() if tid not in TERMS]
+    problems += [f"參數規則 {pat}：術語 {t} 不存在" for pat, tids in PARAMETER_RULES for t in tids if t not in TERMS]
     if len(TERMS) != len(_ENTRIES):
         problems.append("術語 ID 重複")
     return problems
@@ -714,3 +747,85 @@ class TabGuide:
     key_values: str
     next_tab: str
     extra: tuple[str, ...] = field(default_factory=tuple)
+
+
+# 主要操作按鈕名稱（UI 與操作導引共用；測試檢查兩者一致）
+BUTTONS = {
+    "run_all": "計算全部（只算失效／未算案例）",
+    "force_all": "強制全部重算",
+    "cancel": "取消計算",
+    "run_c03": "計算 C03（必要時含 C01）",
+    "run_c04": "計算 C04（必要時含 C01、C03）",
+    "run_c05": "計算 C05",
+    "run_analysis": "計算 C06–C08",
+    "run_uncertainty": "執行不確定參數敏感度",
+    "export": "匯出報告（MD + PDF）",
+    "save": "存檔",
+    "save_as": "另存為代號",
+    "apply_param": "套用修改",
+    "record_check": "記錄核對",
+}
+
+TAB_GUIDES: dict[str, TabGuide] = {
+    "overview": TabGuide(
+        "看整個系統：設備、流程、八個案例的狀態與關鍵結果。",
+        f"第一次使用：按頁首或本頁的「{BUTTONS['run_all']}」，等候八個案例算完（約數十秒）。",
+        "有效結果數、C05 四個變體的冷量、排熱、壓縮機電功率與各 COP；模型狀態摘要。",
+        "到「穩態求解」看完整運轉點，或到「計算驗證」看驗證矩陣。",
+        ("「有效結果 8/8」只代表計算完成且與目前參數一致，不代表已完成物理驗證或實機驗證。",)),
+    "parameters": TabGuide(
+        "查看與修改模型參數；每個參數顯示來源等級（A–F）、用途與影響。",
+        "先用分類篩選，找出來源為 E（研究假設）或 F（未知）的參數；這些是結果不確定性的主要來源。",
+        "參數值、單位、來源等級、確認範圍。",
+        f"修改後按「{BUTTONS['apply_param']}」，回到「系統總覽」按「{BUTTONS['run_all']}」只重算受影響案例。",
+        ("修改參數只會使相依案例標示「參數已變更，需重新計算」，不會自動重算。",)),
+    "equipment": TabGuide(
+        "C01 指定設計點冷凍循環與 C02 獨立設備模型：壓縮機、換熱器、膨脹閥、水泵、FCU 各自的計算。",
+        "先看 C01 狀態點表（壓力、溫度、比焓），再看 C02 各設備的輸入、輸出與適用條件。",
+        "C01 的 COP、壓縮比、排氣溫度；C02 各設備的熱量、功率、有效度。",
+        "到「管路設計」看管徑與壓降，或到「穩態求解」看設備耦合後的共同運轉點。"),
+    "piping": TabGuide(
+        "C03 管路工程設計：冷媒與水側管路的流速、雷諾數、壓降、飽和溫度降與內容積。",
+        f"按「{BUTTONS['run_c03']}」，先看各管段流速是否在建議範圍、吸氣管飽和溫度降是否過大。",
+        "流速、總壓降、飽和溫度降 ΔT_sat、管路內容積。",
+        "管路內容積會用在「冷媒存量」（C04）。",
+        ("C03 以 C01 設計點計算，尚未與 C05 循環耦合：管路壓降沒有回饋到 C05 的蒸發／冷凝壓力。",)),
+    "charge": TabGuide(
+        "C04 冷媒存量：依各區段內容積與密度估算簡化迴路的冷媒質量。",
+        f"按「{BUTTONS['run_c04']}」，先看哪些項目已列入、哪些尚未列入。",
+        "已列入小計、各區段質量、未列入項目。",
+        "到「研究分析」看哪些參數對結果最敏感。",
+        ("簡化迴路已列入小計不是整機充填量；不能用來決定實際充填。",)),
+    "steady": TabGuide(
+        "C05 穩態求解：壓縮機、換熱器、水泵與 FCU 耦合後的共同運轉點（四個變體）。",
+        f"按「{BUTTONS['run_c05']}」，先在 A 區看收斂狀態與 Te、Tc，再看 B 區能量流向與 C 區解讀。",
+        "Te、Tc、冷量、排熱、壓縮機電功率、各 COP、水桶淨熱與溫升率。",
+        "到「計算驗證」確認能量平衡與獨立驗算是否通過。",
+        ("「數值收斂」只代表方程組有解；工程適用性（例如乾盤管假設）需另看適用範圍狀態。",)),
+    "verification": TabGuide(
+        "計算驗證：16 項驗證矩陣、公式與 SymPy 推導、演算紀錄，以及人工核對紀錄。",
+        "依序看：驗證摘要 → 未通過或待驗證項目 → 物性表比較 → 公式 → 演算紀錄。",
+        "通過／未通過／待驗證數量、各驗證類別、人工核對進度。",
+        f"人工逐筆核對演算紀錄後按「{BUTTONS['record_check']}」；系統不會代填人工核對。",
+        ("CoolProp 是物性計算工具，不是實驗資料；物性表比較使用同一狀態方程式的另一套實作，屬於實作一致性檢查。",)),
+    "analysis": TabGuide(
+        "研究分析：C06 水桶簡化時間響應、C07 參數敏感度、C08 歷史資料比較，以及不確定參數敏感度、壓縮機類比擬合與 UA 研究。",
+        f"按「{BUTTONS['run_analysis']}」，再按「{BUTTONS['run_uncertainty']}」看哪些未知參數影響最大。",
+        "水桶溫升率、各參數對冷量、電功率、COP 的相對變化與排序、建議優先量測的參數。",
+        f"按「{BUTTONS['export']}」匯出五份工程報告。",
+        ("敏感度是模型對參數的反應，不是節能量或改善效果。",)),
+}
+
+# 操作導引（UI 總覽頁與文件共用）
+OPERATION_GUIDE: tuple[tuple[str, str], ...] = (
+    ("進入頁面", "側欄「工程建模與驗證」；頁首有顯示模式（基礎解讀／完整工程）與主要計算按鈕。"),
+    ("第一次計算", f"按「{BUTTONS['run_all']}」：依相依關係計算 C01–C08，背景執行，可切換分頁。"),
+    ("修改參數", f"到「設備參數」找到參數，輸入新值與原因，按「{BUTTONS['apply_param']}」；相依案例變成「參數已變更，需重新計算」。"),
+    ("重新計算", f"按「{BUTTONS['run_all']}」只算失效或未算的案例；要全部重算按「{BUTTONS['force_all']}」。"),
+    ("取消", f"計算中按「{BUTTONS['cancel']}」：會在目前案例完成後停止，已完成的結果保留。"),
+    ("看結果", "系統總覽 → 穩態求解（A 摘要、B 能量流向、C 解讀；完整工程模式另有 D 求解紀錄）。"),
+    ("確認可信度", "計算驗證：先看摘要，再看未通過與待驗證項目；人工核對需自行逐筆記錄。"),
+    ("看敏感度", f"研究分析：按「{BUTTONS['run_analysis']}」與「{BUTTONS['run_uncertainty']}」。"),
+    ("匯出報告", f"研究分析：按「{BUTTONS['export']}」，產生五份 Markdown 與 PDF 報告。"),
+    ("保存", f"系統總覽：按「{BUTTONS['save']}」或「{BUTTONS['save_as']}」；顯示模式、參數與人工核對紀錄一起保存。"),
+)

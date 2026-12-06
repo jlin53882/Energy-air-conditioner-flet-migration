@@ -7,12 +7,40 @@ from typing import Any
 import flet as ft
 
 from .context import EngineeringTab
+from .explain import explanation_card
 from .parameter_editor import ParameterEditor
 from .presentation import fmt, quantity, quantity_rows
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kv_table, stale_notice, warnings_block
 
 DEVICES = (("cycle", "冷凍循環"), ("compressor", "壓縮機"), ("evaporator", "蒸發器"), ("condenser", "冷凝器"), ("expansion", "膨脹裝置"),
            ("pump", "水泵"), ("fcu", "FCU"))
+
+# 設備原理說明（段落, 相關術語）；文字為教學說明，數值一律來自模型結果
+PRINCIPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "cycle": (("冷媒在蒸發器低壓蒸發吸熱（冷量），經壓縮機升壓升溫，在冷凝器高壓冷凝放熱（排熱），再經膨脹裝置降壓回到蒸發器。",
+               "C01 的 Te、Tc 由使用者指定，不是設備耦合求得；所以 C01 的 COP 是「指定設計點的循環 COP」，不代表設備實際會在此點運轉。",
+               "COP_cycle = 冷凍效果 ÷ 比壓縮功：Te 越高或 Tc 越低，壓縮比越小，COP 越高。"),
+              ("TE", "TC", "SH", "SC", "QE_SPEC", "W_SPEC", "COP_CYCLE", "PR")),
+    "compressor": (("壓縮機把吸氣（低壓過熱蒸氣）壓縮成高壓高溫排氣。質量流率 = 容積效率 × 理論排氣量 × 轉速 × 吸氣密度。",
+                    "冷媒側功率 W_r = ṁ × (h_等熵排氣 − h_吸氣) ÷ 等熵效率；電功率 P_el = W_r ÷ 機電效率。",
+                    "目前效率是同型類比資料（非本機實測）；類比擬合研究見「研究分析」。"),
+                   ("VD", "ETA_V", "ETA_IS", "ETA_EM", "W_R", "P_EL", "T_DIS", "ANALOG")),
+    "evaporator": (("蒸發器中冷媒近似等溫蒸發，冰水被冷卻。模型採 ε-NTU：Q = ε × C_水 × (T_水進 − Te)，ε = 1 − exp(−NTU)，NTU = UA ÷ C_水。",
+                    "UA 越大、水流量越大，同樣 Te 下熱量越大；UA 為研究情境值，尚無本機實測。"),
+                   ("UA", "NTU", "EPS", "C_RATE", "APPROACH", "LMTD")),
+    "condenser": (("冷凝器中冷媒去過熱、冷凝、過冷，熱量交給熱水或室外空氣。模型把整體視為等溫相變 ε-NTU（未分區）。",
+                   "設計點 UA 由歷史選型資料以 Q = UA·LMTD 反推，屬於校正，不是獨立驗證。"),
+                  ("UA", "LMTD", "ZONE_DSH", "ZONE_COND", "ZONE_SC", "CALIB")),
+    "expansion": (("膨脹裝置等焓節流：h_出 = h_進，壓力降到蒸發壓力，部分液體閃蒸成氣體（出口乾度 x）。",
+                   "出口乾度越高，蒸發器可用的冷凍效果越小。"),
+                  ("H", "X", "PE")),
+    "pump": (("水泵水力功率 = ρ g Q H；電功率需要水泵與馬達效率或量測實功率。",
+              "銘牌視在功率（VA）不是實功率（W）；功率因數 PF 未知時，水泵電功率只能是情境值。"),
+             ("HEAD", "P_HYD", "ETA_PUMP", "S_VA", "P_REAL", "PF")),
+    "fcu": (("FCU 以冰水冷卻空氣：盤管表面溫度低於空氣露點時會除濕（濕盤管），否則只降溫（乾盤管）。",
+             "本模型的 FCU 熱量只含乾盤管顯熱；進風露點高於冰水進水溫度時，乾盤管假設不適用，結果只能作探索情境。"),
+            ("TDB", "TWB", "TDP", "RH", "Q_SENS", "Q_LAT", "SHR", "DRY_COIL", "WET_COIL")),
+}
 
 
 class EquipmentTab(EngineeringTab):
@@ -87,7 +115,9 @@ class EquipmentTab(EngineeringTab):
         body = self._cycle() if self.device == "cycle" else self._device(self.device)
         case_id = "C01" if self.device == "cycle" else "C02"
         full: list[ft.Control] = []
-        if s.case_validity(case_id) == "valid":
+        paragraphs, terms = PRINCIPLES[self.device]
+        principle = explanation_card(f"{dict(DEVICES)[self.device]}原理", paragraphs, terms=terms, ctx=self.ctx, icon=ft.Icons.SCHOOL_OUTLINED)
+        if s.case_validity(case_id) == "valid" and self.full:
             full = [FullResultView(s.case_results(case_id), f" {case_id} 完整結果")]
         params: list[ft.Control] = [ParameterEditor(self.ctx, (case_id,), show_filters=False)] if self.show_params else []
         return [
@@ -95,7 +125,7 @@ class EquipmentTab(EngineeringTab):
                     button(f"計算 {case_id}", lambda _e: self.ctx.request_run((case_id,)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
                            disabled=s.running)], wrap=True),
             caption("每個設備為獨立模型；循環為指定設計點（模型 A），不代表設備已匹配。共同運轉點見「穩態求解」。"),
-            *body, *full,
+            principle, *body, *full,
             card(f"{case_id} 參數", button("隱藏參數" if self.show_params else "顯示並修改本頁參數", lambda _e: self._set("show_params", not self.show_params),
                                           icon=ft.Icons.TUNE), *params, icon=ft.Icons.TUNE),
         ]

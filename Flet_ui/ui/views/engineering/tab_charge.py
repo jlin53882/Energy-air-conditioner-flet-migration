@@ -6,7 +6,10 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS
+
 from .context import EngineeringTab
+from .explain import explanation_card, interpretation_view
 from .parameter_editor import ParameterEditor
 from .presentation import fmt, quantity
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kv_table, stale_notice
@@ -37,7 +40,7 @@ class ChargeTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        head = [ft.Row([button("計算 C04（必要時含 C01、C03）", lambda _e: self.ctx.request_run(("C04",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
+        head = [ft.Row([button(BUTTONS["run_c04"], lambda _e: self.ctx.request_run(("C04",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                disabled=s.running)]),
                 caption("存量 = Σ ρ×V；兩相區以均相密度、乾度沿容積線性變化（情境假設）。冷媒質量流率與存量為不同物理量。")]
         params = card("C04 容積與存量參數", button("隱藏參數" if self.show_params else "顯示並修改存量參數",
@@ -52,8 +55,17 @@ class ChargeTab(EngineeringTab):
         zone = [[z[0], "通過" if z[1] else "未通過", z[2]] for z in inv.get("zone_checks", [])]
         rng = inv.get("conditional_range_kg")
         hem = r.get("spec_hem_demo", {})
+        interp = s.interpretation_bundle().get("charge")
+        learn = explanation_card("冷媒存量怎麼算、看什麼", [
+            "冷媒存量 = Σ（各區段平均密度 × 內容積）。液體密度約為氣體的 10–30 倍，所以液管、冷凝器過冷區與儲液器通常占大部分存量。",
+            "兩相區（蒸發器、冷凝器中段）的平均密度取決於空隙率模型；本模型採均相流（無滑移）：會高估空隙率，因此通常低估兩相區存量，屬條件式估算。",
+            "冷媒質量流率（kg/s）是每秒流過的量；冷媒存量（kg）是系統裡的總量。兩者不同。",
+            "已知小計只包含已知容積的項目；壓縮機殼體、儲液器、油中溶解冷媒等未知項目沒有計入，不能把小計當成整機充填量。",
+        ], terms=("M_INV", "M_TOTAL", "ALPHA", "HEM", "KNOWN_SUB", "UNCOUNTED"), ctx=self.ctx, icon=ft.Icons.SCHOOL_OUTLINED)
         return [
             *head,
+            card("存量工程解讀", interpretation_view([interp] if interp else [], full=self.full), icon=ft.Icons.PSYCHOLOGY_ALT_OUTLINED),
+            learn,
             card("規格書示範：單相與兩相空隙率", kv_table([["單相液管示範 V", *quantity("volume_m3", r.get("spec_liquid_demo", {}).get("volume_m3"))],
                                                            ["單相液管示範 m", *quantity("mass_kg", r.get("spec_liquid_demo", {}).get("mass_kg"))],
                                                            ["均相空隙率 α", fmt(hem.get("alpha"), 6), "—"],
@@ -70,7 +82,7 @@ class ChargeTab(EngineeringTab):
             self._system(r.get("system_inventory")),
             card("存量分布圖", FigureSlot(self.ctx, "C04_inventory"), icon=ft.Icons.BAR_CHART),
             caption(str(r.get("mass_flow_vs_inventory_note", ""))),
-            FullResultView(r, " C04 完整結果"), params,
+            *([FullResultView(r, " C04 完整結果")] if self.full else []), params,
         ]
 
     @staticmethod

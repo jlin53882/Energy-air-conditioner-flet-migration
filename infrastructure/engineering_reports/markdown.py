@@ -12,6 +12,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from application.engineering import interpretation as interp
+from application.engineering.glossary import CASE_GUIDE, CATEGORIES, VARIANT_GUIDE, glossary_rows
+from application.engineering.runner import to_jsonable
 from domain.engineering.formulas import CATALOG
 from domain.engineering.parameters import SOURCE_LABELS, ParameterRegistry
 from domain.engineering.trace import CalculationStep, CalculationTrace, StepKind
@@ -289,6 +292,15 @@ def model_specification(ctx: ReportContext) -> str:
           "- 換熱器 UA 固定：大幅改變流量時誤差增加。乾盤管 FCU 在結露條件下低估總熱量。",
           "- 兩相管路 HEM 只適用於兩相段；出口離開兩相區時結果標為不可靠。",
           "- 水桶模型為固定熱流，不含控制與設備熱流隨溫度變化（第二階段處理）。", ""]
+    L += ["## 9. 案例名稱與用途", "",
+          table(["案例", "中文名稱", "用途"], [[k, n, u] for k, (n, u) in {**CASE_GUIDE, **VARIANT_GUIDE}.items()]), "",
+          "## 10. 符號、縮寫與名詞對照", "",
+          "名詞說明與 UI 的「工程術語表」及說明按鈕使用同一份術語登錄表（application/engineering/glossary.py），不另寫一份。"
+          "溫度以 °C、壓力以 kPa（絕對壓力）、功率以 kW、比焓以 kJ/kg 顯示；JSON 與程式欄位維持 SI。", ""]
+    for cat in CATEGORIES:
+        rows = glossary_rows((cat,))
+        if rows:
+            L += [f"### {cat}", "", table(["中文名稱", "符號", "英文", "單位", "定義"], [r[1:] for r in rows]), ""]
     return "\n".join(L) + "\n"
 
 
@@ -382,14 +394,18 @@ def verification_report(ctx: ReportContext) -> str:
               "- 報告 COP 4.15 為理想等熵循環值，不是實機 COP；模型理想值與其差異可能來自物性來源與版本，原始資料待核對。", ""]
         L += ["### 不可比較或尚無資料", ""] + [f"- {x}" for x in c08.results["not_comparable"]] + [""]
     L += ["## 6. 尚未驗證項目（需外部資料或人工）", "",
-          "- R410A 物性絕對值（飽和壓力、焓、密度）與可引用物性表的比對。",
+          "- R410A 物性：V01 已與 Arkema 飽和表（REFPROP 9.0，同一 Lemmon 2003 狀態方程式）比較；與獨立實驗物性資料的比較尚未進行。",
           "- 所有「獨立參考驗算」列的人工核對（由學生／老師逐列核對並在核對紀錄檔簽註）。",
           "- 設備參數（η_v、η_is、η_em、UA、FCU UA、管長、設備內容積、泵 PF）均待原廠資料或實測。",
           "- 共同運轉點、時間響應與敏感度結論均未經實機驗證。", "",
           "## 7. 人工核對方式（建議）", "",
           "1. 取驗證明細的「已知量」，以計算機或試算表獨立重算期望值，與「模型」欄比對。",
           "2. 在 UI 的人工驗證頁或 manual_checks.json 填寫核對者、日期、方法、結論；不要直接修改本報告。",
-          "3. 物性值以 ASHRAE Handbook—Fundamentals 冷媒表或 NIST REFPROP 輸出比對 V01 待驗證列，注意參考基準一致。", ""]
+          "3. 物性值以 ASHRAE Handbook—Fundamentals 冷媒表或 NIST REFPROP 輸出比對 V01 待驗證列，注意參考基準一致。", "",
+          "## 8. 建議閱讀順序", "", *[f"- {x}" for x in interp.READING_ORDER], "",
+          "## 9. CoolProp 物性查詢說明", "", *[f"- {x}" for x in interp.COOLPROP_EXPLANATION], "",
+          "## 10. 驗證項目的目的與物理概念", "",
+          table(["ID", "驗證目的", "工程物理概念"], [[k, a, b] for k, (a, b) in interp.VERIFICATION_PURPOSE.items()]), ""]
     return "\n".join(L) + "\n"
 
 
@@ -561,7 +577,61 @@ def results_analysis(ctx: ReportContext) -> str:
           "5. 配管：實際管長、管徑、彎頭數與高差；壓縮機殼體、儲液器內容積（冷媒存量所需）。",
           "6. 動態：水桶溫度時間序列、啟停紀錄，作為第二階段動態模型的驗證資料。",
           "第二階段可直接呼叫 application 層 `EngineeringPhase1Service.operating_point(SystemSpec)` 作為每個時間步的穩態子模型。", ""]
+    L += interpretation_section(ctx)
     return "\n".join(L) + "\n"
+
+
+def _interp_md(item: Any, level: int = 4) -> list[str]:
+    """一則工程解讀 → Markdown。"""
+    out = [f"{'#' * level} {item.title}（{item.status_label}）", "", item.summary, ""]
+    for label, lines in (("代表什麼", item.meaning), ("數值關係", item.relations), ("適用性", item.applicability), ("已知條件", item.known),
+                         ("假設條件", item.assumed), ("可能問題", item.issues), ("尚未確認", item.unconfirmed),
+                         ("人工核對方式", item.manual_checks), ("建議下一步", item.next_steps)):
+        if lines:
+            out += [f"**{label}：**", "", *[f"- {x}" for x in lines], ""]
+    return out
+
+
+def interpretation_section(ctx: ReportContext) -> list[str]:
+    """§10 工程解讀（與 UI 相同的確定性規則；不使用 AI 服務）。
+
+參數：
+    ctx: 報告輸入。
+
+回傳：
+    Markdown 列。"""
+    o = ctx.outcomes
+    L = ["## 10. 工程解讀（確定性規則產生）", "",
+         "以下文字由固定規則依本次結果產生，與 UI「工程解讀」相同；資料不足時寫「目前資料不足，無法判定」。不推論設備故障、不把類比資料當原廠性能、"
+         "不把部分 COP 當完整 COP、不把敏感度當節能量。", ""]
+    c05 = o.get("C05")
+    if c05 is not None:
+        L += ["### 10.1 共同運轉點（C05）", ""]
+        for vid, items in interp.c05_interpretations(to_jsonable(c05.results)).items():
+            name = VARIANT_GUIDE.get(vid, (vid, ""))[0]
+            L += [f"#### {vid} {name}", ""]
+            for it in items:
+                L += _interp_md(it, 5)
+            rows = interp.energy_flow(to_jsonable(c05.results).get(vid))
+            if rows:
+                L += ["能量流向（標示所屬邊界；未知不以 0 表示）：", "",
+                      table(["項目", "數值 [kW]", "所屬邊界", "說明"], [[r["item"], kw(r["value_w"], 4) if r["value_w"] is not None else "未知",
+                                                                    r["boundary"], r["note"]] for r in rows]), ""]
+    c04 = o.get("C04")
+    if c04 is not None:
+        L += ["### 10.2 冷媒存量完整性（C04）", "", *_interp_md(interp.interpret_charge(to_jsonable(c04.results)))]
+    c03 = o.get("C03")
+    if c03 is not None:
+        L += ["### 10.3 管路（C03）", "", *_interp_md(interp.interpret_piping(to_jsonable(c03.results)))]
+    L += ["### 10.4 不確定參數敏感度", ""]
+    for it in interp.interpret_sensitivity(ctx.uncertainty):
+        L += _interp_md(it)
+    L += ["### 10.5 人工核對方法", "",
+          "1. 從「02 完整工程演算書」選一個步驟，記下公式、代入值與單位。",
+          "2. 用計算機或試算表重算，並與演算書中間結果比較（相對差在容許值內即一致）。",
+          "3. 能量平衡：檢查 Q_c ≈ Q_e + W_r；COP：確認分母只含已知電力項，未知項沒有被當成 0。",
+          "4. 在 UI「計算驗證 → 驗證矩陣與人工核對」點選該列，填寫核對者、日期、方法與結論後按「記錄核對」。", ""]
+    return L
 
 
 def bottlenecks(ctx: ReportContext) -> list[str]:

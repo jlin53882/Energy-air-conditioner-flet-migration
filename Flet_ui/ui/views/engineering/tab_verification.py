@@ -8,10 +8,13 @@ from typing import Any
 import flet as ft
 
 from application.engineering.catalog import formula_rows, formula_usage, formula_variants
-from application.engineering.verification import MANUAL_STATES
+from application.engineering.glossary import BUTTONS
+from application.engineering.interpretation import COOLPROP_EXPLANATION, READING_ORDER, verification_learning
+from application.engineering.verification import MANUAL_STATES, matrix_summary, verification_class
 
 from ...theme import TOKENS, style_dropdown, style_text_field
 from .context import EngineeringTab
+from .explain import info_button, interpretation_view
 from .presentation import STATUS_LABELS, fmt
 from .trace_viewer import TraceViewer
 from .widgets import PagedTable, button, caption, card, chips, safe_update, text
@@ -148,26 +151,31 @@ class VerificationTab(EngineeringTab):
             manual = s.manual_status(r)["status"]
             table_rows.append([r.verification_id, r.case_id, r.check, fmt(r.expected, 8), fmt(r.model, 8), r.unit,
                                STATUS_LABELS.get(r.status, r.status) if valid else "參數已變更，需重新計算", r.independence, manual])
-            colors.append(None if valid else TOKENS.error)
+            colors.append(TOKENS.error if (valid and r.status == "fail") else (None if valid else TOKENS.warning))
         case_opts = [("all", "全部案例"), *[(c, c) for c in sorted({r.case_id for r in s.verification})]]
         detail: list[ft.Control] = []
         if self.row_index is not None and self.row_index < len(s.verification):
             r = s.verification[self.row_index]
             status = s.manual_status(r)
+            learning = verification_learning(r, status)
             detail = [card(f"{r.verification_id} {r.case_id}：{r.check}",
-                           caption(f"項目：{r.item}；類型：{r.verification_type}；獨立性：{r.independence}"),
-                           caption(f"公式來源：{r.formula_source}"), caption(f"方法：{r.method}"),
-                           caption(f"已知輸入：{', '.join(f'{k}={fmt(v, 8)}' for k, v in r.known_inputs.items())}"),
-                           caption(f"假設：{r.assumptions or '—'}；容許值：abs {fmt(r.tolerance_abs)}、rel {fmt(r.tolerance_rel)}（{r.tolerance_basis}）"),
-                           caption(f"期望（獨立）{fmt(r.expected, 10)}｜模型 {fmt(r.model, 10)} {r.unit}｜絕對誤差 {fmt(r.abs_error, 4)}｜"
-                                   f"相對誤差 {fmt(r.rel_error, 4)}｜{r.reason}"),
-                           caption(f"目前人工核對：{status['status']}" + (f"（{status.get('reviewer', '')} {status.get('date', '')}）"
-                                                                         if status.get("reviewer") else "")),
+                           caption(f"驗證類別：{verification_class(r)}；類型：{r.verification_type}；獨立性：{r.independence}"),
+                           PagedTable(["面向", "內容"], [list(x) for x in learning], [150, 760], page_size=16),
+                           *([caption(f"方法：{r.method}"), caption(f"原因／備註：{r.reason or '—'}")] if self.full else []),
                            ft.Row([self.m_status, self.m_reviewer, self.m_method, self.m_comment,
-                                   button("記錄核對", self._save_check, icon=ft.Icons.TASK_ALT, disabled=not s.row_valid(r))], wrap=True),
+                                   button(BUTTONS["record_check"], self._save_check, icon=ft.Icons.TASK_ALT, disabled=not s.row_valid(r))], wrap=True),
                            caption("人工核對只由使用者填寫並綁定該列結果的依賴指紋；參數變更使結果失效時，核對紀錄自動視為過期。"),
                            icon=ft.Icons.RULE)]
-        return [card(f"驗證矩陣 V01–V22（{len(rows)}／{len(s.verification)} 列；點選列可核對）",
+        summary = matrix_summary(s.verification)
+        by_class = [[k, str(v["pass"]), str(v["fail"]), str(v["pending"])] for k, v in summary["by_class"].items()]
+        interp = s.interpretation_bundle().get("verification")
+        guide = card("怎麼讀驗證結果", *[caption(x) for x in READING_ORDER],
+                     PagedTable(["驗證類別", "通過", "未通過", "待驗證"], by_class, [200, 70, 70, 70]),
+                     interpretation_view([interp] if interp else [], full=self.full),
+                     ft.Row([caption("說明："), info_button(self.ctx, "MANUAL"), info_button(self.ctx, "FIELD_VERIFY")], spacing=2),
+                     icon=ft.Icons.MENU_BOOK_OUTLINED)
+        coolprop = card("CoolProp 物性查詢在做什麼", *[text(x) for x in COOLPROP_EXPLANATION], icon=ft.Icons.SCIENCE_OUTLINED)
+        return [guide, coolprop, card(f"驗證矩陣 V01–V22（{len(rows)}／{len(s.verification)} 列；點選列可核對）",
                      chips(STATUS_FILTERS, self.status_filter, lambda v: self._set("status_filter", v)),
                      chips(case_opts, self.case_filter, lambda v: self._set("case_filter", v)),
                      PagedTable(["ID", "案例", "核對項目", "期望（獨立）", "模型", "單位", "狀態", "獨立性", "人工核對"], table_rows,
