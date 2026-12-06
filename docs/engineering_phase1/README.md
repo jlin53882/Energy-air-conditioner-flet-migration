@@ -32,17 +32,18 @@ PDF 需要系統已安裝的 CJK 字型（依序尋找 WenQuanYi Zen Hei、Noto 
 | `uncertainty_study.json`、`literature_assumptions.json` | 不確定參數敏感度結果、執行時使用的工程假設與文獻 |
 | `reports/` | 五份老師文件（Markdown + PDF） |
 
-參考執行（已入庫）：[`reference_run/`](reference_run/)，由 commit `f6977ce` 以
-`uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run` 產生。
+參考執行**不入版控**：以
+`uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run`
+產生到 `docs/engineering_phase1/reference_run/`（已列入 `.gitignore`）。交付時另以壓縮檔提供（含報告 PDF、圖表與 UI 截圖）。
 `run_summary.json` 內的絕對路徑是產生時的 `outputs/` 位置，與複製後的位置不同。
 
-## 老師交付文件（參考執行）
+## 老師交付文件（執行後產生於 `reference_run/reports/`）
 
-1. [工程模型說明書](reference_run/reports/01_工程模型說明書.pdf)（[MD](reference_run/reports/01_工程模型說明書.md)）
-2. [完整工程演算書](reference_run/reports/02_完整工程演算書.pdf)（[MD](reference_run/reports/02_完整工程演算書.md)）
-3. [模型驗證報告](reference_run/reports/03_模型驗證報告.pdf)（[MD](reference_run/reports/03_模型驗證報告.md)）
-4. [模型結果與初步改善分析](reference_run/reports/04_模型結果與初步改善分析.pdf)（[MD](reference_run/reports/04_模型結果與初步改善分析.md)）
-5. [文獻依據與工程假設](reference_run/reports/05_文獻依據與工程假設.pdf)（[MD](reference_run/reports/05_文獻依據與工程假設.md)）：參考文獻、參數來源、假設清單、文獻比較、適用限制、不確定參數敏感度、實驗優先順序
+1. `01_工程模型說明書`（.md／.pdf）
+2. `02_完整工程演算書`
+3. `03_模型驗證報告`
+4. `04_模型結果與初步改善分析`
+5. `05_文獻依據與工程假設`：參考文獻、參數來源、假設清單、文獻比較、適用限制、不確定參數敏感度、實驗優先順序
 
 ## 開發文件索引
 
@@ -70,4 +71,4 @@ PDF 需要系統已安裝的 CJK 字型（依序尋找 WenQuanYi Zen Hei、Noto 
 - 工程案例可新建、存檔、另存代號、載入，並可做重現比對（使用者工作區 `engcase_<代號>`）。
 - 報告匯出與命令列入口使用同一份輸出。
 
-架構、共用狀態、重用清單、效能與限制見 [ui_architecture.md](ui_architecture.md)，截圖見 [ui_screenshots/](ui_screenshots/)。
+架構、共用狀態、重用清單、效能與限制見 [ui_architecture.md](ui_architecture.md)；截圖不入版控，另以壓縮檔交付（`ui_screenshots/`）。

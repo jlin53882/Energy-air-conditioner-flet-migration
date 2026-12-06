@@ -1,7 +1,7 @@
 # 驗證矩陣 V01–V22（參考執行 reference_phase1）
 
 完整明細（已知輸入、期望值、模型值、誤差、容許值依據、獨立性、人工核對欄）見〈模型驗證報告〉與
-`reference_run/verification_results.json`。本頁只列摘要；數值由程式自動產生，未人工改寫。
+`reference_run/verification_results.json`（執行腳本產生，不入版控）。本頁只列摘要；數值由程式自動產生，未人工改寫。
 
 ## 獨立性分類
 

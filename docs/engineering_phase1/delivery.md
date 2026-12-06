@@ -46,7 +46,7 @@ uv run pytest -q
 | 測試 | `tests/engineering/test_workspace_ui.py` 24 項；完整回歸見「命令與結果」表 |
 | 效能（無頭） | 完整計算 43.6 s；改 C03 參數後增量 0.16 s；Trace 一頁 30 步 3.5 ms；圖表首次 0.10–0.57 s、快取 < 0.1 ms；分頁第二次切換 0.1–0.2 ms（[ui_performance_headless.json](ui_performance_headless.json)） |
 | 效能（瀏覽器） | 載入 1.85 s；完整計算 53.6 s；分頁第一次切換伺服端 6–41 ms、第二次 0.4–1.2 ms（[ui_performance_browser.json](ui_performance_browser.json)） |
-| 截圖 | [ui_screenshots/](ui_screenshots/)：22 張，八分頁、編輯表單、過期提示、增量重算後畫面 |
+| 截圖 | 22 張（八分頁、編輯表單、過期提示、增量重算後畫面）；不入版控，另以壓縮檔交付 |
 | 審查 | 三輪獨立審查（子 agent）與處理結果見 [implementation_review.md](implementation_review.md) |
 | 狀態 | **PARTIAL**：只測網頁模式；桌面模式未測；人工核對未進行 |
 
@@ -81,7 +81,8 @@ uv run pytest -q
 
 - 程式：`domain/engineering/`、`application/engineering/`、`infrastructure/engineering_reports/`、`Flet_ui/engineering/`、`Flet_ui/ui/views/engineering/`（八分頁元件）、`scripts/run_engineering_phase1.py`、`tests/engineering/`。
 - 輸入：版本化案例 C01–C08 與全域參數。
-- 文件：本目錄的開發文件、參考執行 [reference_run/](reference_run/)（含四份老師文件與圖表）、介面截圖 [ui_screenshots/](ui_screenshots/)。
+- 文件：本目錄的開發文件。
+- 不入版控（列於 `.gitignore`，另以壓縮檔交付）：參考執行 `reference_run/`（五份老師文件 MD＋PDF、圖表、結果 JSON）與介面截圖 `ui_screenshots/`；參考執行可用上方命令重新產生。
 - `outputs/` 不入版控。
 
 ## 後續資料需求（實機驗證前）
