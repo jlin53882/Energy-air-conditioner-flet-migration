@@ -32,7 +32,7 @@ PDF 需要系統已安裝的 CJK 字型（依序尋找 WenQuanYi Zen Hei、Noto 
 | `uncertainty_study.json`、`literature_assumptions.json` | 不確定參數敏感度結果、執行時使用的工程假設與文獻 |
 | `reports/` | 五份老師文件（Markdown + PDF） |
 
-參考執行（已入庫）：[`reference_run/`](reference_run/)，由 commit `11d5eb5` 以
+參考執行（已入庫）：[`reference_run/`](reference_run/)，由 commit `fa4b5a6` 以
 `uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run` 產生。
 `run_summary.json` 內的絕對路徑是產生時的 `outputs/` 位置，與複製後的位置不同。
 

@@ -8,7 +8,8 @@
   "C05_cop": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C05_cop.png",
   "C06_tank": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C06_tank.png",
   "C07_tornado": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C07_tornado.png",
-  "C07_design": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C07_design.png"
+  "C07_design": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C07_design.png",
+  "uncertainty": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/uncertainty.png"
  },
  "reports": {
   "01_工程模型說明書": {
@@ -26,6 +27,10 @@
   "04_模型結果與初步改善分析": {
    "markdown": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/04_模型結果與初步改善分析.md",
    "pdf": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/04_模型結果與初步改善分析.pdf"
+  },
+  "05_文獻依據與工程假設": {
+   "markdown": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/05_文獻依據與工程假設.md",
+   "pdf": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/05_文獻依據與工程假設.pdf"
   }
  },
  "warnings": [],
@@ -60,6 +65,14 @@
    "images": 8,
    "missing_images": 0,
    "tables": 11,
+   "unrenderable_chars": 0
+  },
+  "05_文獻依據與工程假設": {
+   "formula_images": 0,
+   "formula_text": 0,
+   "images": 1,
+   "missing_images": 0,
+   "tables": 58,
    "unrenderable_chars": 0
   }
  }
