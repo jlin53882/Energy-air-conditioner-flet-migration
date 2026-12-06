@@ -109,7 +109,7 @@ def compute_cop(boundary: str, *, numerator_label: str, numerator_w: float, term
 
 
 def dual_effect_cop(*, cooling_useful_w: float | None, heating_useful_w: float | None, terms: Sequence[PowerTerm],
-                    trace: CalculationTrace | None) -> CopResult:
+                    trace: CalculationTrace | None, proxy_numerator: bool = False) -> CopResult:
     """雙效 COP：(Q_cool,useful + Q_heat,useful)/P_total；只有冷熱都有效使用時才計算。
 
 參數：
@@ -117,6 +117,7 @@ def dual_effect_cop(*, cooling_useful_w: float | None, heating_useful_w: float |
     heating_useful_w: 有效熱量（未使用或排至環境為 None）。
     terms: 功率項。
     trace: 演算紀錄。
+    proxy_numerator: 有效冷量只是代理值（例如乾盤管適用範圍外的顯熱）。
 
 回傳：
     CopResult（冷熱任一未被有效使用、非有限或不為正時為 undefined；排至環境的廢熱不得作為 heating_useful_w）。"""
@@ -134,5 +135,6 @@ def dual_effect_cop(*, cooling_useful_w: float | None, heating_useful_w: float |
             trace.note("雙效 COP", statement)
         return CopResult("雙效", "冷+熱有效量", 0.0, None, "undefined", (), tuple(t.name for t in terms), statement,
                          terms=tuple(terms))
-    return compute_cop("雙效", numerator_label="Q_cool,useful + Q_heat,useful",
-                       numerator_w=cooling_useful_w + heating_useful_w, terms=terms, trace=trace)
+    label = "Q_cool,useful + Q_heat,useful" + ("（Q_cool 為乾盤管適用範圍外的顯熱代理值）" if proxy_numerator else "")
+    return compute_cop("雙效", numerator_label=label, numerator_w=cooling_useful_w + heating_useful_w, terms=terms, trace=trace,
+                       proxy_numerator=proxy_numerator)

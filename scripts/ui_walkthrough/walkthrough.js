@@ -62,7 +62,7 @@ async function clickOption(page, prefix) {
   }
   save();
   await top(page); await click(page, '03 設備模型', 800, false); await page.waitForTimeout(1000); await scroll(page, 1300); await page.waitForTimeout(1500); await shot(page, '03_equipment_figures');
-  await top(page); await click(page, '07 計算驗證', 800, false); await page.waitForTimeout(800);
+  await top(page); await click(page, '07 計算驗證', 800, false); await page.waitForTimeout(1500); await shot(page, '07_guide_overview');
   n = count(/select verification /g); await click(page, '逐步演算', 800); T.trace_open_wall_s = await waitCount(page, /select verification /g, n, 20000); T.trace_open_server_s = lastSelect('verification'); save();
   await page.waitForTimeout(1500); await shot(page, '07_trace');
   n = count(/select verification /g); await click(page, '驗證矩陣與人工核對', 800); await waitCount(page, /select verification /g, n, 20000); T.matrix_open_server_s = lastSelect('verification'); save();
@@ -110,5 +110,22 @@ async function clickOption(page, prefix) {
   T.incremental_run_wall_s = await waitCount(page, /run .*accepted=True/g, n, 300000);
   T.incremental_run_log = (logText().match(/run .*accepted=True.*/g) || []).slice(-1)[0]; save();
   await page.waitForTimeout(1500); await top(page); await shot(page, '01_after_incremental');
+  // 追加規格：修改前後比較（02／06／08）與核心人工驗算指南（07）
+  await click(page, '06 穩態求解', 800, false); await page.waitForTimeout(1500);
+  for (let k = 0; k < 12 && !(await find(page, '修改前後比較', true)); k++) { await scroll(page, 700); }
+  await shot(page, '06_compare_summary');
+  await top(page); await click(page, '08 研究分析', 800, false); await page.waitForTimeout(800);
+  n = count(/select analysis /g); await click(page, '參數與結果比較', 800); T.compare_open_wall_s = await waitCount(page, /select analysis /g, n, 20000);
+  T.compare_open_server_s = lastSelect('analysis'); save(); await page.waitForTimeout(1500); await shot(page, '08_compare_baseline');
+  await scroll(page, 900); await shot(page, '08_compare_tables'); await scroll(page, 900); await shot(page, '08_compare_results');
+  await scroll(page, 1800); await shot(page, '08_compare_interpretation');
+  await top(page); await click(page, '02 設備參數', 800, false); await page.waitForTimeout(1500);
+  for (let k = 0; k < 12 && !(await find(page, '修改前後比較（相對比較基準）', false)); k++) { await scroll(page, 700); }
+  await shot(page, '02_compare_card');
+  await top(page); await click(page, '07 計算驗證', 800, false); await page.waitForTimeout(800); await click(page, '核心人工驗算指南', 800);
+  await page.waitForTimeout(1500); await scroll(page, 600); await shot(page, '07_guide_list');
+  const ex = await find(page, '展開', true);
+  if (ex) { n = count(/select verification /g); await page.mouse.click(ex[0], ex[1]); T.guide_expand_wall_s = await waitCount(page, /select verification /g, n, 20000); }
+  await page.waitForTimeout(1500); await scroll(page, 600); await shot(page, '07_guide_topic'); await scroll(page, 900); await shot(page, '07_guide_topic_compare');
   save(); console.log(JSON.stringify(T)); await browser.close();
 })().catch(e => { save(); console.error('ERROR', e.message); process.exit(1); });

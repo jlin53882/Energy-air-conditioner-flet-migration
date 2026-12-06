@@ -90,9 +90,10 @@ def test_cop_interpretation_quotes_actual_values_and_partial_boundary(results):
     item = results["C05"]["C05-WQ"]
     it = I.interpret_cop("C05-WQ", item)
     unit = next(c for c in item["result"]["cops"] if c["boundary"] == "主機")
-    assert f"{unit['value']:.2f} kWh" in it.summary and "不應直接解讀為完整總系統 COP" in it.summary
+    assert f"主機 COP {unit['value']:.2f}" in it.summary and unit["numerator_label"] in it.summary
     text = " ".join(it.meaning)
-    assert "部分邊界" in text and "未以 0 代入" in text
+    assert "系統 COP 為部分邊界" in text and "不以 0 代入" in text
+    assert "kWh" not in it.summary  # COP 是無因次比值
 
 
 def test_unknown_power_is_not_treated_as_zero(results):
@@ -154,8 +155,8 @@ def test_manual_verification_is_never_auto_completed():
     assert "人工核對須由使用者逐項填寫；系統不會自動標為完成。" in it.unconfirmed
     assert "0 筆" in it.summary
     status = dict(I.model_status({"C01": {"validity": "valid", "status": "success"}}, 0))
-    assert "0 筆" in status["人工驗證"] and status["實機驗證"] == "尚未進行"
-    assert "不代表通過工程物理驗證" in status["結果有效性"]
+    assert "0 筆" in status["人工驗證"] and "尚待實機驗證" in status["實機驗證"]
+    assert "不代表已通過完整工程物理驗收" in status["結果有效性"]
 
 
 def test_verification_learning_has_sixteen_aspects(full_run):
@@ -260,7 +261,7 @@ def test_guides_only_mention_buttons_that_exist_in_the_ui():
     tab_titles = {"系統總覽", "設備參數", "設備模型", "管路設計", "冷媒存量", "穩態求解", "計算驗證", "研究分析", "工程建模與驗證"}
     # 其餘「」內容只能是狀態文字（不是按鈕）
     allowed = set(G.BUTTONS.values()) | tab_titles | {"參數已變更，需重新計算", "基礎解讀", "完整工程", "數值收斂", "有效結果 8/8"}
-    ui_labels = {"已存檔案例"}  # 下拉選單標籤，必須真的出現在 UI
+    ui_labels = {"已存檔案例", "參數與結果比較"}  # 下拉選單與區塊標籤，必須真的出現在 UI
     assert all(f'"{x}"' in ui_src for x in ui_labels)
     assert quoted <= allowed | ui_labels, quoted - allowed - ui_labels
 
@@ -365,5 +366,5 @@ def test_solver_summary_uses_chinese_residual_names(results):
 
 def test_operation_guide_has_compare_step_and_buttons_exist():
     steps = dict(G.OPERATION_GUIDE)
-    assert "比較修改前後" in steps and "沒有自動差異比較" in steps["比較修改前後"]
-    assert G.BUTTONS["save_as"] in steps["比較修改前後"]
+    assert "比較修改前後" in steps and "自動" in steps["比較修改前後"]
+    assert G.BUTTONS["set_baseline"] in steps["比較修改前後"]

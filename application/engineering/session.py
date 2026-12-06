@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import re
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from domain.engineering.assumptions import AssumptionBook, AssumptionError
@@ -36,6 +37,7 @@ from .cases import (
     dependency_fingerprint,
     fingerprint,
 )
+from .comparison import Baseline, Comparison, compare, extract_metrics, make_baseline
 from .verification import MANUAL_STATES, ManualCheckBook, ManualCheckRecord, VerificationRow
 
 SESSION_SCHEMA_VERSION = "engineering-session/1.1"
@@ -51,6 +53,9 @@ NOT_RUN, VALID, STALE = "not_run", "valid", "stale"
 VALIDITY_LABELS = {NOT_RUN: "尚未計算", VALID: "有效", STALE: "參數已變更，需重新計算"}
 DISPLAY_MODES = ("basic", "full")
 PREFERENCES_NAME = "engineering_ui_preferences"  # 基礎解讀／完整工程（只影響顯示）
+
+
+KEEP: Any = object()  # set_manual_check：省略的欄位保留既有紀錄的值
 
 
 class ResultSnapshot(dict):
@@ -117,6 +122,7 @@ class EngineeringSession:
     uncertainty_fp: str = ""
     uncertainty_running: bool = False
     studies_fn: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None
+    comparison_export_fn: Callable[[Comparison], dict[str, str]] | None = None
     display_mode: str = "basic"
     manual: ManualCheckBook = field(default_factory=ManualCheckBook)
     edits: list[dict[str, Any]] = field(default_factory=list)
@@ -127,6 +133,13 @@ class EngineeringSession:
     saved_result_digests: dict[str, Any] = field(default_factory=dict)
     workspace_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     revision: int = 0
+    run_state: str = "not_run"  # not_run／running／cancelled／done／failed（最近一次計算）
+    model_version: str = "engineering-phase1/1.0"
+    baseline_auto: Baseline | None = None  # 修改參數前自動保留（連續修改未重算時沿用同一份）
+    baseline_manual: Baseline | None = None  # 使用者設定的研究比較基準（優先使用）
+    baseline_notice: str = ""
+    _comparison_memo: tuple[tuple[Any, ...], Comparison] | None = None
+    manual_version: int = 0  # 人工核對紀錄每次寫入或載入時遞增（比較結果快取鍵用）
     result_version: int = 0
     _defaults: tuple[dict[str, Any], dict[str, Any]] | None = None
     _token: int = 0
@@ -306,6 +319,7 @@ class EngineeringSession:
         """寫入參數新值並記錄修改；回傳因此失效的案例。"""
         valid_before = [c for c in self.cases if self.case_validity(c) == VALID]
         container = self._locate(parameter_id)
+        self._capture_auto_baseline()
         original = Parameter.from_dict(container[parameter_id])
         reg = ParameterRegistry(CaseKind.USER_DEFINED, {parameter_id: original})
         updated = reg.with_value(parameter_id, value, reason=locator, source_type=source_type)
@@ -508,6 +522,8 @@ class EngineeringSession:
             previous = {c: o for c, o in self.outcomes.items() if c not in targets and self.case_validity(c) == VALID}
             job = RunJob(self._token, self.workspace_id, targets, copy.deepcopy(self.params), copy.deepcopy(self.cases), previous)
             self._active = job if targets else None
+            if targets:
+                self.run_state = "running"
             return job
 
     def execute(self, job: RunJob, progress: Callable[[str], None] | None = None) -> dict[str, Any]:
@@ -547,7 +563,9 @@ class EngineeringSession:
             if job.token != self._token:
                 return CommitResult(False, (), "已有較新的計算，舊結果已丟棄")
             if error is not None or fresh is None:
+                self.run_state = "failed"
                 return CommitResult(False, (), f"{type(error).__name__}: {error}" if error else "沒有結果")
+            self.run_state = "cancelled" if job.cancelled else "done"
             if not fresh:
                 return CommitResult(True, (), "已取消，沒有案例完成" if job.cancelled else "結果皆有效，不需重新計算")
             self.outcomes.update(fresh)
@@ -708,8 +726,12 @@ class EngineeringSession:
             o = self.outcomes.get(cid)
             res = self.case_results(cid) if cid == "C05" and self.case_validity(cid) == VALID else None
             outside = any(isinstance(v, dict) and (v.get("result") or {}).get("applicability") == "outside" for v in (res or {}).values())
-            states[cid] = {"validity": self.case_validity(cid), "status": o.status if o is not None else None, "applicability_outside": outside}
-        out["status"] = interp.model_status(states, manual_done)
+            solver_failed = any(isinstance(v, dict) and (v.get("result") or {}) and not (v.get("result") or {}).get("success")
+                                for v in (res or {}).values())
+            states[cid] = {"validity": self.case_validity(cid), "status": o.status if o is not None else None,
+                           "applicability_outside": outside, "solver_failed": solver_failed}
+        out["status"] = interp.model_status(states, manual_done, run_state=self.run_state if not self.running else "running",
+                                            progress_case=self.progress_case)
         return out
 
     def case_results(self, case_id: str) -> dict[str, Any] | None:
@@ -725,6 +747,36 @@ class EngineeringSession:
         if case_id not in self.outcomes:
             return None
         return self.cached(f"results:{case_id}", (case_id,), lambda snap: to_jsonable(snap[case_id].results))
+
+    def manual_guide(self) -> list[Any]:
+        """核心人工驗算指南 12 主題（數值取自目前有效結果與驗證列；人工狀態在讀取時合併，不代填）。
+
+回傳：
+            GuideTopic 清單。"""
+        from dataclasses import replace as _replace
+
+        from .manual_guide import TOPICS, build_topic, comparison_rows
+
+        rows = list(self.verification)
+        out = []
+        for t in TOPICS:
+            built = self.cached(f"guide:{t.topic_id}", t.cases,
+                                lambda snap, t=t: build_topic(t, snap, rows, {c: True for c in t.cases}))
+            if built is None:
+                missing = [c for c in t.cases if self.case_validity(c) != VALID]
+                built = build_topic(t, {}, [], {c: c not in missing for c in t.cases})
+            out.append(_replace(built, comparisons=comparison_rows(built.rows, self.manual_status)) if built.available else built)
+        return out
+
+    def glossary_completeness(self) -> dict[str, Any]:
+        """術語完整性檢查（以目前有效結果的實際欄位盤點；不重新計算模型）。
+
+回傳：
+            glossary.completeness_report() 結果。"""
+        from .glossary import completeness_report, result_field_keys
+
+        results = [r for c in sorted(self.outcomes) if self.case_validity(c) == VALID and (r := self.case_results(c)) is not None]
+        return completeness_report(result_field_keys(results))
 
     def figure(self, name: str) -> bytes | None:
         """取得圖表 PNG（同一組有效結果只產生一次）。可在背景執行緒呼叫。
@@ -829,7 +881,9 @@ class EngineeringSession:
                               progress or (lambda _m: None), self.row_fingerprint,
                               uncertainty=self.uncertainty if self.uncertainty_valid else None)
 
-    def set_manual_check(self, row: VerificationRow, status: str, reviewer: str, date: str, method: str, comment: str) -> None:
+    def set_manual_check(self, row: VerificationRow, status: str, reviewer: str, date: str, method: str, comment: str, *,
+                         manual_result: float | None | object = KEEP, unit: str | object = KEEP, data_source: str | object = KEEP,
+                         notes: str | object = KEEP) -> None:
         """寫入人工核對紀錄（綁定該列的依賴指紋）。
 
 參數：
@@ -839,12 +893,16 @@ class EngineeringSession:
             date: 日期。
             method: 核對方式。
             comment: 結論。
+            manual_result: 使用者手算結果（None = 清除；省略 = 保留既有紀錄的值；系統不代填）。
+            unit: 手算結果單位（預設同驗證列）。
+            data_source: 手算使用的資料來源（物性表、型錄、量測…）。
+            notes: 備註。
 
 回傳：
             無。
 
 引發：
-            ValueError：結果已失效、狀態不合法或已核對卻未填核對者時。"""
+            ValueError：結果已失效、狀態不合法、已核對卻未填核對者，或手算結果非有限數值時。"""
         if not self.row_valid(row):
             raise ValueError("此列依據的結果參數已變更，需重新計算後才能做人工核對。")
         if status not in MANUAL_STATES:
@@ -852,8 +910,29 @@ class EngineeringSession:
         if status != "未核對" and not reviewer.strip():
             raise ValueError("請填寫核對者。")
         key = ManualCheckBook.key(row)
-        self.manual.records[key] = ManualCheckRecord(key, self.row_fingerprint(row), status, reviewer.strip(), date.strip(),
-                                                     method.strip(), comment.strip())
+        old = self.manual.records.get(key)
+        if manual_result is KEEP:
+            manual_result = old.manual_result if old is not None else None
+        if unit is KEEP:
+            unit = old.unit if old is not None and old.unit else row.unit
+        if data_source is KEEP:
+            data_source = old.data_source if old is not None else ""
+        if notes is KEEP:
+            notes = old.notes if old is not None else ""
+        if manual_result is not None and (isinstance(manual_result, bool) or not math.isfinite(float(manual_result))):
+            raise ValueError("手算結果必須是有限數值。")
+        if manual_result is not None and str(unit).strip() and str(unit).strip() != row.unit:
+            raise ValueError(f"請以本列單位「{row.unit}」填寫人工結果（誤差直接與模型值相減，不做單位換算）。")
+        err_abs = err_rel = None
+        if manual_result is not None and row.model is not None:
+            err_abs = abs(float(manual_result) - row.model)
+            err_rel = err_abs / abs(row.model) if row.model != 0 else None
+        self.manual.records[key] = ManualCheckRecord(
+            key, self.row_fingerprint(row), status, reviewer.strip(), date.strip(), method.strip(), comment.strip(),
+            case_id=row.case_id, item=row.check, formula_version=row.formula_source, model_version=self.model_version,
+            manual_result=None if manual_result is None else float(manual_result), unit=(str(unit) or row.unit).strip(),
+            data_source=str(data_source).strip(), error_abs=err_abs, error_rel=err_rel, notes=str(notes).strip())
+        self.manual_version += 1
 
     def manual_status(self, row: VerificationRow) -> dict[str, Any]:
         """該列的人工核對狀態（指紋不符時為過期）。
@@ -907,7 +986,9 @@ class EngineeringSession:
             dict。"""
         return {"schema_version": SESSION_SCHEMA_VERSION, "case_key": self.case_key, "case_title": self.case_title,
                 "parameters": self.params, "cases": self.cases, "edits": self.edits, "manual_checks": self.manual.to_dict(),
-                "result_digests": self.result_digests()}  # 顯示模式只存在使用者偏好（單一來源），不隨案例保存
+                "result_digests": self.result_digests(),
+                "comparison_baselines": {k: b.to_dict() for k, b in (("auto", self.baseline_auto), ("manual", self.baseline_manual))
+                                         if b is not None}}  # 顯示模式只存在使用者偏好（單一來源），不隨案例保存
 
     @staticmethod
     def store_name(case_key: str) -> str:
@@ -937,11 +1018,22 @@ class EngineeringSession:
         if self.store is None:
             raise ValueError("未設定存檔位置")
         name = self.store_name(case_key or self.case_key)
-        if case_key:
+        before = (self.case_key, self.case_title, self.baseline_auto, self.baseline_manual)
+        if case_key and case_key != self.case_key:
             self.case_key = case_key
+            # 另存為：同一工作內容換代號，比較基準跟著換代號（基準內容不變）
+            self.baseline_auto = replace(self.baseline_auto, case_key=case_key) if self.baseline_auto else None
+            self.baseline_manual = replace(self.baseline_manual, case_key=case_key) if self.baseline_manual else None
+            self._comparison_memo = None
         if case_title is not None and case_title.strip():
             self.case_title = case_title.strip()
-        self.store.write(name, self.to_document())
+        try:
+            self.store.write(name, self.to_document())
+        except Exception:
+            # 寫入失敗：還原代號與基準，記憶體狀態與磁碟一致
+            self.case_key, self.case_title, self.baseline_auto, self.baseline_manual = before
+            self._comparison_memo = None
+            raise
         return name
 
     def saved_cases(self) -> list[str]:
@@ -987,12 +1079,18 @@ class EngineeringSession:
             raise ValueError(f"存檔的工程假設不合法：{exc}") from exc
         except (KeyError, TypeError) as exc:
             raise ValueError(f"存檔內容不完整：{type(exc).__name__}: {exc}") from exc
+        try:
+            manual = ManualCheckBook.from_dict(doc.get("manual_checks"))  # 先解析，失敗時不切換工作內容
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"存檔的人工核對紀錄不完整：{type(exc).__name__}: {exc}") from exc
         self._switch_workspace(doc["parameters"], doc["cases"])
         self.case_key = key
         self.case_title = str(doc.get("case_title") or key)
         self.edits = list(doc.get("edits", []))
-        self.manual = ManualCheckBook.from_dict(doc.get("manual_checks"))
+        self.manual = manual
+        self.manual_version += 1
         self.saved_result_digests = dict(doc.get("result_digests", {}))
+        self._restore_baselines(doc.get("comparison_baselines"))
         return True
 
     def new_case(self, case_key: str, case_title: str) -> None:
@@ -1010,12 +1108,151 @@ class EngineeringSession:
         self.case_key, self.case_title = case_key, case_title.strip() or case_key
         self.edits, self.manual, self.saved_result_digests = [], ManualCheckBook(), {}
 
+    # ------------------------------------------------------------ 修改前後比較
+    def _valid_results(self) -> dict[str, Any]:
+        return {c: self.case_results(c) for c in self.cases if self.case_validity(c) == VALID}
+
+    def _new_baseline(self, kind: str) -> Baseline | None:
+        valid = [c for c in self.cases if self.case_validity(c) == VALID]
+        if not valid:
+            return None
+        fps = self.current_fingerprints()
+        return make_baseline(kind, case_key=self.case_key, workspace_id=self.workspace_id, model_version=self.model_version,
+                             input_fingerprint=self.fingerprint, case_fingerprints={c: str(fps[c]) for c in valid},
+                             case_status={c: self.outcomes[c].status for c in valid}, parameters=self.all_parameters(),
+                             results=self._valid_results(), result_version=self.result_version)
+
+    def _capture_auto_baseline(self) -> None:
+        """修改參數前保留最後一次有效結果；連續修改但尚未重算時沿用同一份基準（不以未完成計算的編輯作為新基準）。"""
+        b = self.baseline_auto
+        if b is not None and b.workspace_id == self.workspace_id and b.result_version == self.result_version:
+            return
+        new = self._new_baseline("auto")
+        if new is None:
+            return
+        if b is not None and b.workspace_id == self.workspace_id and not set(b.case_fingerprints) <= set(new.case_fingerprints):
+            return  # 只有部分案例重算（或只完成研究計算）：不以範圍較小的結果取代原基準
+        self.baseline_auto = new
+
+    @property
+    def active_baseline(self) -> Baseline | None:
+        """目前使用的比較基準（使用者設定者優先）。
+
+回傳：
+            Baseline 或 None。"""
+        return self.baseline_manual or self.baseline_auto
+
+    def set_manual_baseline(self) -> Baseline:
+        """把目前有效結果設為研究比較基準（再次呼叫即重新設定）。
+
+回傳：
+            Baseline。
+
+引發：
+            ValueError：沒有有效結果時。"""
+        b = self._new_baseline("manual")
+        if b is None:
+            raise ValueError("目前沒有有效結果，請先計算後再設為比較基準。")
+        self.baseline_manual = b
+        self._comparison_memo = None
+        return b
+
+    def clear_baseline(self, kind: str = "all") -> None:
+        """清除比較基準。
+
+參數：
+            kind: manual／auto／all。
+
+回傳：
+            無。"""
+        if kind in ("manual", "all"):
+            self.baseline_manual = None
+        if kind in ("auto", "all"):
+            self.baseline_auto = None
+        self.baseline_notice = ""
+        self._comparison_memo = None
+
+    def manual_recheck_items(self) -> list[str]:
+        """已有人工核對紀錄、但依據結果因修改而過期的驗證列（需要重新人工核對）。
+
+回傳：
+            清單。"""
+        out = []
+        for row in self.verification:
+            st = self.manual_status(row)
+            if st.get("status") not in (None, "未核對") and (st.get("stale") or not self.row_valid(row)):
+                out.append(f"{row.verification_id} {row.item}")
+        return out
+
+    def comparison(self) -> Comparison:
+        """目前狀態與比較基準的差異（只讀已完成的結果，不重新計算、不呼叫 CoolProp）。
+
+回傳：
+            Comparison。"""
+        base = self.active_baseline
+        key = (base.baseline_id if base is not None else None, self.workspace_id, self.revision, self.result_version, self.manual_version)
+        if self._comparison_memo is not None and self._comparison_memo[0] == key:
+            return self._comparison_memo[1]
+        from .runner import to_jsonable
+
+        validity = {c: self.case_validity(c) for c in self.cases}
+        metrics: dict[str, Any] = {}
+        for c in self.cases:
+            if validity[c] == VALID:
+                metrics.update(self.cached(f"metrics:{c}", (c,), lambda snap, c=c: extract_metrics({c: to_jsonable(snap[c].results)})) or {})
+        params = {p["parameter_id"]: p for p in self.all_parameters()}
+        result = compare(base, current_params=params, current_metrics=metrics, validity=validity, model_version=self.model_version,
+                         case_key=self.case_key, manual_recheck=self.manual_recheck_items())
+        if self.baseline_notice and result.status == "no_baseline":
+            result.message = f"{self.baseline_notice} {result.message}"
+        self._comparison_memo = (key, result)
+        return result
+
+    def export_comparison(self) -> dict[str, str]:
+        """匯出修改前後比較報告（Markdown＋PDF；不重新計算）。
+
+回傳：
+            寫出的檔案路徑。
+
+引發：
+            ValueError：未設定匯出或尚無比較基準時。"""
+        if self.comparison_export_fn is None:
+            raise ValueError("未設定比較報告匯出位置")
+        cmp = self.comparison()
+        if cmp.status == "no_baseline":
+            raise ValueError(cmp.message)
+        return self.comparison_export_fn(cmp)
+
+    def _restore_baselines(self, payload: Any) -> None:
+        """載入存檔中的比較基準；不相容時提示需重新建立。"""
+        self.baseline_auto = self.baseline_manual = None
+        self.baseline_notice = ""
+        if not isinstance(payload, dict):
+            return
+        for kind, data in payload.items():
+            try:
+                b = Baseline.from_dict(data, self.workspace_id)
+            except ValueError as exc:
+                self.baseline_notice = f"存檔中的比較基準無法還原（{exc}），請重新建立。"
+                continue
+            if b.model_version != self.model_version or b.case_key != self.case_key:
+                self.baseline_notice = "存檔中的比較基準與目前模型版本或案例不相容，請重新建立。"
+                continue
+            if kind == "manual":
+                self.baseline_manual = b
+            else:
+                self.baseline_auto = b
+
     def _switch_workspace(self, params: dict[str, Any], cases: dict[str, Any]) -> None:
         """切換工作案例：清除結果與快取、使進行中的執行失效。"""
         with self._lock:
             self.params, self.cases = params, cases
             self.outcomes, self.verification = {}, []
             self.uncertainty, self.uncertainty_fp = None, ""
+            self.run_state = "not_run"
+            self.baseline_auto = self.baseline_manual = None
+            self.baseline_notice = ""
+            self._comparison_memo = None
             self.workspace_id = uuid.uuid4().hex
             self._token += 1
             if self._active is not None:  # 舊執行標為取消；保留到它回報（commit）為止，避免兩個模型計算同時進行

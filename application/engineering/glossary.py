@@ -13,11 +13,14 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from domain.engineering import formulas as _F
+
+from . import glossary_core as _core
 
 FORMULAS: dict[str, _F.Formula] = {f.formula_id: f for f in vars(_F).values() if isinstance(f, _F.Formula)}
 
@@ -46,6 +49,9 @@ class GlossaryEntry:
     verification: str = ""
     assumption_ids: tuple[str, ...] = ()
     parameter_ids: tuple[str, ...] = ()
+    equipment: str = ""
+    limits: str = ""
+    not_applicable: tuple[tuple[str, str], ...] = ()  # (欄位, 不適用理由)
     advanced: bool = False  # True：只在完整工程模式的術語表列出
 
     @property
@@ -182,13 +188,13 @@ _ENTRIES: tuple[GlossaryEntry, ...] = (
        formula_ids=("COP.SPECIFIC",), misconceptions="循環 COP 不是主機 COP，更不是系統 COP。", references=_TEXTBOOK_CYCLE,
        verification="以狀態點焓手算（V20）。"),
     _e("COP_UNIT", "主機 COP", "unit COP", "COP_unit", "—", "冷凍循環",
-       "蒸發器冷量 ÷ 壓縮機電功率（本模型主機邊界只含壓縮機）。", "評估壓縮機與循環的整體效率。",
-       formula_ids=("COP.DEFINITION",), misconceptions="若主機另有風扇、控制器等耗電未計，主機 COP 會偏高；不是完整系統 COP。",
+       "蒸發器冷量 ÷ 主機邊界內的電功率：水冷運轉只有壓縮機電功率；氣冷運轉另含室外風機（未知時為部分邊界）。", "評估壓縮機與循環的整體效率。",
+       formula_ids=("COP.DEFINITION",), misconceptions="主機 COP 不是完整系統 COP；「主機 COP = 循環 COP × η_em」只在主機分母只有壓縮機電功率、分子相同時成立。",
        references="COP 定義式（定義）", verification="V20；確認分母包含哪些功率項。"),
     _e("COP_SYSTEM", "系統 COP", "system COP", "COP_sys", "—", "冷凍循環",
        "FCU 交付冷量 ÷（壓縮機 + 水泵 + 風機 + 其他）電功率。本模型分子僅為乾盤管顯熱。",
        "評估使用端得到的冷量與總耗電。", formula_ids=("COP.DEFINITION",),
-       misconceptions="任一功率項未知時為「部分邊界」，數值會偏高，不可當完整系統 COP；乾盤管不適用時分子也不是總冷房能力。",
+       misconceptions="任一功率項未知時為「部分邊界」：分子與運轉條件相同、未計入功率為正值時，部分邊界值會高於完整邊界值，不可當完整系統 COP；乾盤管不適用時分子也不是總冷房能力，無法判斷相對實際總 COP 的偏差方向。",
        references="COP 定義式", verification="列出分母各功率項來源；未知項不得以 0 代入。"),
     _e("COP_DUAL", "雙效 COP", "dual-effect COP", "COP_dual", "—", "冷凍循環",
        "同時利用的冷量與熱量之和 ÷ 總電功率。", "雙效熱泵同時供冷與供熱時的總效益指標。", formula_ids=("COP.DEFINITION",),
@@ -480,44 +486,83 @@ _ENTRIES: tuple[GlossaryEntry, ...] = (
     _e("ST_UNDEFINED", "不適用／無法定義", "undefined", "", "", "結果狀態", "數學上無法定義（例如分子或分母不為正）。", "區分「無法定義」與「數值為 0」，避免誤用。"),
     _e("ST_STALE", "參數已變更，需重新計算", "stale", "", "", "結果狀態", "輸入改變後原結果已失效。", "避免顯示與目前參數不一致的舊結果。"),
     _e("ST_OUTSIDE", "超出模型適用範圍", "outside applicability", "", "", "結果狀態", "數值可算出，但模型假設不成立；只作探索情境。", "提醒數學解存在但工程假設不成立，只能作探索情境。"),
+    _e("P_STATE", "狀態點壓力", "state pressure", "p", "kPa", "冷凍循環", "冷媒在某一狀態點的絕對壓力。",
+       "與溫度（單相）或乾度（兩相）一起決定比焓、比熵、密度。", references=_COOLPROP,
+       verification="讀壓力錶（表壓 + 101.325 kPa 換成絕對壓力）後與報告比較；低壓側應接近 Pe，高壓側應接近 Pc。"),
+    _e("T_STATE", "狀態點溫度", "state temperature", "T", "°C", "冷凍循環", "冷媒在某一狀態點的溫度。",
+       "與壓力一起決定單相狀態；兩相區溫度即飽和溫度。", references=_COOLPROP,
+       verification="以貼管溫度計量測並加保溫；與報告比較時注意管壁與流體的溫差。"),
+    _e("QC_SPEC", "單位質量排熱量", "specific heat rejection", "q_c", "kJ/kg", "冷凍循環", "每 kg 冷媒在冷凝器放出的熱量：q_c = h2 − h3。",
+       "乘以 ṁ_r 得冷凝器排熱量；穩態時 q_c = q_e + w。", formula_ids=("CYC.QC_SPECIFIC",), references=_COOLPROP,
+       verification="取 h2、h3（J/kg）相減，除以 1000 得 kJ/kg；並核對 q_c ≈ q_e + w。"),
+    _e("T_SEC", "二次側溫度", "secondary-side temperature", "T", "°C", "水泵與水側",
+       "換熱器二次側（水或空氣）進出口的絕對溫度；溫差另以 ΔT 表示。", "決定換熱溫差、水側熱量與桶溫變化。",
+       formula_ids=("HX.SENSIBLE_WATER",), verification="以校正過的溫度計量進出口溫度；比較時注意絕對溫度只比溫差（K）。"),
+    _e("T_TANK", "水桶溫度與溫度變化", "tank temperature", "T_tank", "°C", "水泵與水側",
+       "完全混合水桶的溫度、溫度變化率與時間步進結果。", "判斷水桶升溫或降溫及達到目標溫度的時間尺度。",
+       formula_ids=("TANK.EULER_STEP", "TANK.ANALYTIC_CONSTANT_FLUX"),
+       verification="dT/dt = Q_net ÷ (M c_p)；乘以 3600 得 K/h，與報告比較。"),
+    _e("MDOT_AIR", "乾空氣質量流量與比熱", "dry-air mass flow", "ṁ_da", "kg/s", "FCU 與濕空氣",
+       "通過盤管的乾空氣質量流量（以及計算顯熱用的濕空氣比熱）。", "空氣側顯熱、潛熱與凝結水量都以乾空氣流量計算。",
+       formula_ids=("AIR.SENSIBLE_HEAT", "AIR.CP_MOIST"), references=_ASHRAE_PSY,
+       verification="風量（m³/h）÷ 3600 × 空氣密度 ÷ (1 + W) 得乾空氣 kg/s；與參數比較。"),
+    _e("AIR_STATE", "濕空氣狀態量", "psychrometric state", "—", "—", "FCU 與濕空氣",
+       "海拔（大氣壓力）、水蒸氣分壓、飽和分壓、飽和含濕量與比容等濕空氣狀態量。", "由乾球溫度與濕度求含濕量、焓與露點。",
+       references=_ASHRAE_PSY, verification="以濕空氣線圖或 ASHRAE 公式在相同大氣壓力下查值比較。"),
     _e("ST_CONDITIONAL", "條件式研究結果", "conditional", "", "", "結果狀態", "所列假設成立時才成立的結果。", "提醒結果只在所列假設成立時有效。"),
 )
 
+_ENTRIES = _ENTRIES + tuple(_e(**dict(d)) for d in _core.NEW_TERMS)
+
+
+def _enrich(entry: GlossaryEntry) -> GlossaryEntry:
+    extra = dict(_core.CORE_ENRICH.get(entry.term_id, {}))
+    na = extra.pop("na", {})
+    if not na and entry.category == "結果狀態":
+        na = {"increase": "結果狀態是標示，不是數值，沒有增加或減少的意義。", "decrease": "結果狀態是標示，不是數值，沒有增加或減少的意義。"}
+    if na:
+        extra["not_applicable"] = tuple(na.items())
+    return replace(entry, **extra) if extra else entry
+
+
+_ENTRIES = tuple(_enrich(e) for e in _ENTRIES)
 TERMS: dict[str, GlossaryEntry] = {e.term_id: e for e in _ENTRIES}
+CORE_TERM_IDS = _core.CORE_TERM_IDS
 
 # 結果欄位鍵 → (顯示名稱, 術語 ID)。程式欄位不改名；顯示一律經此表。
 FIELDS: dict[str, tuple[str, str]] = {
     "Te_k": ("蒸發溫度 Te", "TE"), "Tc_k": ("冷凝溫度 Tc", "TC"), "m_r_kg_s": ("冷媒質量流率 ṁ_r", "MDOT_R"),
     "Q_e_cycle_w": ("蒸發器冷凍能力 Q_e（冷媒側）", "QE"), "Q_c_cycle_w": ("冷凝器排熱量 Q_c（冷媒側）", "QC"),
     "Q_e_hx_w": ("蒸發器水側熱量", "QE"), "Q_c_hx_w": ("冷凝器二次側熱量", "QC"), "W_r_w": ("冷媒側壓縮功率 W_r", "W_R"),
+    "P_evap_pa": ("蒸發壓力 Pe", "PE"), "P_cond_pa": ("冷凝壓力 Pc", "PC"),
     "R_evap": ("蒸發器能量平衡殘差 R_evap", "R_EVAP"), "R_cond": ("冷凝器能量平衡殘差 R_cond", "R_COND"),
     "P_comp_el_w": ("壓縮機輸入電功率 P_el", "P_EL"), "Q_fcu_w": ("FCU 有效冷量（乾盤管顯熱）", "Q_SENS"),
     "pressure_ratio": ("壓縮比 PR", "PR"), "T_discharge_k": ("排氣溫度 T2", "T_DIS"), "eta_v": ("容積效率 η_v", "ETA_V"),
     "eta_is": ("等熵效率 η_is", "ETA_IS"), "eta_em": ("機電總效率 η_em", "ETA_EM"),
     "frequency_hz": ("運轉頻率 f", "FREQ"), "evap_effectiveness": ("蒸發器有效度 ε_e", "EPS"), "cond_effectiveness": ("冷凝器有效度 ε_c", "EPS"),
     "cold_tank_net_w": ("冰水桶淨熱量", "TANK_NET"), "hot_tank_net_w": ("熱水桶淨熱量", "TANK_NET"),
-    "cold_tank_dTdt_K_per_h": ("冰水桶溫度變化率", "TANK_NET"), "hot_tank_dTdt_K_per_h": ("熱水桶溫度變化率", "TANK_NET"),
-    "T_cold_tank_k": ("冰水桶溫度", "TANK_NET"), "T_cond_in_k": ("冷凝器進水／進風溫度", "DT_W"), "T_cond_out_k": ("冷凝器出水／出風溫度", "DT_W"),
-    "T_evap_water_in_k": ("蒸發器進水溫度", "DT_W"), "T_evap_water_out_k": ("蒸發器出水溫度", "DT_W"), "T_fcu_water_out_k": ("FCU 出水溫度", "DT_W"),
-    "T_fcu_air_out_k": ("FCU 出風溫度", "TDB"), "T_cw_after_pump_k": ("冰水泵後水溫", "DT_W"),
+    "cold_tank_dTdt_K_per_h": ("冰水桶溫度變化率", "T_TANK"), "hot_tank_dTdt_K_per_h": ("熱水桶溫度變化率", "T_TANK"),
+    "T_cold_tank_k": ("冰水桶溫度", "T_TANK"), "T_cond_in_k": ("冷凝器進水／進風溫度", "T_SEC"), "T_cond_out_k": ("冷凝器出水／出風溫度", "T_SEC"),
+    "T_evap_water_in_k": ("蒸發器進水溫度", "T_SEC"), "T_evap_water_out_k": ("蒸發器出水溫度", "T_SEC"), "T_fcu_water_out_k": ("FCU 出水溫度", "T_SEC"),
+    "T_fcu_air_out_k": ("FCU 出風溫度", "TDB"), "T_cw_after_pump_k": ("冰水泵後水溫", "T_SEC"),
     "Q_cold_pump_heat_w": ("冰水泵發熱進入水側", "TANK_NET"), "Q_cold_tank_ambient_w": ("冰水桶環境得熱", "TANK_NET"),
     "Q_hot_load_w": ("熱水側示範負載", "TANK_NET"), "Q_hot_tank_loss_w": ("熱水桶散熱", "TANK_NET"),
     "q_e_j_kg": ("單位質量冷凍效果 q_e", "QE_SPEC"), "w_r_j_kg": ("單位質量壓縮功 w", "W_SPEC"),
     "fcu_dry_coil_valid": ("乾盤管模型適用性", "DRY_COIL"),
     "evaporating_pressure_pa": ("蒸發壓力 Pe", "PE"), "condensing_pressure_pa": ("冷凝壓力 Pc", "PC"),
     "refrigerating_effect_j_kg": ("單位質量冷凍效果 q_e", "QE_SPEC"), "compressor_work_j_kg": ("單位質量壓縮功 w", "W_SPEC"),
-    "heat_rejection_j_kg": ("單位質量排熱 q_c", "QC"), "cop_cycle_cooling": ("冷凍循環 COP（冷）", "COP_CYCLE"),
+    "heat_rejection_j_kg": ("單位質量排熱 q_c", "QC_SPEC"), "cop_cycle_cooling": ("冷凍循環 COP（冷）", "COP_CYCLE"),
     "cop_cycle_heating": ("冷凍循環 COP（熱）", "COP_CYCLE"), "mass_flow_kg_s": ("質量流率", "MDOT_R"),
     "refrigeration_capacity_w": ("冷凍能力", "QE"), "compressor_power_w": ("冷媒側壓縮功率", "W_R"), "heat_rejection_w": ("排熱量", "QC"),
     "suction_volume_flow_m3_s": ("實際吸氣體積流率", "V_SUC"), "discharge_temperature_k": ("排氣溫度", "T_DIS"),
     "evaporator_inlet_temperature_k": ("蒸發器入口溫度", "TE"), "energy_residual_w": ("冷媒循環能量殘差", "RESID_CYCLE"),
     "velocity_m_s": ("流速 V", "VEL"), "reynolds": ("雷諾數 Re", "RE"), "regime": ("流態", "RE"), "friction_factor": ("Darcy 摩擦係數 f", "F_DARCY"),
     "dp_friction_pa": ("直管摩擦壓降", "DP_F"), "dp_minor_pa": ("局部壓降", "DP_MINOR"), "dp_elevation_pa": ("靜壓變化（高差）", "DP_Z"),
-    "dp_total_pa": ("總壓降", "DP_F"), "dp_acceleration_pa": ("加速壓降", "PHASE_FLOW"),
+    "dp_total_pa": ("總壓降", "DP_TOTAL"), "dp_acceleration_pa": ("加速壓降", "PHASE_FLOW"),
     "saturation_temperature_drop_k": ("飽和溫度損失 ΔT_sat", "DT_SAT"), "area_m2": ("截面積", "AREA_PIPE"), "volume_m3": ("內容積", "V_COMP"),
     "mass_kg": ("冷媒質量", "M_INV"), "ua_w_k": ("整體熱傳能力 UA", "UA"), "capacity_rate_w_k": ("二次側熱容量率 C", "C_RATE"),
     "ntu": ("熱傳單元數 NTU", "NTU"), "effectiveness": ("有效度 ε", "EPS"), "heat_w": ("熱量", "QE"),
-    "secondary_inlet_k": ("二次側進口溫度", "DT_W"), "secondary_outlet_k": ("二次側出口溫度", "DT_W"),
+    "secondary_inlet_k": ("二次側進口溫度", "T_SEC"), "secondary_outlet_k": ("二次側出口溫度", "T_SEC"),
     "refrigerant_temperature_k": ("冷媒飽和溫度", "TE"), "approach_k": ("換熱器端溫差", "APPROACH"),
     "electric_power_w": ("輸入電功率", "P_EL"), "refrigerant_power_w": ("冷媒側功率", "W_R"), "loss_to_ambient_w": ("壓縮機損失", "CMP_LOSS"),
     "speed_rev_s": ("壓縮機轉速 N", "N"), "suction_density_kg_m3": ("吸氣密度 ρ_suc", "RHO_SUC"), "suction_enthalpy_j_kg": ("吸氣比焓 h1", "H"),
@@ -525,7 +570,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "within_confirmed_range": ("在確認範圍內", "APPLICABILITY"), "head_m": ("揚程 H", "HEAD"), "hydraulic_power_w": ("水力功率", "P_HYD"),
     "apparent_power_va": ("視在功率 S", "S_VA"), "real_power_w": ("實功率 P", "P_REAL"),
     "electric_power_from_efficiency_w": ("由效率推得之電功率", "ETA_PUMP"), "volume_flow_m3_s": ("體積流率", "VDOT_W"),
-    "inlet_enthalpy_j_kg": ("入口比焓", "H"), "outlet_pressure_pa": ("出口壓力", "PE"), "outlet_temperature_k": ("出口溫度", "TE"),
+    "inlet_enthalpy_j_kg": ("入口比焓", "H"), "outlet_pressure_pa": ("膨脹閥出口壓力（蒸發壓力）", "PE"), "outlet_temperature_k": ("膨脹閥出口溫度（蒸發壓力下飽和）", "TE"),
     "outlet_quality": ("出口乾度 x", "X"), "lever_rule_quality": ("槓桿法則乾度", "X"), "total_heat_w": ("全熱", "Q_TOT_AIR"),
     "sensible_heat_w": ("顯熱", "Q_SENS"), "latent_heat_w": ("潛熱", "Q_LAT"), "condensate_kg_s": ("凝結水量", "CONDENSATE"),
     "water_side_heat_w": ("水側熱量", "AIR_WATER_BAL"), "water_to_air_ratio": ("水側／空氣側熱量比", "AIR_WATER_BAL"),
@@ -534,7 +579,94 @@ FIELDS: dict[str, tuple[str, str]] = {
     "inlet_quality": ("入口乾度", "X"), "outlet_quality_tp": ("出口乾度", "X"), "reliable": ("可靠", "PHASE_FLOW"), "message": ("說明", "ST_CONDITIONAL"),
     "alpha": ("空隙率 α", "ALPHA"), "rho_mix": ("兩相平均密度", "RHO_TP"), "mean_density_kg_m3": ("平均密度", "RHO_TP"),
     "inner_diameter_m": ("管路內徑", "D_IN"), "length_m": ("實際管長", "L_ACT"),
+    # 濕空氣狀態（psychrolib 欄位）
+    "Altitude": ("海拔高度（決定大氣壓力）", "AIR_STATE"), "P": ("大氣壓力", "AIR_STATE"), "Pw": ("水蒸氣分壓", "AIR_STATE"),
+    "Pws_db": ("乾球溫度下飽和水蒸氣分壓", "AIR_STATE"), "Pws_wd": ("露點溫度下飽和水蒸氣分壓", "TDP"), "W": ("含濕量 W", "W_HUM"),
+    "Ws": ("飽和含濕量", "AIR_STATE"), "Wss": ("濕球溫度下飽和含濕量", "TWB"), "H": ("空氣焓值", "H_AIR"), "V": ("濕空氣比容", "AIR_STATE"),
+    "Tdb": ("乾球溫度", "TDB"), "Twb": ("濕球溫度", "TWB"), "Tdp": ("露點溫度", "TDP"), "RH": ("相對濕度", "RH"),
+    "air_cp_j_kgk": ("空氣比熱", "MDOT_AIR"), "air_dew_point_k": ("進風露點溫度", "TDP"), "air_flow_kg_s": ("乾空氣質量流量", "MDOT_AIR"),
+    "dry_air_flow_kg_s": ("乾空氣質量流量", "MDOT_AIR"), "air_in_k": ("進風乾球溫度", "T_SEC"),
+    "condensate_enthalpy_flow_w": ("凝結水帶走的焓流", "CONDENSATE"), "coil_heat_net_w": ("盤管淨熱量", "AIR_WATER_BAL"),
+    # 冷媒狀態點
+    "pressure_pa": ("狀態點壓力", "P_STATE"), "temperature_k": ("狀態點溫度", "T_STATE"), "enthalpy_j_kg": ("比焓 h", "H"),
+    "entropy_j_kgk": ("比熵 s", "S"), "density_kg_m3": ("密度 ρ", "RHO"), "quality": ("乾度 x", "X"), "x": ("乾度 x", "X"),
+    "superheat_k": ("過熱度 SH", "SH"), "subcooling_k": ("過冷度 SC", "SC"), "freeze_warning_k": ("結冰警戒溫度", "TE"),
+    "displacement_m3_rev": ("排氣容積 V_d", "VD"), "rev_per_hz": ("每赫茲轉速", "KREV"),
+    # 換熱器、水側、水桶
+    "evaporator_ua_w_k": ("蒸發器 UA", "UA"), "condenser_ua_w_k": ("冷凝器 UA", "UA"), "condenser_design_ua_w_k": ("冷凝器設計 UA", "UA"),
+    "cold_tank_ua_w_k": ("冰水桶散熱 UA", "UA"), "hot_tank_ua_w_k": ("熱水桶散熱 UA", "UA"), "hot_load_ua_w_k": ("熱負載 UA（示範）", "UA"),
+    "chilled_water_flow_kg_s": ("冰水質量流率", "MDOT_W"), "condenser_flow_kg_s": ("冷凝器二次側質量流率", "MDOT_W"),
+    "water_flow": ("水質量流率", "MDOT_W"), "condenser_inlet_k": ("冷凝器二次側進口溫度", "T_SEC"),
+    "condenser_cp_j_kgk": ("冷凝器二次側比熱", "CP_W"), "water_cp_j_kgk": ("水比熱", "CP_W"), "tank_mass_kg": ("水桶水量", "TANK_C"),
+    "cold_tank_k": ("冰水桶溫度", "T_TANK"), "T_cold_k": ("冰水桶溫度", "T_TANK"), "T_hot_k": ("熱水桶溫度", "T_TANK"),
+    "ambient_k": ("環境溫度（邊界條件）", "BC"), "hot_load_sink_k": ("熱負載排放溫度（邊界條件）", "BC"),
+    "cold_pump_heat_w": ("冰水泵加入水中的熱量", "TANK_NET"), "hot_pump_heat_w": ("熱水泵加入水中的熱量", "TANK_NET"),
+    "cold_pump_power_w": ("冰水泵電功率", "P_REAL"), "hot_pump_power_w": ("熱水泵電功率", "P_REAL"), "demo_water_heat_w": ("示範水側熱量", "QE"),
+    # COP 功率項
+    "fan_power_w": ("風機電功率", "COP_SYSTEM"), "outdoor_fan_power_w": ("室外風機電功率", "COP_SYSTEM"),
+    "other_power_w": ("其他電功率", "COP_SYSTEM"), "value_w": ("功率項數值", "COP_SYSTEM"), "numerator_w": ("COP 分子（有效熱量）", "COP_UNIT"),
+    "boundary": ("COP 邊界", "COP_UNIT"), "proxy_numerator": ("分子為代理值（超出適用範圍）", "DRY_COIL"),
+    # 求解
+    "R_cold_tank": ("冰水桶能量平衡殘差", "RESIDUAL"), "R_hot_tank": ("熱水桶能量平衡殘差", "RESIDUAL"),
+    "residual_norm": ("殘差範數", "RESIDUAL"), "residual_scaled": ("相對殘差", "RESIDUAL"), "scale_w": ("殘差尺度", "RESIDUAL"),
+    "acceptance_w": ("驗收容許殘差", "ACCEPT"), "accepted": ("通過物理驗收", "ACCEPT"), "feasible": ("物理可行", "ACCEPT"),
+    "success": ("求解器回報成功", "CONVERGE"), "nfev": ("函數評估次數", "CONVERGE"), "selected": ("被選用的解", "MULTISTART"),
+    "applicability": ("工程適用性", "APPLICABILITY"), "mode": ("求解模式", "OP_POINT"),
+    # 管路與存量
+    "dp_f": ("摩擦壓降", "DP_F"), "dp_z": ("高差壓降", "DP_Z"), "dp_a": ("加速壓降", "PHASE_FLOW"),
+    "p_in_pa": ("管段入口壓力", "DP_TOTAL"), "p_out_pa": ("管段出口壓力", "DP_TOTAL"), "phase": ("相態", "PHASE_FLOW"),
+    "phase2": ("相態", "PHASE_FLOW"), "alpha_x0": ("入口空隙率", "ALPHA"), "alpha_x1": ("出口空隙率", "ALPHA"),
+    "rho_h": ("均相流密度", "RHO_TP"), "rho_hem": ("均相流密度", "RHO_TP"), "suction_max_length_m": ("吸氣管最大管長", "L_ACT"),
+    "simplified_loop_kg": ("簡化迴路存量", "KNOWN_SUB"), "counted": ("已計入", "KNOWN_SUB"), "presence": ("元件存在狀態", "UNCOUNTED"),
+    "in_operating_flow": ("在運轉流路中", "UNCOUNTED"), "volume_basis": ("容積依據", "V_COMP"),
+    "bounded_range_kg": ("有界估算範圍", "COND_EST"), "bounds_kg": ("估算上下限", "COND_EST"),
+    "conditional_range_kg": ("條件式估算範圍", "COND_EST"), "total_confirmable": ("總量可確認", "COND_EST"),
+    # C06–C08 研究、水桶、歷史比對
+    "COP_cycle": ("冷凍循環 COP", "COP_CYCLE"), "COP_unit": ("主機 COP", "COP_UNIT"), "COP_system_partial": ("系統 COP（部分邊界）", "COP_SYSTEM"),
+    "P_comp_kW": ("壓縮機輸入電功率", "P_EL"), "Q_e_kW": ("蒸發器冷凍能力", "QE"), "W_r_kW": ("冷媒側壓縮功率", "W_R"),
+    "T_dis_C": ("排氣溫度", "T_DIS"), "T_evap_out_C": ("蒸發器出水溫度", "T_SEC"), "Te_C": ("蒸發溫度", "TE"), "Tc_C": ("冷凝溫度", "TC"),
+    "UA_e": ("蒸發器 UA", "UA"), "tank_net_kW": ("水桶淨熱量", "TANK_NET"), "q_in_w": ("水桶輸入熱量", "TANK_NET"),
+    "q_out_w": ("水桶輸出熱量", "TANK_NET"), "time_s": ("時間", "T_TANK"), "analytic_k": ("解析解溫度", "T_TANK"),
+    "max_abs_error_k": ("最大絕對誤差（溫度）", "T_TANK"), "stopped": ("提前停止", "T_TANK"), "stop_reason": ("停止原因", "T_TANK"),
+    "base": ("基準值", "BASE"), "min": ("下限", "BOUNDS"), "max": ("上限", "BOUNDS"), "range_kind": ("範圍種類", "BOUNDS"),
+    "max_relative_change": ("最大相對變化", "REL_CHANGE"), "valid_points": ("有效點數", "SENS"), "failed_points": ("失敗點數", "SENS"),
+    "metric": ("指標", "SENS"), "variable": ("變數", "SENS"), "historical": ("歷史值", "CALIB"), "model": ("模型值", "CALIB"),
+    "difference": ("差值", "ABS_CHANGE"), "relative_difference": ("相對差", "REL_CHANGE"), "comparison_type": ("比較類型", "CALIB"),
 }
+
+# 結果中的識別碼與說明文字（不是物理量，顯示時用原文；完整性檢查列為「非物理量欄位」而非缺漏）
+META_KEYS: dict[str, str] = {k: "識別碼、名稱或說明文字，不是物理量" for k in (
+    "component", "component_id", "diameter_label", "error", "evidence", "fluid", "index", "item_id", "key", "kind", "kind_note", "label",
+    "lever_rule_note", "mass_flow_vs_inventory_note", "method", "name", "not_c05", "note", "reason", "reference_state", "role", "scenario",
+    "segment_id", "selected_label", "simplified_loop_status", "source", "source_case", "condenser_side", "numerator_label", "cop_effect",
+    "cycle_pressure_drop", "reject_reason", "basis", "item", "locator", "parameter_id", "unit")}
+META_KEYS["value"] = "通用數值欄位：意義由所屬項目（例如 COP 邊界列）決定，顯示時沿用該項目的名稱"
+
+
+def result_field_keys(results: Iterable[Any]) -> list[str]:
+    """實際結果（JSON 相容 dict）中的所有葉節點欄位鍵，排除 META_KEYS。
+
+參數：
+    results: 案例結果 dict 的集合。
+
+回傳：
+    排序後的鍵清單。"""
+    keys: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(v, (dict, list)):
+                    walk(v)
+                elif isinstance(k, str) and k not in META_KEYS:
+                    keys.add(k)
+        elif isinstance(node, list):
+            for x in node:
+                walk(x)
+
+    for r in results:
+        walk(r)
+    return sorted(keys)
 
 STATUS_TERMS = {"success": "ST_SUCCESS", "partial": "ST_PARTIAL", "failed": "ST_FAILED", "undefined": "ST_UNDEFINED", "stale": "ST_STALE",
                 "outside": "ST_OUTSIDE", "conditional": "ST_CONDITIONAL"}
@@ -686,6 +818,7 @@ def entry_document(entry: GlossaryEntry, book: Any = None) -> dict[str, Any]:
         "inputs": entry.inputs, "outputs": entry.outputs, "increase": entry.increase, "decrease": entry.decrease,
         "conditions": entry.conditions, "misconceptions": entry.misconceptions, "references": entry.references,
         "verification": entry.verification, "ranges": linked_ranges(entry, book), "parameter_ids": list(entry.parameter_ids),
+        "equipment": entry.equipment, "limits": entry.limits, "not_applicable": dict(entry.not_applicable),
         "fields": sorted(k for k, (_l, tid) in FIELDS.items() if tid == entry.term_id),
     }
 
@@ -699,6 +832,111 @@ def unknown_fields(keys: Iterable[str]) -> list[str]:
 回傳：
     清單。"""
     return sorted({k for k in keys if k not in FIELDS})
+
+
+# 核心術語的 16 個必要欄位（顯示名稱 → 取值函式）
+CORE_FIELDS: tuple[tuple[str, str], ...] = (
+    ("zh", "中文名稱"), ("en", "英文名稱"), ("symbol", "符號"), ("unit", "單位"), ("definition", "物理定義"), ("purpose", "用途"),
+    ("formula", "公式"), ("equipment", "相關設備"), ("io", "輸入／輸出"), ("increase", "增加的影響"), ("decrease", "減少的影響"),
+    ("conditions", "適用條件"), ("misconceptions", "常見誤解"), ("verification", "人工驗證建議"), ("references", "來源"),
+    ("limits", "限制"),
+)
+_GAP_FIELDS = (("definition", "定義"), ("purpose", "用途"), ("increase", "增加的影響"), ("decrease", "減少的影響"),
+               ("verification", "人工驗證建議"), ("references", "來源"))
+_FORBIDDEN = ("越大越好", "越小越好", "越高越好", "越低越好")
+
+
+def _field_value(e: GlossaryEntry, name: str) -> str:
+    if name == "formula":
+        return "、".join(e.formula_ids) or e.formula_text
+    if name == "io":
+        return "；".join(x for x in (e.inputs, e.outputs) if x)
+    return str(getattr(e, name) or "")
+
+
+def field_status(e: GlossaryEntry, name: str) -> tuple[str, str]:
+    """術語某欄位的狀態。
+
+參數：
+    e: 術語。
+    name: CORE_FIELDS 的欄位名。
+
+回傳：
+    ("filled" | "not_applicable" | "missing", 內容或不適用理由)。"""
+    na = dict(e.not_applicable)
+    if name in na:
+        return "not_applicable", na[name]
+    v = _field_value(e, name).strip()
+    return ("filled", v) if v else ("missing", "")
+
+
+def completeness_report(result_keys: Iterable[str] = ()) -> dict[str, Any]:
+    """術語完整性檢查（以實際資料盤點，不用寫死的數量）。
+
+參數：
+    result_keys: 結果中實際出現、會顯示給使用者的欄位鍵。
+
+回傳：
+    dict：visible_fields、mapped_fields、unmapped_fields、core（每個核心術語缺漏欄位）、
+    gaps（所有術語缺定義／用途／增減影響／驗證建議／來源）、not_applicable（明示不適用的欄位與理由）、
+    forbidden（含「越大越好」等無條件說法的術語）、missing_core_terms。"""
+    keys = sorted(set(result_keys))
+    mapped = [k for k in keys if k in FIELDS]
+    core = {}
+    missing_core = [t for t in CORE_TERM_IDS if t not in TERMS]
+    for tid in CORE_TERM_IDS:
+        e = TERMS.get(tid)
+        if e is None:
+            continue
+        miss = [label for name, label in CORE_FIELDS if field_status(e, name)[0] == "missing"]
+        if miss:
+            core[tid] = miss
+    gaps: dict[str, list[str]] = {}
+    for e in _ENTRIES:
+        miss = [label for name, label in _GAP_FIELDS if field_status(e, name)[0] == "missing"]
+        if miss:
+            gaps[e.term_id] = miss
+    na = [(e.term_id, name, reason) for e in _ENTRIES for name, reason in e.not_applicable]
+    forbidden = sorted({e.term_id for e in _ENTRIES for name, _l in CORE_FIELDS
+                        for sentence in re.split(r"[。；;]", _field_value(e, name))
+                        if any(w in sentence for w in _FORBIDDEN) and not _negated(sentence)})
+    return {"total_terms": len(_ENTRIES), "core_terms": len(CORE_TERM_IDS), "core_complete": len(CORE_TERM_IDS) - len(core) - len(missing_core),
+            "visible_fields": len(keys), "mapped_fields": len(mapped), "unmapped_fields": [k for k in keys if k not in FIELDS],
+            "core": core, "missing_core_terms": missing_core, "gaps": gaps, "not_applicable": na, "forbidden": forbidden}
+
+
+def _negated(text: str) -> bool:
+    # 「不能宣稱 Te 越高一定越好」這類否定句不算無條件說法
+    return any(w in text for w in ("不能", "不代表", "不是", "並非", "不宜"))
+
+
+def completeness_markdown(report: Mapping[str, Any]) -> list[str]:
+    """完整性檢查結果的 Markdown 行（UI 與報告共用文字）。
+
+參數：
+    report: completeness_report() 結果。
+
+回傳：
+    行清單。"""
+    lines = [f"- 術語總數：{report['total_terms']}；核心術語：{report['core_terms']}，16 欄位完整：{report['core_complete']}",
+             f"- 結果中實際顯示的欄位：{report['visible_fields']}；已對應中文名稱與術語：{report['mapped_fields']}；"
+             f"未對應：{len(report['unmapped_fields'])}" + (f"（{'、'.join(report['unmapped_fields'])}）" if report["unmapped_fields"] else ""),
+             f"- 明示「不適用」並附理由的欄位：{len(report['not_applicable'])} 處"]
+    if report["core"]:
+        lines += [f"- 核心術語缺漏：{tid}（{'、'.join(m)}）" for tid, m in report["core"].items()]
+    else:
+        lines.append("- 核心術語沒有缺漏欄位。")
+    if report["missing_core_terms"]:
+        lines.append("- 核心清單中尚未登錄的術語：" + "、".join(report["missing_core_terms"]))
+    by_field: dict[str, list[str]] = {}
+    for tid, miss in report["gaps"].items():
+        for m in miss:
+            by_field.setdefault(m, []).append(tid)
+    for label, tids in by_field.items():
+        lines.append(f"- 其他術語缺「{label}」：{len(tids)} 個（{'、'.join(tids[:12])}{'…' if len(tids) > 12 else ''}）")
+    if report["forbidden"]:
+        lines.append("- 含無條件「越大越好」等說法：" + "、".join(report["forbidden"]))
+    return lines
 
 
 def glossary_rows(categories: Iterable[str] = CATEGORIES, *, include_advanced: bool = True) -> list[list[str]]:
@@ -765,6 +1003,10 @@ BUTTONS = {
     "save_as": "另存為代號",
     "apply_param": "套用修改",
     "record_check": "記錄核對",
+    "set_baseline": "設為比較基準",
+    "reset_baseline": "重新設定比較基準",
+    "clear_baseline": "清除比較基準",
+    "export_comparison": "匯出比較報告（MD + PDF）",
 }
 
 TAB_GUIDES: dict[str, TabGuide] = {
@@ -827,8 +1069,9 @@ OPERATION_GUIDE: tuple[tuple[str, str], ...] = (
     ("看結果", "系統總覽 → 穩態求解（A 摘要、B 能量流向、C 解讀；完整工程模式另有 D 求解紀錄）。"),
     ("確認可信度", "計算驗證：先看摘要，再看未通過與待驗證項目；人工核對需自行逐筆記錄。"),
     ("看敏感度", f"研究分析：按「{BUTTONS['run_analysis']}」與「{BUTTONS['run_uncertainty']}」。"),
-    ("比較修改前後", f"修改參數前先按「{BUTTONS['save_as']}」保存基準代號；修改並重新計算後再另存一個代號，"
-                    "在系統總覽以「已存檔案例」載入切換兩個代號對照數值（目前沒有自動差異比較功能）。"),
+    ("比較修改前後", "修改參數時系統自動保留修改前最後一次有效結果；重新計算後，在「穩態求解」看修改前後摘要，"
+                    f"在「研究分析」的「參數與結果比較」看完整差異、圖表與工程解讀。也可先按「{BUTTONS['set_baseline']}」固定研究基準，"
+                    "再連續修改不同參數與同一基準比較。"),
     ("匯出報告", f"研究分析：按「{BUTTONS['export']}」，產生五份 Markdown 與 PDF 報告。"),
     ("保存", f"系統總覽：按「{BUTTONS['save']}」或「{BUTTONS['save_as']}」；顯示模式、參數與人工核對紀錄一起保存。"),
 )

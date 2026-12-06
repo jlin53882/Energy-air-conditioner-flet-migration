@@ -10,6 +10,7 @@ from application.engineering.glossary import BUTTONS, VARIANT_GUIDE
 from application.engineering.interpretation import energy_flow
 
 from ...theme import TOKENS
+from .comparison_view import steady_summary
 from .context import EngineeringTab
 from .explain import field_info, info_button, interpretation_view
 from .parameter_editor import ParameterEditor
@@ -69,7 +70,7 @@ class SteadyTab(EngineeringTab):
                                          icon=ft.Icons.TUNE),
                       *([ParameterEditor(self.ctx, ("C05",), show_filters=True)] if self.show_params else []), icon=ft.Icons.TUNE)
         if (n := stale_notice(self.ctx, ("C05",))) is not None:
-            return [*head, n, params]
+            return [*head, n, steady_summary(self.ctx, self.variant, self.touch), params]
         r = s.case_results("C05") or {}
         if self.variant not in r:
             self.variant = next(iter(r))
@@ -91,6 +92,7 @@ class SteadyTab(EngineeringTab):
             self._energy_flow(entry),
             card("C. 工程解讀", caption("以下由固定規則依實際結果產生（不使用 AI 服務）；資料不足時直接說明無法判定。"),
                  interpretation_view(interp, full=self.full), icon=ft.Icons.PSYCHOLOGY_ALT_OUTLINED),
+            steady_summary(self.ctx, self.variant, self.touch),
             card("工程適用性（與數值收斂分開）",
                  *([caption(f"超出適用範圍：{n}", color=TOKENS.warning) for n in res.get("applicability_notes", [])]
                    or [caption("在模型適用範圍內（仍未經實機驗證）。")]),

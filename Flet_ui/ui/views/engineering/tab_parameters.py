@@ -7,6 +7,7 @@ from typing import Any
 import flet as ft
 
 from .assumption_panel import AssumptionPanel
+from .comparison_view import baseline_bar, parameter_table, status_line
 from .context import EngineeringTab
 from .parameter_editor import ParameterEditor
 from .presentation import SOURCE_LABELS, fmt
@@ -68,6 +69,9 @@ class ParametersTab(EngineeringTab):
                                                         [[p["parameter_id"], str(p.get("name", "")), str(p.get("source_locator", ""))] for p in unknown],
                                                         [190, 200, 560]), icon=ft.Icons.HELP_OUTLINE),
             card("設備規格與參數", chips(GROUPS, self.group, self._on_group), self.editor, icon=ft.Icons.TUNE),
+            card("修改前後比較（相對比較基準）", status_line(cmp := s.comparison()), baseline_bar(self.ctx, self.touch), parameter_table(cmp),
+                 caption("「影響案例與重算狀態」顯示讀取此參數的案例是否已依新值重新計算；結果差異見「穩態求解」與「研究分析 → 參數與結果比較」。"),
+                 icon=ft.Icons.COMPARE_ARROWS),
             card(f"修改紀錄（{len(edits)}）", PagedTable(["參數", "原值", "新值", "理由"], edits, [190, 110, 110, 420]) if edits
                  else caption("尚無修改。"), icon=ft.Icons.HISTORY),
         ]

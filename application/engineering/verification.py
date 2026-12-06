@@ -17,7 +17,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 VERIFICATION_SCHEMA_VERSION = "engineering-verification/1.0"
-MANUAL_SCHEMA_VERSION = "engineering-manual-check/1.0"
+MANUAL_SCHEMA_VERSION = "engineering-manual-check/1.1"
+_MANUAL_ACCEPTED = ("engineering-manual-check/1.0", MANUAL_SCHEMA_VERSION)
 AI_REFERENCE = "獨立參考驗算（AI 產生，待人工核對）"
 CONSISTENCY = "Trace／內部一致性（非獨立驗證）"
 PENDING = "待驗證"
@@ -492,7 +493,18 @@ class ManualCheckRecord:
     reviewer: str = ""
     date: str = ""
     method: str = ""
-    comment: str = ""
+    comment: str = ""  # 結論
+    # 第一階段追加：核心人工驗算紀錄欄位（舊紀錄沒有這些欄位時取預設值）
+    case_id: str = ""
+    item: str = ""
+    formula_version: str = ""
+    model_version: str = ""
+    manual_result: float | None = None
+    unit: str = ""
+    data_source: str = ""
+    error_abs: float | None = None
+    error_rel: float | None = None
+    notes: str = ""
 
     def __post_init__(self) -> None:
         """檢查狀態。"""
@@ -550,9 +562,10 @@ class ManualCheckBook:
             ManualCheckBook。"""
         if not payload:
             return cls()
-        if payload.get("schema_version") != MANUAL_SCHEMA_VERSION:
+        if payload.get("schema_version") not in _MANUAL_ACCEPTED:
             raise ValueError("不支援的人工核對紀錄 schema")
-        recs = [ManualCheckRecord(**r) for r in payload.get("records", [])]
+        known = set(ManualCheckRecord.__dataclass_fields__)
+        recs = [ManualCheckRecord(**{k: v for k, v in r.items() if k in known}) for r in payload.get("records", [])]
         return cls({r.verification_key: r for r in recs})
 
 

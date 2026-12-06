@@ -12,7 +12,15 @@ from typing import TYPE_CHECKING, Any
 
 import flet as ft
 
-from application.engineering.glossary import CATEGORIES, TAB_GUIDES, TERMS, entry_document, search, term_for_field
+from application.engineering.glossary import (
+    CATEGORIES,
+    TAB_GUIDES,
+    TERMS,
+    completeness_markdown,
+    entry_document,
+    search,
+    term_for_field,
+)
 
 from ...theme import TOKENS
 from .widgets import button, caption, card, chips, safe_update, text
@@ -38,7 +46,7 @@ def _section(title: str, lines: Sequence[str] | str) -> list[ft.Control]:
 
 
 def term_content(term_id: str, book: Any = None, *, full: bool = True) -> list[ft.Control]:
-    """術語說明內容（基礎模式：定義、用途、增減影響、常見誤解；完整模式另含公式、輸入輸出、條件、範圍、文獻、人工驗證）。
+    """術語說明內容（基礎模式：定義、用途、增減影響、常見誤解、相關設備；完整模式另含公式、輸入輸出、條件、範圍、文獻、人工驗證、限制）。
 
 參數：
     term_id: 術語 ID。
@@ -52,8 +60,10 @@ def term_content(term_id: str, book: Any = None, *, full: bool = True) -> list[f
     head = f"{d['en']}｜符號 {d['symbol'] or '—'}｜單位 {d['unit'] or '—'}｜分類 {d['category']}"
     out: list[ft.Control] = [caption(head)]
     out += _section("物理意義", d["definition"]) + _section("為什麼要計算", d["purpose"])
-    out += _section("數值變大時", d["increase"]) + _section("數值變小時", d["decrease"])
-    out += _section("常見誤解", d["misconceptions"])
+    na = d["not_applicable"]
+    out += _section("數值變大時", d["increase"] or (f"不適用：{na['increase']}" if "increase" in na else ""))
+    out += _section("數值變小時", d["decrease"] or (f"不適用：{na['decrease']}" if "decrease" in na else ""))
+    out += _section("常見誤解", d["misconceptions"]) + _section("相關設備", d["equipment"])
     if full:
         if d["formulas"]:
             out += _section("相關公式（取自 Formula Registry）", [f"{fid} {title}：{latex}" for fid, title, latex in d["formulas"]])
@@ -65,7 +75,7 @@ def term_content(term_id: str, book: Any = None, *, full: bool = True) -> list[f
             ranges.append(f"{r['assumption_id']} {r['name']}：{r['value_text'] or r['value']}；範圍 {span}"
                           f"（依據：{r['range_basis']}；{r['basis']}；{r['status']}）")
         out += _section("目前採用值與合理範圍（取自工程假設紀錄）", ranges)
-        out += _section("文獻", d["references"]) + _section("人工驗證建議", d["verification"])
+        out += _section("文獻", d["references"]) + _section("人工驗證建議", d["verification"]) + _section("限制", d["limits"])
         out += _section("對應結果欄位", ", ".join(d["fields"])) + _section("連結參數", ", ".join(d["parameter_ids"]))
     return out
 
@@ -251,6 +261,10 @@ class GlossaryBrowser(ft.Column):
                     + ("" if full else "（基礎模式隱藏進階數值方法術語）")),
             *rows,
         ]
+        if full:
+            rep = self.ctx.session.glossary_completeness()
+            self.controls.append(ft.Column([text("術語完整性檢查", weight=ft.FontWeight.W_600),
+                                            *[caption(line.lstrip("- ")) for line in completeness_markdown(rep)]], spacing=2))
         safe_update(self)
 
 

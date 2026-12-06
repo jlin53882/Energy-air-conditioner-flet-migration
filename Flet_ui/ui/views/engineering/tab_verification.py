@@ -1,4 +1,4 @@
-"""07 計算驗證：完整工程公式、公式變形、單位轉換、數值代入、中間演算（Trace）、驗證矩陣、人工核對與誤差比較。"""
+"""07 計算驗證：核心人工驗算指南（預設）、完整工程公式、公式變形、單位轉換、數值代入、中間演算（Trace）、驗證矩陣、人工核對與誤差比較。"""
 
 from __future__ import annotations
 
@@ -15,11 +15,12 @@ from application.engineering.verification import MANUAL_STATES, matrix_summary, 
 from ...theme import TOKENS, style_dropdown, style_text_field
 from .context import EngineeringTab
 from .explain import info_button, interpretation_view
+from .guide_view import GuidePanel
 from .presentation import STATUS_LABELS, fmt
 from .trace_viewer import TraceViewer
 from .widgets import PagedTable, button, caption, card, chips, safe_update, text
 
-SECTIONS = (("formulas", "公式目錄與變形"), ("trace", "逐步演算"), ("matrix", "驗證矩陣與人工核對"), ("errors", "誤差比較"))
+SECTIONS = (("guide", "核心人工驗算指南"), ("formulas", "公式目錄與變形"), ("trace", "逐步演算"), ("matrix", "驗證矩陣與人工核對"), ("errors", "誤差比較"))
 STATUS_FILTERS = (("all", "全部"), ("pass", "通過"), ("fail", "未通過"), ("pending", "待驗證"))
 
 
@@ -69,7 +70,8 @@ class VerificationTab(EngineeringTab):
 
     def __init__(self, ctx: Any) -> None:
         super().__init__(ctx)
-        self.section = "formulas"
+        self.section = "guide"
+        self.guide = GuidePanel(ctx, self.touch)
         self.formula_query = ""
         self.formula_id: str | None = None
         self.status_filter, self.case_filter = "all", "all"
@@ -195,5 +197,5 @@ class VerificationTab(EngineeringTab):
                                 [45, 50, 260, 110, 110, 70, 90, 90, 130, 90], page_size=30), icon=ft.Icons.COMPARE_ARROWS)]
 
     def render(self) -> list[ft.Control]:
-        body = {"formulas": self._formulas, "trace": self._trace, "matrix": self._matrix, "errors": self._errors}[self.section]()
+        body = {"guide": self.guide.controls, "formulas": self._formulas, "trace": self._trace, "matrix": self._matrix, "errors": self._errors}[self.section]()
         return [chips(SECTIONS, self.section, lambda v: self._set("section", v)), *body]

@@ -71,6 +71,59 @@ def _measure_mode_switch(session: Any, view: Any, tab_keys: Any) -> dict[str, An
             "new_cache_misses": after["misses"] - before["misses"]}
 
 
+def _measure_view_only(session: Any, view: Any) -> dict[str, Any]:
+    """比較、術語說明、人工驗算指南與模式切換：只讀已完成結果，計數額外 CoolProp 呼叫與模型執行。
+
+參數：
+        session: 工程案例（已有比較基準與重算後結果）。
+        view: 主頁面。
+
+回傳：
+        dict。"""
+    from application.engineering.glossary import CORE_TERM_IDS
+    from domain.thermodynamics import state_service as ss
+    from Flet_ui.ui.views.engineering.explain import open_term_dialog, term_content
+
+    calls = {"coolprop": 0}
+    original = ss.ThermodynamicStateService.calculate_state_si
+
+    def counting(self: Any, *a: Any, **k: Any) -> Any:
+        calls["coolprop"] += 1
+        return original(self, *a, **k)
+
+    ss.ThermodynamicStateService.calculate_state_si = counting  # type: ignore[method-assign]
+    runs_before = session.result_version
+    try:
+        session._comparison_memo = None
+        cmp_first = _timed(lambda: session.comparison())
+        cmp_cached = _timed(lambda: session.comparison())
+        view.select("analysis", update=False)
+        tab = view.tabs["analysis"]
+        tab.section = "compare"
+        compare_tab = _timed(lambda: tab.touch())
+        dialogs = [_timed(lambda t=t: open_term_dialog(None, t, session.assumption_book, full=True)) for t in CORE_TERM_IDS]
+        contents = [_timed(lambda t=t: term_content(t, session.assumption_book, full=True)) for t in CORE_TERM_IDS]
+        guide_first = _timed(lambda: session.manual_guide())
+        guide_cached = _timed(lambda: session.manual_guide())
+        view.select("verification", update=False)
+        vt = view.tabs["verification"]
+        guide_tab = _timed(lambda: vt.touch())
+        vt.guide.topic_id = "G10"
+        guide_expand = _timed(lambda: vt.touch())
+        completeness = _timed(lambda: session.glossary_completeness())
+        mode = {"to_full_s": _timed(lambda: view.set_mode("full")), "to_basic_s": _timed(lambda: view.set_mode("basic"))}
+    finally:
+        ss.ThermodynamicStateService.calculate_state_si = original  # type: ignore[method-assign]
+    cmp = session.comparison()
+    return {"comparison_first_s": cmp_first, "comparison_cached_s": cmp_cached, "comparison_status": cmp.status,
+            "comparison_rows": len(cmp.results), "analysis_compare_render_s": compare_tab,
+            "term_dialog_max_s": max(dialogs), "term_dialog_mean_s": round(sum(dialogs) / len(dialogs), 5),
+            "term_content_max_s": max(contents), "guide_first_s": guide_first, "guide_cached_s": guide_cached,
+            "guide_tab_render_s": guide_tab, "guide_topic_expand_s": guide_expand, "glossary_completeness_s": completeness,
+            "mode_switch_on_verification_s": mode, "extra_coolprop_calls": calls["coolprop"],
+            "extra_model_runs": session.result_version - runs_before}
+
+
 def measure() -> dict[str, Any]:
     """執行量測。
 
@@ -134,6 +187,7 @@ def measure() -> dict[str, Any]:
         out["incremental_evap_ua"] = {"parameter": "P.EVAP.UA", "stale": affected,
                                       "run_s": _timed(lambda: view.request_run(None)), "message": view.message.value}
         out["select_after_incremental_s"] = {k: _timed(lambda k=k: view.select(k, update=False)) for k in TAB_KEYS}
+        out["view_only_features"] = _measure_view_only(session, view)
         out["cache_stats"] = dict(session.cache_stats)
     return out
 

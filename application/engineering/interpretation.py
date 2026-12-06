@@ -90,8 +90,52 @@ def _result(item: Mapping[str, Any] | None) -> Mapping[str, Any]:
 
 
 # ------------------------------------------------------------------ C05：COP
+def _term_text(t: Mapping[str, Any]) -> str:
+    v = t.get("value_w")
+    if v is None:
+        return f"{t.get('name', '')}（未知，未計入）"
+    if v == 0:
+        return f"{t.get('name', '')}（以 0 W 計入：已確認為零或明確設定的研究情境，非量測）"
+    return f"{t.get('name', '')} {_kw(v)}"
+
+
+def cop_boundary_lines(c: Mapping[str, Any]) -> list[str]:
+    """依實際 CopResult（序列化）產生邊界說明：分子、已計入功率、以 0 計入、未知功率與完整／部分狀態。
+
+參數：
+    c: COP 結果 dict（boundary、numerator_label、value、status、terms、missing、proxy_numerator）。
+
+回傳：
+    說明句清單（不使用固定分母描述）。"""
+    terms = list(c.get("terms") or [])
+    known = [t for t in terms if t.get("value_w") is not None]
+    zero = [t for t in known if t.get("value_w") == 0]
+    unknown = [t for t in terms if t.get("value_w") is None]
+    name = c.get("boundary", "")
+    lines = [f"{name} COP 分子：{c.get('numerator_label', '')}。"]
+    if known:
+        lines.append(f"{name} COP 分母已計入：" + "、".join(_term_text(t) for t in known if t.get("value_w") != 0) +
+                     ("" if len(zero) < len(known) else "（無正值項）") + "。")
+    if zero:
+        lines.append("以 0 W 計入（設定值，不是量測）：" + "、".join(t.get("name", "") for t in zero) + "。")
+    if unknown:
+        lines.append("資料未知、未計入分母（不以 0 代入）：" + "、".join(t.get("name", "") for t in unknown) + "。")
+    status = c.get("status")
+    if status == "complete":
+        lines.append(f"{name} COP 為完整邊界：所列功率項都有數值（不代表各功率已實測）。")
+    elif status == "partial":
+        lines.append(f"{name} COP 為部分邊界：在分子與運轉條件相同、且未計入的功率為正值時，部分邊界 COP 會高於完整邊界 COP；"
+                     "分子、運轉點或模型適用性不同時不能直接比較。")
+    else:
+        lines.append(f"{name} COP 無法定義：{c.get('statement', '')}")
+    if c.get("proxy_numerator"):
+        lines.append(f"{name} COP 的分子以乾盤管顯熱作為冷量，且目前超出乾盤管適用範圍：冷量部分不是實際總冷房能力，"
+                     "無法推斷此數值相對實際設備總 COP 偏高或偏低。")
+    return lines
+
+
 def interpret_cop(variant_id: str, item: Mapping[str, Any] | None) -> Interpretation:
-    """主機／系統／雙效 COP 的解讀（引用目前結果的冷量、功率與邊界）。
+    """主機／系統／雙效 COP 的解讀：依實際 COP 結果的分子、分母功率項與邊界狀態產生（不使用固定分母描述）。
 
 參數：
     variant_id: 變體 ID。
@@ -100,55 +144,64 @@ def interpret_cop(variant_id: str, item: Mapping[str, Any] | None) -> Interpreta
 回傳：
     Interpretation。"""
     res = _result(item)
-    if not res or not res.get("success"):
-        return Interpretation(f"cop:{variant_id}", f"{variant_id} COP 解讀", "failed",
-                              "數值求解未成功，不產生 COP 結論。" if res else INSUFFICIENT)
-    v = res.get("values", {})
+    if not res:
+        return Interpretation(f"cop:{variant_id}", f"{variant_id} COP 解讀", "undetermined", INSUFFICIENT)
+    if not res.get("success"):
+        return Interpretation(f"cop:{variant_id}", f"{variant_id} COP 解讀", "failed", "數值求解未成功，不產生 COP 結論。")
+    spec = (item or {}).get("spec", {})
     cops = {c["boundary"]: c for c in res.get("cops", [])}
-    unit = cops.get("主機")
+    unit, cycle = cops.get("主機"), cops.get("循環")
     outside = res.get("applicability") == "outside"
     out = Interpretation(f"cop:{variant_id}", f"{variant_id} COP 解讀", "outside" if outside else "conditional", "")
-    if unit and _ok(unit.get("value")) and _ok(v.get("Q_e_cycle_w")) and _ok(v.get("P_comp_el_w")):
-        out.summary = (f"在目前指定工況與工程假設下，每消耗 1 kWh 的壓縮機電能，約可提供 {unit['value']:.2f} kWh 的蒸發器冷量"
-                       f"（Q_e {_kw(v['Q_e_cycle_w'])} ÷ P_el {_kw(v['P_comp_el_w'])}）。此主機 COP 只含壓縮機電功率，"
-                       "不應直接解讀為完整總系統 COP。")
+    side = {"water": "水冷", "air": "氣冷"}.get(spec.get("condenser_side"), "")
+    if unit and _ok(unit.get("value")):
+        terms = list(unit.get("terms") or [])
+        known = [t for t in terms if _ok(t.get("value_w")) and t["value_w"] > 0]
+        unknown = [t["name"] for t in terms if t.get("value_w") is None]
+        denom = " ＋ ".join(f"{t['name']} {_kw(t['value_w'])}" for t in known)
+        out.summary = (f"{side}運轉：主機 COP {unit['value']:.2f} = {unit.get('numerator_label', '')} {_kw(unit.get('numerator_w'))} ÷"
+                       f"（{denom}）。")
+        if unknown:
+            out.summary += (f"主機邊界還包含 {'、'.join(unknown)}，但資料未知、未計入，所以這是部分邊界；"
+                            "若這些功率為正值，完整主機 COP 會較低。")
+            out.status = "outside" if outside else "partial"
+        else:
+            out.summary += "主機邊界內的功率項都有數值；主機 COP 不是含水泵、風機的系統 COP。"
     else:
         out.summary = INSUFFICIENT
-    for name in ("系統", "雙效"):
-        c = cops.get(name)
-        if not c:
-            continue
-        if c.get("status") == "undefined" or not _ok(c.get("value")):
-            out.meaning.append(f"{name} COP 不適用／無法定義：{c.get('statement', '')}")
-            continue
-        missing = c.get("missing") or []
-        line = f"{name} COP = {c['value']:.3f}（分子：{c.get('numerator_label', '')}）"
-        if missing:
-            line += f"；部分邊界：未計入 {('、'.join(missing))}（未知，未以 0 代入），因此數值偏高、不是完整系統 COP"
-            out.status = "partial" if out.status != "outside" else out.status
-        out.meaning.append(line)
-        if c.get("proxy_numerator"):
-            out.applicability.append(f"{name} COP 的分子只含乾盤管顯熱；目前乾盤管不適用，分子不是總冷房能力。")
-    zero_terms = [t["name"] for c in cops.values() for t in c.get("terms", []) if t.get("value_w") == 0]
-    if zero_terms:
-        out.assumed.append("以 0 W 計入的功率項（設定值，非量測）：" + "、".join(sorted(set(zero_terms))))
+    for c in (unit, cops.get("系統"), cops.get("雙效")):
+        if c:
+            out.meaning += cop_boundary_lines(c)
+            if c.get("status") == "partial" and out.status == "conditional":
+                out.status = "partial"
+    # 主機 COP 與循環 COP 的關係只在條件成立時給出
+    if unit and cycle and _ok(unit.get("value")) and _ok(cycle.get("value")):
+        unit_terms = list(unit.get("terms") or [])
+        only_comp = len(unit_terms) == 1 and _ok(unit_terms[0].get("value_w"))
+        same_q = _ok(unit.get("numerator_w")) and unit.get("numerator_w") == cycle.get("numerator_w")
+        eta_em = (spec.get("compressor") or {}).get("eta_em")
+        if only_comp and same_q and _ok(eta_em):
+            out.relations.append(f"本變體主機分母只有壓縮機電功率 P_el = W_r ÷ η_em，且分子與循環 COP 相同，所以主機 COP = 循環 COP × η_em"
+                                 f"（{cycle['value']:.3f} × {eta_em:.3f} = {cycle['value'] * eta_em:.3f}）。")
+        else:
+            extra = [t.get("name", "") for t in unit_terms[1:]]
+            out.relations.append("本變體主機邊界" + (f"另含 {'、'.join(extra)}" if extra else "與循環邊界的分子不同") +
+                                 "，不能直接用「循環 COP × η_em」換算主機 COP。")
+    out.relations.append("在其他條件適當固定時，Te 上升或 Tc 下降通常使循環 COP 提高；Te、Tc 由換熱器 UA、水溫與壓縮機流量共同決定。")
     if unit:
-        out.known.append("主機邊界分母：" + "、".join(t["name"] for t in unit.get("terms", [])))
-    spec = (item or {}).get("spec", {})
+        out.known.append("主機邊界分母項目：" + "、".join(t.get("name", "") for t in unit.get("terms", [])))
     cmp_ = spec.get("compressor", {})
     if cmp_:
         out.assumed.append(f"壓縮機效率 η_is {cmp_.get('eta_is')}、η_v {cmp_.get('eta_v')}、η_em {cmp_.get('eta_em')}：類比推估（相似型號文獻），非本機實測")
-    out.relations += ["COP 隨 Te 上升、Tc 下降而傾向提高；Te、Tc 由換熱器 UA、水溫與壓縮機流量共同決定。",
-                      "主機 COP = 循環 COP × η_em：效率假設直接影響 COP。"]
     if outside:
         out.applicability += [f"超出模型適用範圍：{x}" for x in res.get("applicability_notes", [])]
     out.unconfirmed += ["壓縮機效率與 UA 未經本機量測確認。", FIELD_PENDING]
-    out.manual_checks += ["以 Q_e ÷ P_el 手算主機 COP（07 計算驗證 V20）。", "核對分母包含哪些功率項、哪些為未知。"]
-    out.next_steps += ["查看 08 研究分析：COP 對 η_is、UA 的敏感度。", "實測壓縮機輸入實功率與冰水進出水溫、流量。"]
+    out.manual_checks += ["以分子 ÷ 分母各功率項總和手算各邊界 COP（07 計算驗證 V20）。", "逐項核對分母包含哪些功率、哪些為未知或以 0 計入。"]
+    out.next_steps += ["查看 08 研究分析：COP 對 η_is、UA 的敏感度。", "實測壓縮機輸入實功率、風機與水泵實功率，以及冰水進出水溫與流量。"]
     return out
 
 
-# ------------------------------------------------------------------ C05：水桶淨熱
+# ------------------------------------------------------------------ C05：水桶
 def interpret_tank(variant_id: str, item: Mapping[str, Any] | None, tolerance_w: float | None = None) -> Interpretation:
     """水桶淨熱量的符號解讀（依目前模型符號定義：正值 = 水桶吸收淨熱）。
 
@@ -293,7 +346,7 @@ def interpret_charge(c04: Mapping[str, Any] | None) -> Interpretation:
         out.summary = f"在所列假設成立時，系統總存量可條件式確認：{si.get('statement', '')}"
     out.meaning += ["冷媒存量（kg）是系統內冷媒的總重量，與冷媒質量流率（kg/s）是不同物理量。",
                     "液態冷媒密度遠大於氣態，因此冷凝器過冷區、液管等液相區域主導存量。",
-                    "兩相區以均相流（HEM）空隙率估算平均密度；HEM 通常低估兩相存量。"]
+                    "兩相區以均相流（HEM）空隙率估算平均密度：HEM 假設氣液同速，空隙率偏大，因此相較考慮滑移的模型通常低估兩相存量；本模型未做滑移模型比較，偏差大小未知。"]
     out.unconfirmed += [f"未計入：{x}" for x in si.get("uncounted", [])]
     out.issues += list(si.get("data_gaps", []))[:6]
     out.applicability.append("存量估算不能直接用於實際設備充填操作。")
@@ -386,27 +439,70 @@ def interpret_verification(summary: Mapping[str, Any] | None, manual_done: int) 
     return it
 
 
-def model_status(case_states: Mapping[str, Mapping[str, Any]], manual_done: int) -> list[tuple[str, str]]:
-    """總覽狀態：分開列出結果有效性、數值求解、物理適用性、人工驗證、實機驗證。
+RUN_STATE_LABELS = {"not_run": "尚未執行", "running": "計算中", "cancelled": "計算已取消", "done": "計算完成", "failed": "計算失敗"}
+
+
+def model_status(case_states: Mapping[str, Mapping[str, Any]], manual_done: int, *, run_state: str = "not_run",
+                 progress_case: str = "") -> list[tuple[str, str]]:
+    """總覽狀態：計算狀態、結果有效性、數值求解、工程適用性、資料完整性、人工驗證、實機驗證分開列出。
+
+尚未執行的案例不計為成功；「有效結果 n/N」只代表結果與目前輸入一致，不代表通過工程物理驗收。
 
 參數：
-    case_states: 案例 ID → {validity, status, applicability_outside(bool)}。
-    manual_done: 人工核對紀錄數。
+    case_states: 案例 ID → {validity（not_run／valid／stale）, status（success／partial／failed／None）,
+        applicability_outside(bool), solver_failed(bool)}。
+    manual_done: 人工核對紀錄數（使用者填寫且未過期）。
+    run_state: 最近一次計算狀態（RUN_STATE_LABELS）。
+    progress_case: 計算中的案例。
 
 回傳：
     [(面向, 說明)]。"""
     total = len(case_states)
-    valid = sum(1 for s in case_states.values() if s.get("validity") == "valid")
-    failed = [c for c, s in case_states.items() if s.get("status") == "failed"]
-    partial = [c for c, s in case_states.items() if s.get("status") == "partial"]
-    outside = [c for c, s in case_states.items() if s.get("applicability_outside")]
+    valid = [c for c, s in case_states.items() if s.get("validity") == "valid"]
+    stale = [c for c, s in case_states.items() if s.get("validity") == "stale"]
+    not_run = [c for c, s in case_states.items() if s.get("validity") not in ("valid", "stale")]
+    solver_failed = [c for c in valid if case_states[c].get("status") == "failed" or case_states[c].get("solver_failed")]
+    partial = [c for c in valid if case_states[c].get("status") == "partial"]
+    outside = [c for c in valid if case_states[c].get("applicability_outside")]
+    label = RUN_STATE_LABELS.get(run_state, run_state)
+    if run_state == "running":
+        run_text = f"計算中（目前 {progress_case}）" if progress_case else "計算中"
+    elif run_state == "cancelled":
+        run_text = f"計算已取消：{len(valid)}/{total} 個案例有有效結果"
+    elif run_state == "failed":
+        run_text = "上一次計算失敗；目前顯示的是先前仍有效的結果" if valid else "計算失敗，沒有有效結果"
+    elif not valid and not stale:
+        run_text = "尚未執行"
+    elif len(valid) == total:
+        run_text = "計算完成：全部案例都有與目前輸入一致的結果"
+    else:
+        run_text = f"部分案例完成：{len(valid)}/{total}" + (f"；尚未執行 {'、'.join(not_run)}" if not_run else "")
+    validity = f"有效結果 {len(valid)}/{total}（只代表結果與目前輸入一致，不代表已通過完整工程物理驗收）"
+    if stale:
+        validity += f"；結果已失效（參數已變更，需重新計算）：{'、'.join(stale)}"
+    if not_run:
+        validity += f"；尚未執行：{'、'.join(not_run)}"
+    if not valid:
+        solver = "尚無有效結果，無法判定（尚未執行的案例不視為成功）"
+    elif solver_failed:
+        solver = f"數值求解失敗：{'、'.join(solver_failed)}"
+    else:
+        solver = f"有效結果的 {len(valid)} 個案例數值求解成功" + (f"；其餘 {total - len(valid)} 個案例尚無有效結果，不列入" if len(valid) < total else "")
+    if not valid:
+        scope = INSUFFICIENT
+    elif outside:
+        scope = f"超出模型適用範圍（探索情境）：{'、'.join(outside)}"
+    else:
+        scope = "有效結果未發現超出模型適用範圍（仍未經實機驗證）"
+    data = (f"部分資料未知或未計入：{'、'.join(partial)}" if partial else ("有效結果沒有標示部分資料未知" if valid else INSUFFICIENT))
     return [
-        ("結果有效性", f"有效結果 {valid}/{total}（指與目前輸入一致，不代表通過工程物理驗證）"),
-        ("數值求解", "全部成功或部分結果" if not failed else f"失敗：{'、'.join(failed)}"),
-        ("物理適用性", f"超出模型適用範圍：{'、'.join(outside)}" if outside else ("目前結果在模型條件內" if valid else INSUFFICIENT)),
-        ("部分結果", f"含未知或未計入項目：{'、'.join(partial)}" if partial else "無"),
-        ("人工驗證", f"使用者人工核對紀錄 {manual_done} 筆（系統不代填）"),
-        ("實機驗證", "尚未進行"),
+        ("計算狀態", run_text if run_state != "not_run" or valid or stale else label),
+        ("結果有效性", validity),
+        ("數值求解", solver),
+        ("工程適用性", scope),
+        ("資料完整性", data),
+        ("人工驗證", f"尚待人工核對：使用者人工核對紀錄 {manual_done} 筆（系統不代填；開啟說明不算核對）"),
+        ("實機驗證", "尚待實機驗證（尚未進行）"),
     ]
 
 
@@ -448,7 +544,7 @@ VERIFICATION_PURPOSE: dict[str, tuple[str, str]] = {
     "V17": ("確認兩相空隙率", "均相流空隙率由乾度與兩相密度比決定。"),
     "V18": ("確認存量加總", "已知小計 = 所有已計入元件存量之和；未知元件不計入。"),
     "V19": ("確認能量守恆", "穩態循環：冷凝器排熱 = 蒸發器吸熱 + 冷媒側壓縮功。"),
-    "V20": ("確認 COP 邊界", "COP = 有效熱量 ÷ 邊界內電功率；未知電力項不能當成 0。"),
+    "V20": ("確認 COP 邊界", "COP = 有效熱量 ÷ 邊界內功率（循環邊界為冷媒側功 W_r；主機與系統為電功率）；未知電力項不能當成 0。"),
     "V21": ("確認穩態解滿足方程", "把求得的 Te、Tc 代回蒸發器與冷凝器方程，兩側熱量應相等。"),
     "V22": ("確認水桶時間步進", "完全混合水桶：溫度變化率 = 淨熱量 ÷（質量 × 比熱）。"),
 }

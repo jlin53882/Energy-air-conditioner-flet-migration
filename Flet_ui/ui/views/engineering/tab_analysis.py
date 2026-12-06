@@ -10,6 +10,7 @@ import flet as ft
 from application.engineering.glossary import BUTTONS
 
 from ...theme import TOKENS
+from .comparison_view import full_section
 from .context import EngineeringTab
 from .explain import explanation_card, interpretation_view
 from .presentation import fmt, pct, quantity
@@ -17,7 +18,7 @@ from .uncertainty_view import uncertainty_section
 from .widgets import FigureSlot, PagedTable, button, caption, card, chips, kpi, stale_notice, text, warnings_block
 
 SECTIONS = (("sensitivity", "敏感度分析"), ("uncertainty", "不確定參數與實驗優先"), ("studies", "壓縮機類比擬合與 UA 研究"),
-            ("matching", "設備匹配與性能瓶頸"), ("tank", "水桶時間響應"), ("history", "歷史比對"), ("report", "圖表與報告匯出"))
+            ("matching", "設備匹配與性能瓶頸"), ("tank", "水桶時間響應"), ("history", "歷史比對"), ("compare", "參數與結果比較"), ("report", "圖表與報告匯出"))
 
 SENSITIVITY_GUIDE = (
     "目的：找出模型結果最依賴哪些參數，作為優先量測或查證的依據。",
@@ -269,7 +270,8 @@ class AnalysisTab(EngineeringTab):
     def render(self) -> list[ft.Control]:
         s = self.session
         body = {"sensitivity": self._sensitivity, "uncertainty": self._uncertainty, "studies": self._studies, "matching": self._matching,
-                "tank": self._tank, "history": self._history, "report": self._report}[self.section]()
+                "tank": self._tank, "history": self._history, "report": self._report,
+                "compare": lambda: full_section(self.ctx, self.touch)}[self.section]()
         return [ft.Row([chips(SECTIONS, self.section, lambda v: self._set("section", v)),
                         button(BUTTONS["run_analysis"], lambda _e: self.ctx.request_run(("C06", "C07", "C08")), icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                disabled=s.running)], wrap=True),

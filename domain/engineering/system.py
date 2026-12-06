@@ -268,6 +268,7 @@ def _evaluate(spec: SystemSpec, x: np.ndarray, properties: TracedPropertyProvide
         "Q_hot_load_w": q_load_h if q_load_h is not None else math.nan,
         "Q_hot_tank_loss_w": q_loss_h if q_loss_h is not None else math.nan,
         "pressure_ratio": comp.pressure_ratio, "T_discharge_k": comp.discharge_temperature_k,
+        "P_evap_pa": cycle.evaporating_pressure_pa, "P_cond_pa": cycle.condensing_pressure_pa,
         "eta_v": spec.compressor.eta_v, "frequency_hz": spec.frequency_hz,
         "q_e_j_kg": cycle.refrigerating_effect_j_kg, "w_r_j_kg": cycle.compressor_work_j_kg,
         "evap_effectiveness": evap.effectiveness, "cond_effectiveness": cond.effectiveness,
@@ -548,7 +549,8 @@ def _cops(spec: SystemSpec, v: dict[str, float | None], trace: CalculationTrace,
     heat_useful = None
     if spec.condenser_side == "water" and v.get("Q_hot_load_w") is not None and not math.isnan(float(v["Q_hot_load_w"])):  # type: ignore[arg-type]
         heat_useful = float(v["Q_hot_load_w"])  # type: ignore[arg-type]
-    results.append(dual_effect_cop(cooling_useful_w=q_fcu, heating_useful_w=heat_useful, terms=sys_terms, trace=trace))
+    results.append(dual_effect_cop(cooling_useful_w=q_fcu, heating_useful_w=heat_useful, terms=sys_terms, trace=trace,
+                                   proxy_numerator=not dry_coil_valid))
     return results
 
 

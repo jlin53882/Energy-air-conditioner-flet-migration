@@ -13,7 +13,19 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from application.engineering import interpretation as interp
-from application.engineering.glossary import CASE_GUIDE, CATEGORIES, VARIANT_GUIDE, glossary_rows
+from application.engineering.glossary import (
+    CASE_GUIDE,
+    CATEGORIES,
+    CORE_FIELDS,
+    CORE_TERM_IDS,
+    TERMS,
+    VARIANT_GUIDE,
+    completeness_markdown,
+    completeness_report,
+    field_status,
+    glossary_rows,
+    result_field_keys,
+)
 from application.engineering.runner import to_jsonable
 from domain.engineering.formulas import CATALOG
 from domain.engineering.parameters import SOURCE_LABELS, ParameterRegistry
@@ -42,6 +54,7 @@ class ReportContext:
     uncertainty: Mapping[str, Any] | None = None  # 不確定參數敏感度結果（未執行時 None）
     case_inputs: Mapping[str, Any] | None = None  # 案例文件（案例專屬參數；第五份報告比對用）
     studies: Mapping[str, Any] | None = None  # 研究輔助（壓縮機類比效率擬合、UA 反推；未執行時 None）
+    manual_status: Callable[[Any], Mapping[str, Any]] | None = None  # 驗證列 → 人工核對狀態（None = 全部未核對）
 
 
 # ------------------------------------------------------------------ 格式化
@@ -301,7 +314,38 @@ def model_specification(ctx: ReportContext) -> str:
         rows = glossary_rows((cat,))
         if rows:
             L += [f"### {cat}", "", table(["中文名稱", "符號", "英文", "單位", "定義"], [r[1:] for r in rows]), ""]
+    L += core_glossary_section(ctx)
     return "\n".join(L) + "\n"
+
+
+def core_glossary_section(ctx: ReportContext) -> list[str]:
+    """核心術語 16 欄位說明與術語完整性檢查（與 UI 術語說明視窗同一份登錄表）。
+
+參數：
+    ctx: 報告輸入。
+
+回傳：
+    Markdown 行。"""
+    from application.engineering.runner import to_jsonable
+
+    results = [to_jsonable(o.results) for o in ctx.outcomes.values() if getattr(o, "results", None) is not None]
+    report = completeness_report(result_field_keys(results))
+    L = ["## 11. 核心術語完整說明", "",
+         "以下 16 欄位取自術語登錄表（中文、英文名稱在標題，其餘 14 欄逐項列出）；「不適用」欄位附理由。增加／減少的影響都是「其他條件固定時」的條件式描述，不代表越大越好。", ""]
+    for tid in CORE_TERM_IDS:
+        e = TERMS[tid]
+        L += [f"### {e.title}（{e.en}）", ""]
+        for name, lab in CORE_FIELDS:
+            if name in ("zh", "en"):
+                continue
+            state, value = field_status(e, name)
+            shown = f"不適用：{value}" if state == "not_applicable" else (value or "（缺）")
+            L.append(f"- **{lab}**：{shown}")
+        L.append("")
+    L += ["## 12. 術語完整性檢查", "",
+          "以本次實際結果的欄位與術語登錄表盤點（不是預先寫死的數量）。識別碼與說明文字欄位不列入物理量欄位。", "",
+          *completeness_markdown(report), ""]
+    return L
 
 
 # ------------------------------------------------------------------ 文件 2：完整工程演算書
@@ -365,7 +409,7 @@ def verification_report(ctx: ReportContext) -> str:
         L += [table(["案例", "核對項目", "期望（獨立）", "模型", "單位", "絕對誤差", "相對誤差", "容許值依據", "類型", "獨立性", "狀態", "人工核對"],
                     [[r.case_id, r.check, num(r.expected, 10), num(r.model, 10), r.unit, num(r.abs_error, 3), num(r.rel_error, 3),
                       r.tolerance_basis, r.verification_type, r.independence, {"pass": "通過", "fail": "**未通過**", "pending": "待驗證"}[r.status],
-                      "未核對"] for r in rows]), ""]
+                      _manual_text(ctx, r)] for r in rows]), ""]
         for r in rows:
             extra = [x for x in (r.assumptions, r.reason) if x]
             if extra:
@@ -406,7 +450,54 @@ def verification_report(ctx: ReportContext) -> str:
           "## 9. CoolProp 物性查詢說明", "", *[f"- {x}" for x in interp.COOLPROP_EXPLANATION], "",
           "## 10. 驗證項目的目的與物理概念", "",
           table(["ID", "驗證目的", "工程物理概念"], [[k, a, b] for k, (a, b) in interp.VERIFICATION_PURPOSE.items()]), ""]
+    L += manual_guide_section(ctx, heading_level=2, number="11. ")
     return "\n".join(L) + "\n"
+
+
+def _manual_text(ctx: ReportContext, row: Any) -> str:
+    if ctx.manual_status is None:
+        return "未核對"
+    st = ctx.manual_status(row)
+    return str(st.get("status", "未核對")) + (f"（{st['reviewer']}）" if st.get("reviewer") and not st.get("stale") else "")
+
+
+def manual_guide_topics(ctx: ReportContext) -> list[Any]:
+    """以本次結果組裝 12 個人工驗算主題（含使用者人工紀錄；不代填）。
+
+參數：
+    ctx: 報告輸入。
+
+回傳：
+    GuideTopic 清單。"""
+    from dataclasses import replace as _replace
+
+    from application.engineering.manual_guide import TOPICS, build_topic, comparison_rows
+
+    status = ctx.manual_status or (lambda _r: {"status": "未核對"})
+    valid = {c: c in ctx.outcomes for c in ("C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08")}
+    out = []
+    for t in TOPICS:
+        g = build_topic(t, ctx.outcomes, ctx.verification, valid)
+        out.append(_replace(g, comparisons=comparison_rows(g.rows, status)) if g.available else g)
+    return out
+
+
+def manual_guide_section(ctx: ReportContext, *, heading_level: int = 2, number: str = "") -> list[str]:
+    """報告 03 的「核心人工驗算指南」章節。
+
+參數：
+    ctx: 報告輸入。
+    heading_level: 標題層級。
+    number: 章節編號前綴。
+
+回傳：
+    Markdown 行。"""
+    from application.engineering.manual_guide import guide_markdown
+
+    lines = guide_markdown(manual_guide_topics(ctx), heading_level=heading_level)
+    if number and lines:
+        lines[0] = lines[0].replace("核心人工驗算指南", f"{number}核心人工驗算指南", 1)
+    return lines
 
 
 # ------------------------------------------------------------------ 文件 4：結果與初步改善分析

@@ -212,7 +212,7 @@ class OverviewTab(EngineeringTab):
 
     # ------------------------------------------------------------ 說明與導覽
     def _status_panel(self) -> ft.Control:
-        """模型狀態：結果有效性、數值求解、物理適用性、人工驗證、實機驗證分開列出（不把有效結果數當成物理驗證）。"""
+        """模型狀態：計算狀態、結果有效性、數值求解、工程適用性、資料完整性、人工驗證、實機驗證分開列出。"""
         rows = self.session.interpretation_bundle()["status"]
         return card("模型狀態（分開判讀）", *[ft.Row([ft.Container(text(k, weight=ft.FontWeight.W_600), width=110),
                                               ft.Container(caption(v), expand=True)]) for k, v in rows],
