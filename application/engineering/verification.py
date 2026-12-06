@@ -137,18 +137,20 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
     if c02 is not None and "compressor" in c02.raw:
         comp = c02.raw["compressor"]
         b = {p["binding"]: p["si_value"] for p in c02.parameters_used}
+        src = {p["binding"]: f"{p['parameter_id']} = {'未知' if p['si_value'] is None else format(p['si_value'], 'g')}（來源 {p['source_type']}）"
+               for p in c02.parameters_used}
         n = b["f"] * b["k_rev"]
         mdot = comp.suction_density_kg_m3 * b["V_d"] * n * b["eta_v"]
         rows += [
             _row("V04", "C02", "ṁ_r = ρ_s·V_d·N·η_v", expected=mdot, model=comp.mass_flow_kg_s, unit="kg/s",
                  formula="容積式壓縮機定義", inputs={"ρ_s": comp.suction_density_kg_m3, "V_d [m³/rev]": b["V_d"], "N [rev/s]": n, "η_v": b["eta_v"]},
-                 method="單位：kg/m³ × m³/rev × rev/s = kg/s", assumptions="N = f × k_rev（k_rev = 1 為示範，未含轉差）", vtype="數學／單位"),
+                 method="單位：kg/m³ × m³/rev × rev/s = kg/s", assumptions=f"N = f × k_rev；k_rev 取 {src['k_rev']}；η_v 取 {src['eta_v']}", vtype="數學／單位"),
             _row("V05", "C02", "W_r = ṁ_r (h2 − h1)", expected=comp.mass_flow_kg_s * (comp.discharge_enthalpy_j_kg - comp.suction_enthalpy_j_kg),
                  model=comp.refrigerant_power_w, unit="W", formula="冷媒側功率", inputs={"ṁ_r": comp.mass_flow_kg_s,
                  "h2": comp.discharge_enthalpy_j_kg, "h1": comp.suction_enthalpy_j_kg}, method="直接相乘"),
             _row("V05", "C02", "P_el = W_r / η_em", expected=comp.refrigerant_power_w / b["eta_em"], model=comp.electric_power_w, unit="W",
                  formula="電功率邊界（含馬達與驅動損失）", inputs={"W_r": comp.refrigerant_power_w, "η_em": b["eta_em"]}, method="直接相除",
-                 assumptions="η_em 為示範值；冷媒側功率 ≠ 電功率"),
+                 assumptions=f"η_em 取 {src['eta_em']}；冷媒側功率 ≠ 電功率"),
         ]
         for role in ("evaporator", "condenser"):
             hx = c02.raw[role]

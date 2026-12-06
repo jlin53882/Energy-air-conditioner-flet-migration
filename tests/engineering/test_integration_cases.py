@@ -14,10 +14,17 @@ from application.engineering.verification import ITEMS, matrix_summary
 def test_all_cases_run_and_c05_variants_close_within_acceptance(full_run):
     outcomes = full_run["outcomes"]
     assert list(outcomes) == ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08"]
-    assert all(o.status == "success" for o in outcomes.values()), {k: o.error for k, o in outcomes.items()}
+    assert all(o.status == "success" for k, o in outcomes.items() if k not in ("C04", "C05")), {k: o.error for k, o in outcomes.items()}
+    # C04：簡化迴路完整，但整台系統元件存在與容積未確認 → 部分結果（不以簡化迴路冒充整台系統）
+    assert outcomes["C04"].status == "partial" and not outcomes["C04"].raw["system_inventory"].total_confirmable
+    # C05 數值收斂且通過能量驗收，但示範工況 FCU 進水低於露點 → 超出乾盤管適用範圍：案例為部分結果，不以 success 呈現
+    assert outcomes["C05"].status == "partial"
     for vid, entry in outcomes["C05"].raw.items():
         res = entry["result"]
         assert res.success, vid
+        assert res.applicability == "outside" and not res.engineering_valid
+        assert any("乾盤管適用範圍外" in n for n in res.applicability_notes)
+        assert all(s["accepted"] for s in res.solver["starts"])
         assert all(abs(r) <= res.acceptance_w for r in res.residuals_w.values())
         assert res.values["Te_k"] < res.values["Tc_k"]
     whole = outcomes["C05"].raw["C05-WS"]["result"]

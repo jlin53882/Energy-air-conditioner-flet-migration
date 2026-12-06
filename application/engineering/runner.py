@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from domain.engineering import formulas as F
-from domain.engineering.charge import InventoryItem, compute_inventory
+from domain.engineering.charge import InventoryItem, RegisterComponent, compute_inventory, system_inventory
 from domain.engineering.cycle import run_design_point_cycle
 from domain.engineering.equipment import (
     CompressorSpec,
@@ -219,12 +219,14 @@ class EngineeringPhase1Service:
         props = self._props(trace)
         for variant in case.payload["variants"]:
             b = Bindings(registry, variant["bindings"])
-            with trace.group(f"{variant['variant_id']}：{variant['label']}", variant.get("kind_note", "")):
+            values = (f"Te {b.v('Te') - 273.15:.2f}／Tc {b.v('Tc') - 273.15:.2f} °C、SH {b.v('SH'):g}／SC {b.v('SC'):g} K、"
+                      f"η_is {b.v('eta_is'):g}、ṁ {b.v('m_r'):g} kg/s")  # 由實際執行參數產生，避免固定文字過時
+            with trace.group(f"{variant['variant_id']}：{variant['label']}：{values}", variant.get("kind_note", "")):
                 result = run_design_point_cycle(props, VaporCompressionInputs(
                     fluid, b.v("Te"), b.v("Tc"), b.v("SH"), b.v("SC"), b.v("eta_is"), mass_flow_kg_s=b.v("m_r"),
                     reference_state=ref), trace, sources=b.sources({"eta_is": "eta_is", "m_r": "m_r"}))
             outcome.results[variant["variant_id"]] = {
-                "label": variant["label"], "kind_note": variant.get("kind_note", ""),
+                "label": f"{variant['label']}：{values}", "kind_note": variant.get("kind_note", ""),
                 "summary": result.summary(), "states": [dataclasses.asdict(s) for s in result.states],
                 "checks": result.checks, "warnings": list(result.warnings),
             }
@@ -430,12 +432,21 @@ class EngineeringPhase1Service:
             r["inventory_partial_bounded"] = compute_inventory(
                 items(b.v("V_shell_demo"), (registry.optional("C04.RECEIVER.V"), (g("C04.RECEIVER.V_LOW"), g("C04.RECEIVER.V_HIGH")))),
                 trace, zone_groups=zones)
+        bounded = r["inventory_partial_bounded"]
+        bounds = {}
+        if bounded.conditional_range_kg is not None:
+            bounds["REC"] = (bounded.conditional_range_kg[0] - bounded.known_subtotal_kg, bounded.conditional_range_kg[1] - bounded.known_subtotal_kg)
+        register = [RegisterComponent(**{**c, "item_ids": tuple(c.get("item_ids", ()))}) for c in case.payload.get("system_register", [])]
+        with trace.group("整台系統冷媒清冊（與簡化迴路分開）", "已知小計、未計入元件、條件式上下限、總量是否可確認"):
+            r["system_inventory"] = system_inventory(register, r["inventory_complete_demo"], bounds)
+            trace.note("系統存量狀態", r["system_inventory"].statement,
+                       warnings=[] if r["system_inventory"].total_confirmable else ["系統總冷媒存量無法確認：只有簡化迴路與已知元件小計"])
         r["mass_flow_vs_inventory_note"] = (f"冷媒質量流率 {cyc.mass_flow_kg_s:.4g} kg/s 與存量（kg）為不同物理量；"
                                             "存量只由 ρ×V 計算。")
         outcome.results.update(r)
         outcome.raw.update(r)
-        if r["inventory_complete_demo"].status != "complete":
-            outcome.status = "partial"
+        if r["inventory_complete_demo"].status != "complete" or not r["system_inventory"].total_confirmable:
+            outcome.status = "partial"  # 簡化迴路完整不代表整台系統完整
 
     # ------------------------------------------------------------ C05
     def system_spec(self, case: CaseDocument, registry: ParameterRegistry, variant: Mapping[str, Any], trace: CalculationTrace) -> SystemSpec:
@@ -504,7 +515,8 @@ class EngineeringPhase1Service:
                                                       "spec": {k: v for k, v in dataclasses.asdict(spec).items()}}
             outcome.raw[variant["variant_id"]] = {"spec": spec, "result": result}
             outcome.parameters_used.extend(Bindings(registry, variant["bindings"]).used())
-            any_fail |= not result.success
+            # 數值收斂但超出模型適用範圍（例如乾盤管可能結露）也只能算部分結果，不以 success 呈現
+            any_fail |= not result.engineering_valid
         if any_fail:
             outcome.status = "partial"
 
@@ -677,7 +689,9 @@ class EngineeringPhase1Service:
                                                                              mass_flow_kg_s=g("P.CYC.MDOT_HIST"), reference_state=ref), trace)
         row("ṁ 0.072 kg/s 對應冷量（理想循環）", None, hist_flow.summary()["refrigeration_capacity_w"], "W", "不可比較",
             "歷史資料未提供同一工況的冷量；ṁ 與 Te/Tc 是否同一工況待核對")
-        with trace.group("H4 壓縮機額定點條件式校正（假設工況 7.2／54.4 °C、SH 11.1、SC 8.3、60 Hz）",
+        with trace.group(f"H4 壓縮機額定點條件式校正（假設工況 Te {g('P.CMP.RATED_TE_ASSUMED') - 273.15:.2f}／Tc "
+                         f"{g('P.CMP.RATED_TC_ASSUMED') - 273.15:.2f} °C、SH {g('P.CMP.RATED_SH_ASSUMED'):.1f} K、"
+                         f"SC {g('P.CMP.RATED_SC_ASSUMED'):.1f} K、{g('P.CMP.RATED_F_ASSUMED'):g} Hz）",
                          "以額定冷量反推 η_v、以額定電功率反推 η_is·η_em；這是校正，不是驗證"):
             rated = run_design_point_cycle(props, VaporCompressionInputs(fluid, g("P.CMP.RATED_TE_ASSUMED"), g("P.CMP.RATED_TC_ASSUMED"),
                                                                          g("P.CMP.RATED_SH_ASSUMED"), g("P.CMP.RATED_SC_ASSUMED"), 1.0,
@@ -691,7 +705,7 @@ class EngineeringPhase1Service:
                                            Q=w_isentropic, P=g("P.CMP.RATED_PEL"))
             trace.note("校正限制", "兩個額定數據（冷量、電功率）只能決定 η_v 與 η_is·η_em 乘積，無法分離 η_is 與 η_em；"
                        "額定工況與頻率皆為假設。以同一點重現額定值不構成獨立驗證。", warnings=["壓縮機參數僅為單點條件式校正"])
-        row("容積效率 η_v（由額定冷量校正）", None, eta_v, "—", "校正（非驗證）", "假設 N = f（k_rev = 1）；若實際額定頻率為 50 Hz 會改變")
+        row("容積效率 η_v（由額定冷量校正）", None, eta_v, "—", "校正（非驗證）", f"假設 N = f × k_rev（k_rev = {g('P.CMP.REV_PER_HZ'):g}、f = {g('P.CMP.RATED_F_ASSUMED'):g} Hz）；額定頻率不同時會改變")
         row("η_is·η_em（由額定電功率校正）", None, eta_total, "—", "校正（非驗證）", "無法分離等熵與機電效率")
         with trace.group("H5 表 8.1.1 FCU 空氣側與水側（27 °C／70 %、60 Hz）", "原樣比較"):
             fcu = fcu_specified_states(self.psychro, dry_air_flow_kg_s=g("P.T811.AIR_FLOW"), inlet_tdb_k=g("P.T811.AIR_IN_T"),

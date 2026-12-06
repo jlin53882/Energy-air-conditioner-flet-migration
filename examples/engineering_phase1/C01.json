@@ -12,7 +12,7 @@
  "variants": [
   {
    "variant_id": "C01-H",
-   "label": "歷史候選設計點（Te 5／Tc 60 °C、SH 3／SC 5 K、ṁ 0.072 kg/s）＋η_is 0.719（文獻類比推估，假設 A-CMP-ETA-IS）",
+   "label": "歷史候選設計點（二手歷史 Te/Tc/SH/SC/ṁ＋文獻類比 η_is）",
    "kind_note": "Te/Tc/SH/SC/ṁ 為二手歷史候選；η_is 為文獻類比推估（相似壓縮機，非本機性能）。不是完整歷史實測。",
    "bindings": {
     "Te": "P.CYC.TE_HIST",
@@ -25,7 +25,7 @@
   },
   {
    "variant_id": "C01-D",
-   "label": "理論示範變體（Te 5／Tc 60 °C、SH 5／SC 5 K、η_is 0.719（類比推估）、ṁ 0.072 kg/s）",
+   "label": "理論示範變體（示範 SH＋文獻類比 η_is）",
    "kind_note": "SH/SC 改用示範假設；全部假設逐項列於參數表。",
    "bindings": {
     "Te": "P.CYC.TE_HIST",

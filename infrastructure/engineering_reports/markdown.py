@@ -361,10 +361,12 @@ def verification_report(ctx: ReportContext) -> str:
         for vid, entry in c05.raw.items():
             res = entry["result"]
             starts = res.solver.get("starts", []) if res.solver else []
-            rows.append([vid, res.mode, res.condenser_side, "成功" if res.success else "失敗",
+            rows.append([vid, res.mode, res.condenser_side, "通過" if res.success else "未通過",
+                         "範圍內" if res.applicability == "within" else "超出（探索情境）",
                          "；".join(f"{k} = {v:.2e} W" for k, v in res.residuals_w.items()), num(res.acceptance_w, 4),
-                         f"{sum(1 for x in starts if x['success'])}/{len(starts)}", sum(x["nfev"] for x in starts)])
-        L += [table(["變體", "模式", "冷凝側", "結果", "殘差", "驗收容差 W", "收斂初值", "函數評估總數"], rows), ""]
+                         f"{sum(1 for x in starts if x.get('accepted'))}/{len(starts)}", sum(x["nfev"] for x in starts)])
+        L += [table(["變體", "模式", "冷凝側", "數值與能量驗收", "工程適用性", "殘差", "驗收容差 W", "通過驗收初值", "函數評估總數"], rows), "",
+              "數值與能量驗收只代表求解收斂且殘差在容許值內；工程適用性另外判斷（乾盤管結露、防凍、頻率範圍）；兩者都不是實機驗證。", ""]
     L += ["## 5. 校正與獨立驗證的區分（C08）", ""]
     c08 = ctx.outcomes.get("C08")
     if c08 is not None:
@@ -420,13 +422,23 @@ def results_analysis(ctx: ReportContext) -> str:
     if c02 is not None and "compressor" in c02.raw:
         r = c02.raw
         cp_ = r["compressor"]
+        used = {p["binding"]: p for p in c02.parameters_used}
+
+        def par(binding: str, fmt_: str = "g") -> str:
+            """參數值與來源（由實際執行參數產生）。"""
+            p = used.get(binding)
+            if p is None:
+                return "—"
+            value = "未知" if p["si_value"] is None else format(p["si_value"], fmt_)
+            return f"{value}（{SOURCE_LABELS.get(p['source_type'], p['source_type'])}）"
         L += ["## 2. 獨立設備定點（C02）", "",
               table(["設備", "主要結果", "限制"], [
-                  ["壓縮機（60 Hz、Te 5／Tc 60 °C）", f"ṁ_r {num(cp_.mass_flow_kg_s, 5)} kg/s；W_r {kw(cp_.refrigerant_power_w, 3)} kW；"
-                   f"P_el {kw(cp_.electric_power_w, 3)} kW；排氣 {c(cp_.discharge_temperature_k, 1)} °C", "三效率皆示範值"],
-                  ["蒸發器（UA 1590 W/K）", f"Q {kw(r['evaporator'].heat_w, 3)} kW；ε {num(r['evaporator'].effectiveness, 4)}；出水 {c(r['evaporator'].secondary_outlet_k, 2)} °C",
+                  [f"壓縮機（{used['f']['si_value']:g} Hz、Te {used['Te']['si_value'] - 273.15:g}／Tc {used['Tc']['si_value'] - 273.15:g} °C）"
+                   if {"f", "Te", "Tc"} <= used.keys() else "壓縮機", f"ṁ_r {num(cp_.mass_flow_kg_s, 5)} kg/s；W_r {kw(cp_.refrigerant_power_w, 3)} kW；"
+                   f"P_el {kw(cp_.electric_power_w, 3)} kW；排氣 {c(cp_.discharge_temperature_k, 1)} °C", f"η_is {par('eta_is')}、η_v {par('eta_v')}、η_em {par('eta_em')}、k_rev {par('k_rev')}"],
+                  [f"蒸發器（UA {par('UA_e', '.0f')} W/K）", f"Q {kw(r['evaporator'].heat_w, 3)} kW；ε {num(r['evaporator'].effectiveness, 4)}；出水 {c(r['evaporator'].secondary_outlet_k, 2)} °C",
                    "UA 為 PR #17 幾何估算，可能低估"],
-                  ["板式冷凝器（UA 3790 W/K）", f"Q {kw(r['condenser'].heat_w, 3)} kW；出水 {c(r['condenser'].secondary_outlet_k, 2)} °C", "UA 為設計點反推（校正）"],
+                  [f"板式冷凝器（UA {par('UA_c', '.0f')} W/K）", f"Q {kw(r['condenser'].heat_w, 3)} kW；出水 {c(r['condenser'].secondary_outlet_k, 2)} °C", "UA 為設計點反推（校正）"],
                   ["節流", f"x_4 {num(r['expansion'].outlet_quality, 5)}；T_4 {c(r['expansion'].outlet_temperature_k, 3)} °C", "等焓"],
                   ["冰水泵", f"水力 {num(r['pump'].hydraulic_power_w, 4)} W；視在 {num(r['pump'].apparent_power_va, 4)} VA；實功率 {num(r['pump'].real_power_w)}",
                    "PF 未量測"],
@@ -461,6 +473,18 @@ def results_analysis(ctx: ReportContext) -> str:
                          for x in c04.raw["inventory_complete_demo"].lines]), "",
               f"- {c04.results['mass_flow_vs_inventory_note']}", "- 壓縮機排氣容積（m³/rev）不是存量容積；殼體內容積另列為未知參數。", "",
               figure(ctx, "C04_inventory", "存量分布"), ""]
+        si = c04.raw.get("system_inventory")
+        if si is not None:
+            L += ["### 整台系統冷媒清冊（與簡化迴路分開）", "", f"- {si.statement}",
+                  f"- 系統總存量可確認：{'是（條件式）' if si.total_confirmable else '否'}",
+                  "- 有依據的條件式上下限："
+                  + (f"{num(si.bounded_range_kg[0], 4)}–{num(si.bounded_range_kg[1], 4)} kg" if si.bounded_range_kg else "無（部分元件沒有上下限）"),
+                  "", table(["元件", "存在狀態", "依據", "運轉流路", "容積", "質量 [kg]", "計入", "說明"],
+                            [[x["name"], x["presence"], x["evidence"], x["in_operating_flow"], x["volume_basis"], num(x["mass_kg"], 4),
+                              "是" if x["counted"] else ("否（上下限 " + f"{num(x['bounds_kg'][0], 3)}–{num(x['bounds_kg'][1], 3)} kg）"
+                                                        if x["bounds_kg"] else "否"), x["note"] or "—"] for x in si.rows]), "",
+                  "資料缺口：", "", *[f"- {g}" for g in si.data_gaps], "",
+                  "本階段只估算冷媒存量，不求最佳充填量，也不與膨脹閥開度或 COP 耦合（第二階段）。", ""]
     c05 = o.get("C05")
     if c05 is not None:
         L += ["## 5. 設備共同運轉點（C05）", ""]
@@ -483,7 +507,11 @@ def results_analysis(ctx: ReportContext) -> str:
         L += ["### COP 邊界", "", table(["變體", "邊界", "COP", "狀態", "分子", "分母已含", "未含（未知）"], crow), "",
               figure(ctx, "C05_cop", "COP 邊界比較"), "",
               "- 準穩態案例的冰水桶淨熱量不為零：表示在該固定桶溫下系統無法維持穩態，桶溫會隨時間改變（見 C06）。",
-              "- FCU 進水低於進風露點：乾盤管模型未計潛熱，FCU 熱量與系統 COP 為條件式估計。", ""]
+              "- 系統 COP 的分子只含 FCU 乾盤管顯熱（不含潛熱），不是總冷房能力。", ""]
+        notes = [f"- {vid}：{n}" for vid, entry in c05.raw.items() for n in entry["result"].applicability_notes]
+        L += ["### 工程適用性（與數值收斂分開）", "",
+              *(notes or ["- 所有變體都在模型適用範圍內。"]),
+              "", "超出適用範圍的變體保留數學解作為探索情境，未通過完整物理驗收；所有結果都未經實機驗證。", ""]
     c06 = o.get("C06")
     if c06 is not None:
         d = c06.raw["demo"]

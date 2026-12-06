@@ -116,6 +116,14 @@ class SystemResult:
     checks: tuple[tuple[str, bool, str], ...] = ()
     warnings: tuple[str, ...] = ()
     solver: dict[str, Any] = field(default_factory=dict)
+    # 工程適用性與數值收斂分開：within＝在模型適用範圍內；outside＝數值解保留為探索情境（未通過完整物理驗收）
+    applicability: str = "within"
+    applicability_notes: tuple[str, ...] = ()
+
+    @property
+    def engineering_valid(self) -> bool:
+        """數值驗收通過且在模型適用範圍內。"""
+        return self.success and self.applicability == "within"
 
 
 class _Evaluation:
@@ -128,6 +136,36 @@ class _Evaluation:
         self.warnings: list[str] = []
         self.compressor: Any = None
         self.cycle: Any = None
+
+
+# 試探點的物理範圍（超出即拒絕，不送入 exp 與物性服務；避免 OverflowError 與超出 CoolProp 範圍的查詢）
+APPROACH_BOUNDS_K = (1e-3, 80.0)  # 蒸發／冷凝 approach |T_secondary,in − T_sat|
+COLD_TANK_TRIAL_BOUNDS_K = (263.15, 323.15)
+HOT_TANK_TRIAL_BOUNDS_K = (273.15, 368.15)
+
+
+class TrialPointRejected(ValueError):
+    """求解器試探點超出物理範圍（明確拒絕，不是物性或程式錯誤）。"""
+
+
+def _check_trial_point(u: dict[str, float]) -> None:
+    """檢查試探點是否有限且在物理範圍內。
+
+參數：
+    u: 未知數名稱 → 值。
+
+引發：
+    TrialPointRejected：非有限或超出範圍時。"""
+    for name, value in u.items():
+        if not math.isfinite(value):
+            raise TrialPointRejected(f"試探點 {name} = {value!r} 非有限值")
+    lo, hi = (math.log(b) for b in APPROACH_BOUNDS_K)
+    for name in ("z_evap", "z_cond"):
+        if not lo <= u[name] <= hi:
+            raise TrialPointRejected(f"試探點 {name} = {u[name]:.4g} 超出 approach 範圍 {APPROACH_BOUNDS_K[0]:g}–{APPROACH_BOUNDS_K[1]:g} K")
+    for name, (lo_k, hi_k) in (("T_cold", COLD_TANK_TRIAL_BOUNDS_K), ("T_hot", HOT_TANK_TRIAL_BOUNDS_K)):
+        if name in u and not lo_k <= u[name] <= hi_k:
+            raise TrialPointRejected(f"試探點 {name} = {u[name] - 273.15:.3f} °C 超出範圍 {lo_k - 273.15:g}–{hi_k - 273.15:g} °C")
 
 
 def _unknown_names(spec: SystemSpec) -> list[str]:
@@ -165,6 +203,7 @@ def _evaluate(spec: SystemSpec, x: np.ndarray, properties: TracedPropertyProvide
     ev = _Evaluation()
     names = _unknown_names(spec)
     u = dict(zip(names, (float(v) for v in x)))
+    _check_trial_point(u)
     t_cold = u.get("T_cold", spec.cold_tank_k)
     if spec.condenser_side == "water":
         t_cond_in = u.get("T_hot", spec.condenser_inlet_k)
@@ -284,15 +323,22 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
                               "success": bool(sol.success), "message": str(sol.message), "x": [float(v) for v in sol.x],
                               "nfev": int(getattr(sol, "nfev", len(evaluations) - begin)),
                               "evaluations": evaluations[begin:]})
-        good = [s for s in solutions if s["success"]]
+        for s in solutions:
+            s.update(_screen_candidate(spec, s, properties, trace, settings))
+        good = [s for s in solutions if s["accepted"]]
         solver_data = {"unknowns": names, "scale_w": settings.heat_scale_w, "starts": solutions,
-                       "note": "evaluations 為函數評估紀錄（含試探點），不是被接受的迭代步；hybr 不公開接受步序列"}
+                       "note": "evaluations 為函數評估紀錄（含試探點），不是被接受的迭代步；hybr 不公開接受步序列；"
+                               "SciPy success 只代表數值收斂，候選解另經物理驗收（accepted／reject_reason）"}
         if not good:
-            trace.add(_solver_step(names, solver_data, False, "所有初值皆未收斂"), essential=True)
-            return SystemResult(False, spec.mode, spec.condenser_side, "求解失敗：所有初值皆未收斂", solver=solver_data)
-        best = min(good, key=lambda s: _norm(residual(np.array(s["x"]))))
-        spread = _solution_spread(spec, good, properties, trace)
-        trace.add(_solver_step(names, solver_data, True, f"{len(good)}/{len(solutions)} 個初值收斂；解間最大差 {spread}"), essential=True)
+            reasons = "；".join(f"初值 {s['start']}：{s['reject_reason']}" for s in solutions)
+            trace.add(_solver_step(names, solver_data, False, f"沒有候選解通過物理驗收（{reasons}）"), essential=True)
+            return SystemResult(False, spec.mode, spec.condenser_side, f"求解失敗：沒有候選解通過物理驗收（{reasons}）",
+                                solver=solver_data)
+        best = min(good, key=lambda s: s["residual_norm"])
+        spread = _solution_spread(good)
+        trace.add(_solver_step(names, solver_data, True,
+                               f"{sum(s['success'] for s in solutions)}/{len(solutions)} 個初值數值收斂，{len(good)} 個通過物理驗收；"
+                               f"解間最大差 {spread}"), essential=True)
         with trace.group("代回最終解（完整演算）", "以收斂解重新計算全部設備與殘差"):
             ev = _evaluate(spec, np.array(best["x"]), properties, trace)
         scale = max(abs(ev.values["Q_c_cycle_w"]), abs(ev.values["Q_e_cycle_w"]))
@@ -310,7 +356,14 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
         v = ev.values
         check("Te < Tc", v["Te_k"] < v["Tc_k"], f"Te = {v['Te_k'] - 273.15:.4f} °C，Tc = {v['Tc_k'] - 273.15:.4f} °C")
         check("冷量與排熱為正", v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0, "Q_e > 0、Q_c > 0")
-        check("多初值解一致", spread["max_abs_K"] <= 1e-3, f"收斂解之間 Te/Tc/桶溫最大差 {spread['max_abs_K']:.3e} K（{len(good)} 個收斂）")
+        if len(good) >= 2:
+            check("多初值解一致", spread["max_abs_K"] <= 1e-3,
+                  f"通過驗收的候選解之間 Te/Tc/桶溫最大差 {spread['max_abs_K']:.3e} K（{len(good)} 個）"
+                  + ("" if spread["max_abs_K"] <= 1e-3 else "；可能存在多解"))
+        else:
+            single = "只有一組候選解通過物理驗收：無法以多初值確認解的唯一性（不宣稱多初值一致）"
+            trace.note("多初值一致性", single, warnings=[single])
+            ev.warnings.append(single)
         check("冰水桶溫度在模型範圍", 273.65 <= v["T_cold_tank_k"] <= 313.15, f"T_cold = {v['T_cold_tank_k'] - 273.15:.3f} °C（0.5–40 °C）")
         if spec.compressor.confirmed_frequency_hz is not None:
             lo, hi = spec.compressor.confirmed_frequency_hz
@@ -328,15 +381,52 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
         if spec.condenser_side == "water":
             hot_net = v["Q_c_cycle_w"] + spec.hot_pump_heat_w - (0.0 if math.isnan(v["Q_hot_load_w"]) else v["Q_hot_load_w"]) - v["Q_hot_tank_loss_w"]
             values.update({"hot_tank_net_w": hot_net, "hot_tank_dTdt_K_per_h": hot_net / (spec.tank_mass_kg * spec.water_cp_j_kgk) * 3600.0})
-        cops = _cops(spec, values, trace)
+        notes = _applicability(spec, v, ev)
+        for n in notes:
+            trace.note("工程適用性", n, warnings=[n])
+        cops = _cops(spec, values, trace, dry_coil_valid=bool(v["fcu_dry_coil_valid"]))
         ok = all(c[1] for c in checks)
         warnings = sorted(set(ev.warnings))
-        message = ("求解成功且通過驗收" if ok else "求解收斂但未通過全部驗收（見檢查），結果不可視為可信") + f"；{label}"
+        if not ok:
+            message = "數值收斂但未通過全部驗收（見檢查），結果不可視為可信"
+        elif notes:
+            message = "數值收斂並通過能量驗收，但超出模型適用範圍：結果僅為探索情境，未通過完整物理驗收"
+        else:
+            message = "數值收斂、通過能量驗收且在模型適用範圍內"
+        message += f"；{label}（未經實機驗證）"
     return SystemResult(ok, spec.mode, spec.condenser_side, message,
                         unknowns={"Te_k": v["Te_k"], "Tc_k": v["Tc_k"], **({"T_cold_k": v["T_cold_tank_k"]} if "T_cold" in names else {}),
                                   **({"T_hot_k": v["T_cond_in_k"]} if "T_hot" in names else {})},
                         residuals_w=dict(ev.residuals), acceptance_w=acceptance, values=values, cops=tuple(cops),
-                        checks=tuple(checks), warnings=tuple(warnings), solver=solver_data)
+                        checks=tuple(checks), warnings=tuple(warnings), solver=solver_data,
+                        applicability="outside" if notes else "within", applicability_notes=tuple(notes))
+
+
+def _applicability(spec: SystemSpec, v: dict[str, float], ev: _Evaluation) -> list[str]:
+    """工程適用性（與數值收斂分開）。
+
+乾盤管條件：盤管表面最低溫度 ≥ 進風露點時不會結露。未建立表面溫度模型，採保守判斷：
+以 FCU 進水溫度作為表面溫度下限，進水低於露點即視為可能結露（可能、不必然），乾盤管顯熱不是總冷房能力。
+
+參數：
+    spec: 系統輸入。
+    v: 代回解的數值。
+    ev: 代回解的評估。
+
+回傳：
+    超出適用範圍的說明（空清單表示在範圍內）。"""
+    notes = []
+    if not v["fcu_dry_coil_valid"]:
+        notes.append(f"FCU 乾盤管適用範圍外：進水 {v['T_cw_after_pump_k'] - 273.15:.2f} °C 低於進風露點 "
+                     f"{spec.fcu.air_dew_point_k - 273.15:.2f} °C，盤管可能結露（保守判斷；未建立盤管表面溫度模型）。"
+                     "FCU 熱量只含顯熱，系統 COP 分子不是總冷房能力")
+    if v["T_evap_water_out_k"] < spec.freeze_warning_k:
+        notes.append(f"蒸發器出水 {v['T_evap_water_out_k'] - 273.15:.2f} °C 低於防凍警戒 {spec.freeze_warning_k - 273.15:.2f} °C")
+    if spec.compressor.confirmed_frequency_hz is not None:
+        lo, hi = spec.compressor.confirmed_frequency_hz
+        if not lo <= spec.frequency_hz <= hi:
+            notes.append(f"壓縮機頻率 {spec.frequency_hz:g} Hz 不在已確認範圍 {lo:g}–{hi:g} Hz")
+    return notes
 
 
 def _residual_names(spec: SystemSpec) -> list[str]:
@@ -370,15 +460,54 @@ def _scratch(properties: TracedPropertyProvider, trace: CalculationTrace) -> tup
     return properties.with_trace(scratch), scratch
 
 
-def _solution_spread(spec: SystemSpec, good: list[dict[str, Any]], properties: TracedPropertyProvider,
-                     trace: CalculationTrace) -> dict[str, float]:
-    """收斂解之間 Te、Tc、桶溫的最大差（K）。"""
-    temps = []
-    for s in good:
-        ev = _evaluate(spec, np.array(s["x"]), *_scratch(properties, trace))
-        temps.append([ev.values["Te_k"], ev.values["Tc_k"], ev.values["T_cold_tank_k"], ev.values["T_cond_in_k"]])
-    arr = np.array(temps)
-    return {"max_abs_K": float(np.max(arr.max(axis=0) - arr.min(axis=0))) if len(temps) > 1 else 0.0, "count": len(temps)}
+def _screen_candidate(spec: SystemSpec, s: dict[str, Any], properties: TracedPropertyProvider, trace: CalculationTrace,
+                      settings: SolverSettings) -> dict[str, Any]:
+    """候選解的物理驗收（SciPy success 不等於有效工程解）。
+
+參數：
+    spec: 系統輸入。
+    s: 候選解紀錄（start、success、x）。
+    properties: 物性服務。
+    trace: 演算紀錄（只用來建立暫存 trace）。
+    settings: 數值設定。
+
+回傳：
+    accepted、reject_reason、residual_norm、temps、final_residuals_w。單一候選解失敗不影響其他候選解。"""
+    out: dict[str, Any] = {"accepted": False, "reject_reason": "", "residual_norm": None, "temps": None, "final_residuals_w": None}
+    if not s["success"]:
+        out["reject_reason"] = f"數值未收斂（{s['message']}）"
+        return out
+    x = np.array(s["x"], dtype=float)
+    if not np.all(np.isfinite(x)):
+        out["reject_reason"] = "未知數非有限值"
+        return out
+    try:
+        ev = _evaluate(spec, x, *_scratch(properties, trace))
+    except (ValueError, RuntimeError) as exc:  # 試探點範圍、物性查詢或設備模型拒絕；只影響本候選解
+        out["reject_reason"] = f"代回計算失敗：{type(exc).__name__}: {exc}"
+        return out
+    v = ev.values
+    scale = max(abs(v["Q_c_cycle_w"]), abs(v["Q_e_cycle_w"]))
+    acceptance = max(settings.absolute_tolerance_w, settings.relative_tolerance * scale)
+    out["final_residuals_w"] = {k: float(r) for k, r in ev.residuals.items()}
+    out["residual_norm"] = _norm(np.array(list(ev.residuals.values())) / settings.heat_scale_w)
+    problems = [f"|{k}| = {abs(r):.3e} W > {acceptance:.3g} W" for k, r in ev.residuals.items() if not abs(r) <= acceptance]
+    if not v["Te_k"] < v["Tc_k"]:
+        problems.append("Te ≥ Tc")
+    if not (v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0 and v["W_r_w"] > 0):
+        problems.append("冷量、排熱或壓縮功不為正")
+    if not 273.65 <= v["T_cold_tank_k"] <= 313.15:
+        problems.append(f"冰水桶 {v['T_cold_tank_k'] - 273.15:.2f} °C 超出模型範圍 0.5–40 °C")
+    out["temps"] = [v["Te_k"], v["Tc_k"], v["T_cold_tank_k"], v["T_cond_in_k"]]
+    out["accepted"] = not problems
+    out["reject_reason"] = "；".join(problems)
+    return out
+
+
+def _solution_spread(good: list[dict[str, Any]]) -> dict[str, float]:
+    """通過驗收的候選解之間 Te、Tc、桶溫的最大差（K）；只有一組時 max_abs_K 為 0、count 為 1（不代表已證實一致）。"""
+    arr = np.array([s["temps"] for s in good])
+    return {"max_abs_K": float(np.max(arr.max(axis=0) - arr.min(axis=0))) if len(good) > 1 else 0.0, "count": len(good)}
 
 
 def _solver_step(names: list[str], data: dict[str, Any], success: bool, summary: str) -> CalculationStep:
@@ -393,8 +522,8 @@ def _solver_step(names: list[str], data: dict[str, Any], success: bool, summary:
     )
 
 
-def _cops(spec: SystemSpec, v: dict[str, float | None], trace: CalculationTrace) -> list[CopResult]:
-    """各邊界 COP。"""
+def _cops(spec: SystemSpec, v: dict[str, float | None], trace: CalculationTrace, *, dry_coil_valid: bool = True) -> list[CopResult]:
+    """各邊界 COP（主機、系統、循環、雙效口徑獨立）。"""
     qe = float(v["Q_e_cycle_w"])  # type: ignore[arg-type]
     results = [
         compute_cop("循環", numerator_label="Q_e,cycle（冷媒側冷量）", numerator_w=qe,
@@ -409,11 +538,13 @@ def _cops(spec: SystemSpec, v: dict[str, float | None], trace: CalculationTrace)
                  PowerTerm("P_fan,FCU FCU 風機", spec.fcu.fan_power_w, "參數")]
     if spec.condenser_side == "water":
         sys_terms.append(PowerTerm("P_pump,h 熱水泵", spec.hot_pump_power_w, "視在功率 × 假設 PF"))
-    if spec.other_power_w:
-        sys_terms.append(PowerTerm("P_other", spec.other_power_w, "參數"))
+    # None = 未知（列入缺失項）；0.0 = 明確設定為零（列入分母並在說明揭露）；兩者不可混為一談
+    sys_terms.append(PowerTerm("P_other 其他用電", spec.other_power_w,
+                               "未知" if spec.other_power_w is None else ("明確設定為 0（研究情境）" if spec.other_power_w == 0.0 else "參數")))
     q_fcu = float(v["Q_fcu_w"])  # type: ignore[arg-type]
-    results.append(compute_cop("系統", numerator_label="Q_FCU（FCU 乾盤管顯熱，交付負載）", numerator_w=q_fcu,
-                               terms=sys_terms, trace=trace))
+    fcu_label = "Q_FCU（僅 FCU 乾盤管顯熱，不含潛熱" + ("" if dry_coil_valid else "；乾盤管適用範圍外，非總冷房能力") + "）"
+    results.append(compute_cop("系統", numerator_label=fcu_label, numerator_w=q_fcu, terms=sys_terms, trace=trace,
+                               proxy_numerator=not dry_coil_valid))
     heat_useful = None
     if spec.condenser_side == "water" and v.get("Q_hot_load_w") is not None and not math.isnan(float(v["Q_hot_load_w"])):  # type: ignore[arg-type]
         heat_useful = float(v["Q_hot_load_w"])  # type: ignore[arg-type]

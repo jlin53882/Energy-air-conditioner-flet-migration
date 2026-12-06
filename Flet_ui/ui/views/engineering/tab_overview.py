@@ -184,18 +184,22 @@ class OverviewTab(EngineeringTab):
             tiles.append(kpi("C01-D 冷凍能力", *quantity("refrigeration_capacity_w", sm["refrigeration_capacity_w"], 4)))
         c05 = s.case_results("C05") if s.case_validity("C05") == VALID else None
         if c05 and "C05-WQ" in c05:
-            cops = {c["boundary"]: c for c in c05["C05-WQ"]["result"]["cops"]}
+            res05 = c05["C05-WQ"]["result"]
+            cops = {c["boundary"]: c for c in res05["cops"]}
+            scope = "；超出模型適用範圍（探索情境）" if res05.get("applicability") == "outside" else ""
             for b in ("主機", "系統"):
                 c = cops.get(b)
                 if c:
-                    tiles.append(kpi(f"C05-WQ {b} COP", fmt(c["value"], 4), "—",
-                                     note="完整" if c["status"] == "complete" else "部分邊界（含未知項未計）"))
+                    note = "邊界完整（非實測）" if c["status"] == "complete" else "部分邊界（含未知項未計）"
+                    if b == "系統":
+                        note += "；分子僅乾盤管顯熱"
+                    tiles.append(kpi(f"C05-WQ {b} COP", fmt(c["value"], 4), "—", note=note + scope))
         c04 = s.case_results("C04") if s.case_validity("C04") == VALID else None
         if c04:
             demo = c04["inventory_complete_demo"]
             complete = demo.get("status") == "complete"
             tiles.append(kpi("C04 示範存量" + ("（全部容積已知）" if complete else "（已知小計）"), fmt(demo["known_subtotal_kg"], 4), "kg",
-                             note="條件式估算（示範容積）" if complete else "部分結果：已知小計不是全系統總量"))
+                             note=("簡化迴路條件式估算（示範容積），不是整台充填量" if complete else "部分結果：已知小計不是全系統總量")))
         if s.verification:
             from application.engineering.verification import matrix_summary
 

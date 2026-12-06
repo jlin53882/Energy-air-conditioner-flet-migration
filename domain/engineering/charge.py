@@ -213,3 +213,109 @@ def _two_phase_step(item: InventoryItem, density: float, n: int):
                      "非共沸混合冷媒以同壓力下泡點液與露點氣密度近似"],
         references=[F.TWO_PHASE_REF],
     )
+
+
+# ------------------------------------------------------------------ 整台系統冷媒清冊（與簡化迴路分開）
+PRESENCE_LABELS = {
+    "present": "已確認存在（容積已確認）",
+    "absent": "確認不存在",
+    "unconfirmed": "是否存在尚未確認",
+    "present_volume_unknown": "存在（依二手資料）但容積未確認",
+}
+VOLUME_BASIS_LABELS = {"confirmed": "已確認容積", "demo": "示範／探索容積", "unknown": "容積未知"}
+
+
+@dataclass(frozen=True)
+class RegisterComponent:
+    """系統清冊的一個元件（不假設元件必然存在）。"""
+
+    component_id: str
+    name: str
+    presence: str
+    evidence: str
+    in_operating_flow: str
+    volume_basis: str
+    item_ids: tuple[str, ...] = ()
+    bounds_from: str = ""
+    note: str = ""
+
+    def __post_init__(self) -> None:
+        """檢查分類代碼。
+
+引發：
+    ValueError：presence 或 volume_basis 不合法時。"""
+        if self.presence not in PRESENCE_LABELS:
+            raise ValueError(f"{self.component_id}：presence 不合法 {self.presence!r}")
+        if self.volume_basis not in VOLUME_BASIS_LABELS:
+            raise ValueError(f"{self.component_id}：volume_basis 不合法 {self.volume_basis!r}")
+        if self.presence == "absent" and self.item_ids:
+            raise ValueError(f"{self.component_id}：確認不存在的元件不得對應存量項目")
+
+
+@dataclass(frozen=True)
+class SystemInventory:
+    """整台系統冷媒存量分類（第一階段為估算，不是充填量）。"""
+
+    simplified_loop_kg: float
+    simplified_loop_status: str
+    known_subtotal_kg: float
+    rows: tuple[dict[str, object], ...]
+    uncounted: tuple[str, ...]
+    bounded_range_kg: tuple[float, float] | None
+    total_confirmable: bool
+    data_gaps: tuple[str, ...]
+    statement: str
+
+
+def system_inventory(register: Sequence[RegisterComponent], simplified: InventoryResult,
+                     bounds: dict[str, tuple[float, float]] | None = None) -> SystemInventory:
+    """把簡化迴路存量對應到整台系統清冊，分出：簡化迴路條件式完整存量、實際系統已知（示範容積）小計、未計入元件、
+有依據的條件式上下限、系統總量是否可確認、資料缺口。
+
+只有全部元件存在與否已確認、且存在元件容積都已確認時，才可標示為全系統條件式完整估算。
+
+參數：
+    register: 系統清冊。
+    simplified: 簡化迴路存量結果（C01-D 狀態點＋宣告元件）。
+    bounds: 元件 → 有依據的存量上下限 kg（例如儲液器情境）。
+
+回傳：
+    SystemInventory。"""
+    bounds = dict(bounds or {})
+    lines = {line.item_id: line for line in simplified.lines}
+    rows: list[dict[str, object]] = []
+    known = 0.0
+    uncounted: list[str] = []
+    gaps: list[str] = []
+    for comp in register:
+        masses = [lines[i].mass_kg for i in comp.item_ids if i in lines and lines[i].counted and lines[i].mass_kg is not None]
+        counted = comp.presence in ("present", "present_volume_unknown") and comp.volume_basis in ("confirmed", "demo") \
+            and bool(comp.item_ids) and len(masses) == len(comp.item_ids)
+        mass = sum(masses) if counted else None
+        if counted:
+            known += mass  # type: ignore[operator]
+        elif comp.presence != "absent":
+            uncounted.append(comp.name)
+        if comp.presence == "unconfirmed":
+            gaps.append(f"{comp.name}：是否存在未確認")
+        if comp.presence != "absent" and comp.volume_basis != "confirmed":
+            gaps.append(f"{comp.name}：{VOLUME_BASIS_LABELS[comp.volume_basis]}")
+        rows.append({"component_id": comp.component_id, "name": comp.name, "presence": PRESENCE_LABELS[comp.presence],
+                     "evidence": comp.evidence, "in_operating_flow": comp.in_operating_flow,
+                     "volume_basis": VOLUME_BASIS_LABELS[comp.volume_basis], "mass_kg": mass, "counted": counted,
+                     "bounds_kg": bounds.get(comp.component_id), "note": comp.note})
+    unbounded = [r["name"] for r in rows if not r["counted"] and r["bounds_kg"] is None and r["presence"] != PRESENCE_LABELS["absent"]]
+    bounded_range = None
+    if not unbounded:
+        lo = known + sum(b[0] for b in bounds.values())
+        hi = known + sum(b[1] for b in bounds.values())
+        bounded_range = (lo, hi)
+    confirmable = all(c.presence in ("present", "absent") for c in register) and \
+        all(c.volume_basis == "confirmed" for c in register if c.presence == "present")
+    statement = (f"簡化迴路條件式存量 {simplified.known_subtotal_kg:.4g} kg（{simplified.status}）只代表宣告的簡化迴路；"
+                 f"實際系統已知元件（示範容積）小計 {known:.4g} kg；未計入 {len(uncounted)} 項")
+    statement += "；系統總存量可確認（條件式）" if confirmable else "；系統總存量無法確認（元件存在與容積資料不足），不是整台充填量"
+    if bounded_range is None:
+        statement += f"；{len(unbounded)} 項沒有有依據的上下限，無法給出系統總量範圍"
+    return SystemInventory(simplified.known_subtotal_kg, simplified.status, known, tuple(rows), tuple(uncounted), bounded_range,
+                           confirmable, tuple(gaps), statement)

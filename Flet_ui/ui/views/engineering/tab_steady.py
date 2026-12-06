@@ -78,6 +78,10 @@ class SteadyTab(EngineeringTab):
             *head,
             chips([(k, k) for k in r], self.variant, lambda v: self._set("variant", v)),
             caption(f"{entry['label']}：{res.get('message', '')}"),
+            card("工程適用性（與數值收斂分開）",
+                 *([caption(f"超出適用範圍：{n}") for n in res.get("applicability_notes", [])]
+                   or [caption("在模型適用範圍內（仍未經實機驗證）。")]),
+                 caption("系統 COP 分子只含 FCU 乾盤管顯熱，不是總冷房能力。"), icon=ft.Icons.RULE),
             card("邊界條件", PagedTable(["項目", "值", "單位"], boundary, [220, 200, 80], page_size=60),
                  caption("壓縮機：" + "、".join(f"{k} {fmt(v, 5)}" for k, v in comp.items())), icon=ft.Icons.BORDER_OUTER),
             card("共同運轉點（解）", PagedTable(["未知數", "解", "單位"], unknowns, [180, 160, 80]),

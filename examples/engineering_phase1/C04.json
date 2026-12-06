@@ -319,6 +319,166 @@
  ],
  "notes": [
   "只估算指定工況存量，不是最佳充填量或實機充填指引。",
-  "模型邊界外（未宣告）：冷凍油溶解冷媒、過濾器、電磁閥與模式切換支路。"
+  "簡化迴路（C01-D 狀態點＋宣告元件）不等於整台雙效熱泵；系統清冊見 system_register。"
+ ],
+ "system_register": [
+  {
+   "component_id": "CMP",
+   "name": "壓縮機（日立 E505DH-49A2W）殼體內部有效容積",
+   "presence": "present_volume_unknown",
+   "evidence": "規格書表 4.2（過去討論與 PR #17 摘要；二手摘要，原始資料待核對）",
+   "in_operating_flow": "是",
+   "volume_basis": "demo",
+   "item_ids": [
+    "CMP-SHELL"
+   ],
+   "note": "簡化迴路以示範容積 P.CMP.SHELL_VOLUME_DEMO 計入；本機容積未取得（P.CMP.SHELL_VOLUME 未知）"
+  },
+  {
+   "component_id": "EVAP",
+   "name": "板式蒸發器",
+   "presence": "present_volume_unknown",
+   "evidence": "規格書表 4.2（過去討論與 PR #17 摘要；二手摘要，原始資料待核對）",
+   "in_operating_flow": "是",
+   "volume_basis": "demo",
+   "item_ids": [
+    "EV-TP",
+    "EV-SH"
+   ],
+   "note": "冷媒側內容積為探索情境（假設 A-BPHE-EVAP-V）"
+  },
+  {
+   "component_id": "COND",
+   "name": "板式冷凝器（R096M）",
+   "presence": "present_volume_unknown",
+   "evidence": "規格書表 4.2（過去討論與 PR #17 摘要；二手摘要，原始資料待核對）",
+   "in_operating_flow": "水冷模式",
+   "volume_basis": "demo",
+   "item_ids": [
+    "CD-DSH",
+    "CD-TP",
+    "CD-SC"
+   ],
+   "note": "冷媒側內容積為探索情境（假設 A-BPHE-COND-V）"
+  },
+  {
+   "component_id": "ODHX",
+   "name": "室外換熱器（約 13.2 kW、56.4 CMM）",
+   "presence": "present_volume_unknown",
+   "evidence": "規格書表 4.2（過去討論與 PR #17 摘要；二手摘要，原始資料待核對）",
+   "in_operating_flow": "氣冷模式（水冷模式時不在運轉流路，但仍在封閉冷媒系統內）",
+   "volume_basis": "unknown",
+   "item_ids": [],
+   "note": "未參與 C01-D 簡化迴路；內容積與停用時的冷媒狀態未知"
+  },
+  {
+   "component_id": "PIPE-L",
+   "name": "液管",
+   "presence": "present_volume_unknown",
+   "evidence": "任何蒸氣壓縮迴路必有",
+   "in_operating_flow": "是",
+   "volume_basis": "demo",
+   "item_ids": [
+    "RL-01"
+   ],
+   "note": "長度與內徑為示範（C03）"
+  },
+  {
+   "component_id": "PIPE-S",
+   "name": "吸氣管",
+   "presence": "present_volume_unknown",
+   "evidence": "任何蒸氣壓縮迴路必有",
+   "in_operating_flow": "是",
+   "volume_basis": "demo",
+   "item_ids": [
+    "RS-01"
+   ],
+   "note": "長度與內徑為示範（C03）"
+  },
+  {
+   "component_id": "PIPE-D",
+   "name": "排氣管",
+   "presence": "present_volume_unknown",
+   "evidence": "任何蒸氣壓縮迴路必有",
+   "in_operating_flow": "是",
+   "volume_basis": "demo",
+   "item_ids": [
+    "RD-01"
+   ],
+   "note": "長度與內徑為示範（C03）"
+  },
+  {
+   "component_id": "PIPE-TP",
+   "name": "膨脹後兩相管",
+   "presence": "present_volume_unknown",
+   "evidence": "任何蒸氣壓縮迴路必有",
+   "in_operating_flow": "是",
+   "volume_basis": "demo",
+   "item_ids": [
+    "RT-01"
+   ],
+   "note": "長度與內徑為示範（C03）"
+  },
+  {
+   "component_id": "BRANCH",
+   "name": "模式切換支管",
+   "presence": "present_volume_unknown",
+   "evidence": "規格書表 4.2（過去討論與 PR #17 摘要；二手摘要，原始資料待核對）",
+   "in_operating_flow": "依模式",
+   "volume_basis": "unknown",
+   "item_ids": [],
+   "note": "實際長度、內徑、容積、流路待確認"
+  },
+  {
+   "component_id": "VALVES",
+   "name": "電磁閥與膨脹裝置",
+   "presence": "present_volume_unknown",
+   "evidence": "規格書表 4.2（過去討論與 PR #17 摘要；二手摘要，原始資料待核對）",
+   "in_operating_flow": "是",
+   "volume_basis": "unknown",
+   "item_ids": [],
+   "note": "型號、數量與內容積待確認"
+  },
+  {
+   "component_id": "REC",
+   "name": "儲液器",
+   "presence": "unconfirmed",
+   "evidence": "無資料",
+   "in_operating_flow": "未知",
+   "volume_basis": "unknown",
+   "item_ids": [],
+   "bounds_from": "inventory_partial_bounded",
+   "note": "以「無儲液器～2 L 滿液」情境給條件式上下限"
+  },
+  {
+   "component_id": "ACC",
+   "name": "氣液分離器",
+   "presence": "unconfirmed",
+   "evidence": "無資料",
+   "in_operating_flow": "未知",
+   "volume_basis": "unknown",
+   "item_ids": [],
+   "note": ""
+  },
+  {
+   "component_id": "FD",
+   "name": "過濾乾燥器與其他附件",
+   "presence": "unconfirmed",
+   "evidence": "無資料",
+   "in_operating_flow": "未知",
+   "volume_basis": "unknown",
+   "item_ids": [],
+   "note": ""
+  },
+  {
+   "component_id": "OIL",
+   "name": "冷凍油中的溶解冷媒",
+   "presence": "present_volume_unknown",
+   "evidence": "壓縮機必含冷凍油（油量與溶解度未知）",
+   "in_operating_flow": "是",
+   "volume_basis": "unknown",
+   "item_ids": [],
+   "note": "需油量、油種與溶解度資料"
+  }
  ]
 }

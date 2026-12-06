@@ -67,7 +67,22 @@ class ChargeTab(EngineeringTab):
                          + (f"；未計入：{'、'.join(map(str, inv.get('uncounted', [])))}" if inv.get("uncounted") else "")),
                  PagedTable(["ID", "元件", "類型", "容積", "平均密度", "質量", "計入", "說明"], lines, [70, 150, 90, 100, 110, 90, 40, 300]),
                  PagedTable(["分區容積檢查", "結果", "說明"], zone, [120, 70, 460]), icon=ft.Icons.WATER_DROP_OUTLINED),
+            self._system(r.get("system_inventory")),
             card("存量分布圖", FigureSlot(self.ctx, "C04_inventory"), icon=ft.Icons.BAR_CHART),
             caption(str(r.get("mass_flow_vs_inventory_note", ""))),
             FullResultView(r, " C04 完整結果"), params,
         ]
+
+    @staticmethod
+    def _system(si: Any) -> ft.Control:
+        """整台系統冷媒清冊（與簡化迴路分開）。"""
+        if not si:
+            return caption("沒有系統清冊資料。")
+        rng = si.get("bounded_range_kg")
+        rows = [[x["name"], x["presence"], x["in_operating_flow"], x["volume_basis"], _q("mass_kg", x["mass_kg"]),
+                 "是" if x["counted"] else "否", x["note"] or "—"] for x in si.get("rows", [])]
+        return card("整台系統冷媒清冊（簡化迴路 ≠ 整台系統）", caption(si.get("statement", "")),
+                    caption(f"系統總存量可確認：{'是（條件式）' if si.get('total_confirmable') else '否'}；有依據的上下限："
+                            + (f"{fmt(rng[0], 4)}–{fmt(rng[1], 4)} kg" if rng else "無（部分元件沒有上下限）")),
+                    PagedTable(["元件", "存在狀態", "運轉流路", "容積", "質量", "計入", "說明"], rows, [220, 200, 200, 120, 90, 40, 320]),
+                    caption("資料缺口：" + "；".join(map(str, si.get("data_gaps", [])))), icon=ft.Icons.INVENTORY_2_OUTLINED)

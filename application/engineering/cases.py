@@ -30,6 +30,7 @@ LITERATURE_KEY = "literature"
 _ALLOWED_CASE_KEYS = {
     "schema_version", "case_id", "name", "case_kind", "model_mode", "settings", "variants", "bindings", "parameters",
     "notes", "source_cycle", "source_piping", "source_operating_point", "base_operating_point", "base_design_point",
+    "system_register",
 }
 _ALLOWED_REFERENCE_STATES = {"ASHRAE", "IIR", "NBP", "DEF"}
 
