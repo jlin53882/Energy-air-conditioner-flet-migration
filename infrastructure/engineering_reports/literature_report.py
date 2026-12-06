@@ -37,7 +37,7 @@ def literature_report(ctx: ReportContext) -> str:
     L += [f"> {VALIDATION_LIMIT}", ""]
     if not book.records:
         return "\n".join(L + ["本次輸入沒有工程假設資料。", ""])
-    L += ["## 0. 資料類別", "", "報告中的每個數值都標示以下其中一種資料類別（來源分類不是可信度排名，也不是統計信心水準）：", "",
+    L += ["## 0. 資料類別", "", "每個工程假設與參數都標示以下其中一種資料類別（來源分類不是可信度排名，也不是統計信心水準）：", "",
           table(["代碼", "類別", "說明"], [
               ["A", DATA_CATEGORY_LABELS["A"], "本機或本系統量測（目前只有二手摘要）"],
               ["B", DATA_CATEGORY_LABELS["B"], "本機設備原廠型錄或銘牌"],
@@ -181,7 +181,9 @@ def _priority(ctx: ReportContext, book: AssumptionBook) -> list[str]:
         rows = []
         for i, x in enumerate(g["priority"], 1):
             r = rows_by_id[x["assumption_id"]]
-            rows.append([i, r["assumption_id"], r["name"], r["basis_label"], f"{100 * x['priority_score']:.2f}", r["future_verification"]])
+            live = book.records.get(r["assumption_id"])  # 文字欄位可編輯且不影響結果有效性：取目前紀錄，避免與 §3 不一致
+            rows.append([i, r["assumption_id"], r["name"], r["basis_label"], f"{100 * x['priority_score']:.2f}",
+                         live.future_verification if live else r["future_verification"]])
         L += [f"### {g['label']}", "", table(["優先", "假設", "名稱", "依據", "分數", "建議量測／取得資料"], rows), ""]
     unknown = [r for r in book.records.values() if r.basis.value == "unknown"]
     L += ["### 保留未知、未納入掃描的項目", "",

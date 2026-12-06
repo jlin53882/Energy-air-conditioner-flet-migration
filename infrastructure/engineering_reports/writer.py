@@ -173,7 +173,9 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
             fig_warnings.append(f"不確定參數敏感度圖產生失敗：{type(exc).__name__}: {exc}")
             png = None
         if png is not None:
-            (fig_dir / "uncertainty.png").write_bytes(png)
+            tmp = fig_dir / "uncertainty.png.tmp"
+            tmp.write_bytes(png)
+            os.replace(tmp, fig_dir / "uncertainty.png")
             figs["uncertainty"] = fig_dir / "uncertainty.png"
     if literature:
         atomic_write(run_dir / "literature_assumptions.json", dump_json(literature))

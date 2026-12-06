@@ -1,11 +1,11 @@
 """第一階段工程模型：可重現的完整執行入口（C01–C08、驗證矩陣、不確定參數敏感度、圖表、五份報告）。
 
 用法：
-    uv run python scripts/run_engineering_phase1.py [--run-id ID] [--output-root outputs/engineering_phase1] [--no-pdf]
+    uv run python scripts/run_engineering_phase1.py [--run-id ID] [--output-root outputs/engineering_phase1] [--no-pdf] [--skip-uncertainty]
                                                     [--reference-copy docs/engineering_phase1/reference_run]
 
 輸出 ``<output-root>/<run-id>/``：input_snapshot.json、results.json、calculation_trace.json、verification_results.json、
-sensitivity.csv、tank_response.csv、uncertainty_study.json、literature_assumptions.json、figures/、reports/（MD + PDF）。退出碼：0 全部案例成功或部分結果；1 有案例失敗。
+sensitivity.csv、tank_response.csv、uncertainty_study.json（--skip-uncertainty 時不產生）、literature_assumptions.json、figures/、reports/（MD + PDF）。退出碼：0 全部案例成功或部分結果；1 有案例失敗。
 """
 
 from __future__ import annotations

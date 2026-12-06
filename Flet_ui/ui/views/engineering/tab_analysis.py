@@ -139,7 +139,8 @@ class AnalysisTab(EngineeringTab):
         if not s.all_valid:
             self.ctx.notify("無法匯出：以下案例未計算或參數已變更：" + ", ".join(c for c in s.cases if s.case_validity(c) != "valid"))
             return
-        self.ctx.notify("匯出中：圖表、五份報告（Markdown + PDF），約 30 秒…")
+        note = "" if s.uncertainty_valid else "（不確定參數敏感度未計算或已過期，報告 05 第 6、7 節將註明需要重新計算）"
+        self.ctx.notify(f"匯出中：圖表、五份報告（Markdown + PDF），約 30 秒…{note}")
         self.ctx.runner.submit(s.export, self._export_done)
 
     def _export_done(self, outcome: Any) -> None:

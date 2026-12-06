@@ -52,11 +52,13 @@ def uncertainty_section(ctx: TabContext, on_changed: Any) -> list[ft.Control]:
     if study is None or not valid:
         return [card("不確定參數敏感度與實驗優先順序", ft.Row(head, wrap=True), intro, icon=ft.Icons.SCIENCE_OUTLINED)]
     rows_by_id = {r["assumption_id"]: r for r in study["rows"]}
+    live = s.assumption_book.records  # 未來驗證方法可編輯且不影響結果有效性：顯示目前紀錄
     blocks: list[ft.Control] = []
     for g in study["groups"].values():
         rank = [[str(i), x["assumption_id"], rows_by_id[x["assumption_id"]]["name"], pct(x["max_rel_change"]),
                  rows_by_id[x["assumption_id"]]["basis_label"]] for i, x in enumerate(g["ranking"], 1)]
-        prio = [[str(i), x["assumption_id"], fmt(100 * x["priority_score"], 4), rows_by_id[x["assumption_id"]]["future_verification"]]
+        prio = [[str(i), x["assumption_id"], fmt(100 * x["priority_score"], 4),
+                 live[x["assumption_id"]].future_verification if x["assumption_id"] in live else rows_by_id[x["assumption_id"]]["future_verification"]]
                 for i, x in enumerate(g["priority"], 1)]
         blocks.append(card(g["label"],
                            PagedTable(["排序", "假設", "名稱", "組內最大相對變化 %", "依據"], rank, [40, 130, 220, 140, 260], page_size=10),
