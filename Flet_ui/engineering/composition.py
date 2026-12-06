@@ -225,6 +225,7 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
     root = output_root or REPO_ROOT / "outputs" / "engineering_phase1"
     params, cases = load_inputs()
     reference_rows: dict[str, list[Any]] = {}
+    study_inputs = load_study_inputs()
 
     def run(p, c, case_ids, previous, progress, cancelled):
         return service.run_cases(p, c, case_ids, previous, progress=progress, cancelled=cancelled)
@@ -233,7 +234,7 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
         # V01 只依冷媒：每種冷媒計算一次（載入其他冷媒的案例時重新計算，不沿用舊冷媒的列）
         fluid = next((c["settings"]["fluid"] for c in current_cases.values()), "R410A")
         if fluid not in reference_rows:
-            reference_rows[fluid] = reference_state_rows(service.state_service, fluid, load_study_inputs().get("property_table"))
+            reference_rows[fluid] = reference_state_rows(service.state_service, fluid, study_inputs.get("property_table"))
         return build_verification(outcomes, list(reference_rows[fluid]))
 
     def export(p, c, outcomes, rows, manual, progress, row_fingerprint, uncertainty=None):
@@ -242,7 +243,11 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
         return write_run(output_root=root, run_id=run_id, metadata=meta, input_snapshot={"parameters": p, "cases": c},
                          outcomes=outcomes, verification=rows, registry=ParameterRegistry.from_dict(p),
                          cycle_diagram=cycle_diagram, progress=progress, manual_checks=manual, row_fingerprint=row_fingerprint,
-                         literature=p.get(LITERATURE_KEY), uncertainty=uncertainty)
+                         literature=p.get(LITERATURE_KEY), uncertainty=uncertainty,
+                         studies=run_engineering_studies(service, p, outcomes["C05"].results if "C05" in outcomes else None, study_inputs))
+
+    def studies(p, c05_results):
+        return run_engineering_studies(service, p, c05_results, study_inputs)
 
     def uncertainty(p, c, progress, cancelled):
         return run_uncertainty_study(service.run_cases, p, c, progress=progress, cancelled=cancelled)
@@ -251,4 +256,5 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
         return render_figure(name, outcomes, cycle_diagram)
 
     return EngineeringSession(params, cases, run, verify, export, store, figure_fn=figure, uncertainty_fn=uncertainty,
-                              figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=formula_png_bytes)
+                              figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=formula_png_bytes,
+                              studies_fn=studies)

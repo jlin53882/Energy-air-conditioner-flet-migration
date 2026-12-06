@@ -292,7 +292,15 @@ class EngineeringPhase1Service:
         st = cyc.states
         g = registry.value
         rough = g("C03.ROUGH.CU")
-        r: dict[str, Any] = {}
+        r: dict[str, Any] = {"coupling": {
+            "source_case": f"C01 設計點 {case.payload['source_cycle']}（Pe {cyc.evaporating_pressure_pa / 1e3:.1f} kPa、"
+                           f"Pc {cyc.condensing_pressure_pa / 1e3:.1f} kPa、ṁ {m:.5f} kg/s）",
+            "cycle_pressure_drop": "冷凍循環（C01、C05）假設管路壓降為零：吸氣、排氣、液管的壓降與飽和溫度損失未回饋到 Te、Tc 或壓縮機吸排氣壓力。",
+            "not_c05": "本頁管路結果以 C01 指定設計點計算，不是 C05 共同運轉點的實際管路壓降。",
+            "cop_effect": "改變管徑或管長只改變本頁的流速、壓降與內容積，不會改變任何 COP（目前沒有物理耦合）。",
+            "water_flow": "水側流量為指定值（參數），不是由水泵性能曲線與管路阻抗共同求解；水泵曲線未取得。",
+            "phase2": "第二階段可由設備端口壓力修正循環（吸氣壓降 → 吸氣壓力下降）與水力網路求解流量。",
+        }}
 
         def transport(point, label):
             """單相狀態黏度。"""

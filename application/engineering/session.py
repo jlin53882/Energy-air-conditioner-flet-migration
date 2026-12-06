@@ -48,6 +48,7 @@ REPRO_REL_TOL = 1e-6
 
 NOT_RUN, VALID, STALE = "not_run", "valid", "stale"
 VALIDITY_LABELS = {NOT_RUN: "尚未計算", VALID: "有效", STALE: "參數已變更，需重新計算"}
+DISPLAY_MODES = ("basic", "full")  # 基礎解讀／完整工程（只影響顯示）
 
 
 class DocumentStore(Protocol):
@@ -107,6 +108,8 @@ class EngineeringSession:
     uncertainty: dict[str, Any] | None = None
     uncertainty_fp: str = ""
     uncertainty_running: bool = False
+    studies_fn: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None
+    display_mode: str = "basic"
     manual: ManualCheckBook = field(default_factory=ManualCheckBook)
     edits: list[dict[str, Any]] = field(default_factory=list)
     case_key: str = DEFAULT_CASE_KEY
@@ -609,6 +612,59 @@ class EngineeringSession:
             self._cache[key] = value
         return value
 
+    def set_display_mode(self, mode: str) -> None:
+        """切換資訊顯示模式（basic 基礎解讀／full 完整工程）。只改顯示：不改輸入版本、不使結果失效、不重新計算。
+
+參數：
+            mode: "basic" 或 "full"。
+
+回傳：
+            無。
+
+引發：
+            ValueError：模式不合法時。"""
+        if mode not in DISPLAY_MODES:
+            raise ValueError(f"顯示模式只能是 {', '.join(DISPLAY_MODES)}")
+        self.display_mode = mode
+
+    def engineering_studies(self) -> dict[str, Any] | None:
+        """壓縮機類比效率擬合與 UA 研究（依 C05 有效結果快取；C05 失效時 None）。
+
+回傳：
+            dict 或 None。"""
+        if self.studies_fn is None:
+            return None
+        fn = self.studies_fn
+        return self.cached("studies", ("C05",), lambda snap: fn(self.params, snap["C05"].results))
+
+    def interpretation_bundle(self) -> dict[str, Any]:
+        """目前有效結果的工程解讀（快取依各案例依賴指紋；結果失效即重算，不呼叫模型）。
+
+回傳：
+            dict（c05：{變體: [Interpretation]}、charge、piping、sensitivity、verification、status）。"""
+        from . import interpretation as interp
+        from .verification import matrix_summary
+
+        out: dict[str, Any] = {}
+        if self.case_validity("C05") == VALID:
+            out["c05"] = self.cached("interp:C05", ("C05",), lambda _s: interp.c05_interpretations(self.case_results("C05")))
+        if self.case_validity("C04") == VALID:
+            out["charge"] = self.cached("interp:C04", ("C04",), lambda _s: interp.interpret_charge(self.case_results("C04")))
+        if self.case_validity("C03") == VALID:
+            out["piping"] = self.cached("interp:C03", ("C03",), lambda _s: interp.interpret_piping(self.case_results("C03")))
+        out["sensitivity"] = interp.interpret_sensitivity(self.uncertainty if self.uncertainty_valid else None)
+        manual_done = sum(1 for r in self.verification if self.manual_status(r).get("status") not in (None, "未核對")
+                          and not self.manual_status(r).get("stale"))
+        out["verification"] = interp.interpret_verification(matrix_summary(self.verification) if self.verification else None, manual_done)
+        states = {}
+        for cid in self.cases:
+            o = self.outcomes.get(cid)
+            res = self.case_results(cid) if cid == "C05" and self.case_validity(cid) == VALID else None
+            outside = any(isinstance(v, dict) and (v.get("result") or {}).get("applicability") == "outside" for v in (res or {}).values())
+            states[cid] = {"validity": self.case_validity(cid), "status": o.status if o is not None else None, "applicability_outside": outside}
+        out["status"] = interp.model_status(states, manual_done)
+        return out
+
     def case_results(self, case_id: str) -> dict[str, Any] | None:
         """有效案例結果的 JSON 相容形式（UI 呈現用；同一結果只轉換一次）。
 
@@ -804,7 +860,7 @@ class EngineeringSession:
             dict。"""
         return {"schema_version": SESSION_SCHEMA_VERSION, "case_key": self.case_key, "case_title": self.case_title,
                 "parameters": self.params, "cases": self.cases, "edits": self.edits, "manual_checks": self.manual.to_dict(),
-                "result_digests": self.result_digests()}
+                "result_digests": self.result_digests(), "ui": {"display_mode": self.display_mode}}
 
     @staticmethod
     def store_name(case_key: str) -> str:
@@ -890,6 +946,9 @@ class EngineeringSession:
         self.edits = list(doc.get("edits", []))
         self.manual = ManualCheckBook.from_dict(doc.get("manual_checks"))
         self.saved_result_digests = dict(doc.get("result_digests", {}))
+        mode = (doc.get("ui") or {}).get("display_mode")
+        if mode in DISPLAY_MODES:
+            self.display_mode = mode
         return True
 
     def new_case(self, case_key: str, case_title: str) -> None:

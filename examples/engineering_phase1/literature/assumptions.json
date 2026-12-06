@@ -205,6 +205,29 @@
     "壓力為絕對壓力：文件未明文標示，由 −51 °C 泡點 103.6 kPa ≈ 1 atm 推定"
    ],
    "notes": "作為 V01 物性表比較的獨立參考：數值非由本專案 CoolProp 計算；但 REFPROP 與 CoolProp 採同一 Lemmon（2003）狀態方程式，故不是獨立量測資料。"
+  },
+  {
+   "reference_id": "REF-ENERGYPLUS-COILS",
+   "title": "EnergyPlus Engineering Reference, Coils: Chilled-Water-Based Air Cooling Coil (Coil:Cooling:Water)",
+   "authors": [],
+   "organization": "U.S. Department of Energy（EnergyPlus 9.5 文件，Big Ladder Software 鏡像）",
+   "year": 2021,
+   "kind": "政府資助軟體之工程參考手冊",
+   "url": "https://bigladdersoftware.com/epx/docs/9-5/engineering-reference/coils.html",
+   "publication": "EnergyPlus 9.5 Engineering Reference",
+   "accessed": "2026-12-06",
+   "access_method": "讀取線上文件 HTML 全文",
+   "verified_fields": [
+    "盤管可能完全乾、完全濕或部分濕部分乾；實際狀態取決於進風溫濕度與盤管表面溫度",
+    "詳細模式判定：進風露點 < 進水溫度 → 完全乾盤管；進風露點 > 進水溫度 → 濕或部分濕（部分濕部分乾為常見工況）",
+    "濕盤管熱傳以焓差而非溫差計算以納入潛熱",
+    "模型改寫自 Elmahdy & Mitalas（1977）、TRNSYS（1990）與 Threlkeld（1970）"
+   ],
+   "unverified_fields": [
+    "Elmahdy & Mitalas（1977）、Threlkeld（1970）原文未取得",
+    "文件年份以 EnergyPlus 9.5 發行年推定"
+   ],
+   "notes": "支持本模型 FCU「乾盤管適用條件」的判定方式（以進水溫度與進風露點比較）；不提供本機 FCU 的 UA 或風量。"
   }
  ],
  "assumptions": [
@@ -350,7 +373,7 @@
    "possible_error": "類比壓縮機在表 A1 的 66 個量測工況間為 0.571–0.793（相對 0.719 為 −0.15／+0.07），反映工況變化而非機台差異；尺寸與型號差異未量化",
    "future_verification": "取得本機壓縮機原廠效率圖（AHRI 540 係數或性能表），或實測吸排氣壓力溫度、質量流率與電功率後回歸。",
    "sensitivity": true,
-   "notes": "交叉檢查：同型號壓縮機重測（ORNL/TM-2013/414 表 A1，66 點，壓力量測點不同）在 45/130 °F 得 η_is 0.745、η_em 0.901、η_v 0.934；全表範圍 η_is 0.604–0.813、η_em 0.888–0.991、η_v 0.836–1.013。兩份報告差異反映量測配置，示範值仍取 AREP #11，範圍未改。"
+   "notes": "交叉檢查：同型號壓縮機重測（ORNL/TM-2013/414 表 A1，66 點，壓力量測點不同）在 45/130 °F 得 η_is 0.745、η_em 0.901、η_v 0.934；全表範圍 η_is 0.604–0.813、η_em 0.888–0.991、η_v 0.836–1.013。兩份報告差異反映量測配置，示範值仍取 AREP #11，範圍未改。　另見第五份報告 §8：以 66 點建立 Te–Tc 二次式並交叉驗證（類比推估，未代入模型）。"
   },
   {
    "assumption_id": "A-CMP-ETA-EM",
@@ -380,7 +403,7 @@
    "possible_error": "外殼散熱比例不同時 η_em 可差數個百分點",
    "future_verification": "取得本機壓縮機原廠效率圖（AHRI 540 係數或性能表），或實測吸排氣壓力溫度、質量流率與電功率後回歸。",
    "sensitivity": true,
-   "notes": "交叉檢查：同型號壓縮機重測（ORNL/TM-2013/414 表 A1，66 點，壓力量測點不同）在 45/130 °F 得 η_is 0.745、η_em 0.901、η_v 0.934；全表範圍 η_is 0.604–0.813、η_em 0.888–0.991、η_v 0.836–1.013。兩份報告差異反映量測配置，示範值仍取 AREP #11，範圍未改。"
+   "notes": "交叉檢查：同型號壓縮機重測（ORNL/TM-2013/414 表 A1，66 點，壓力量測點不同）在 45/130 °F 得 η_is 0.745、η_em 0.901、η_v 0.934；全表範圍 η_is 0.604–0.813、η_em 0.888–0.991、η_v 0.836–1.013。兩份報告差異反映量測配置，示範值仍取 AREP #11，範圍未改。　另見第五份報告 §8：以 66 點建立 Te–Tc 二次式並交叉驗證（類比推估，未代入模型）。"
   },
   {
    "assumption_id": "A-CMP-ETA-V",
@@ -409,7 +432,7 @@
    "possible_error": "轉速取自報告的容積換算（名目值）；實際轉速隨負載變化會使 η_v 偏差數個百分點",
    "future_verification": "取得本機壓縮機原廠效率圖（AHRI 540 係數或性能表），或實測吸排氣壓力溫度、質量流率與電功率後回歸。",
    "sensitivity": true,
-   "notes": "交叉檢查：同型號壓縮機重測（ORNL/TM-2013/414 表 A1，66 點，壓力量測點不同）在 45/130 °F 得 η_is 0.745、η_em 0.901、η_v 0.934；全表範圍 η_is 0.604–0.813、η_em 0.888–0.991、η_v 0.836–1.013。兩份報告差異反映量測配置，示範值仍取 AREP #11，範圍未改。"
+   "notes": "交叉檢查：同型號壓縮機重測（ORNL/TM-2013/414 表 A1，66 點，壓力量測點不同）在 45/130 °F 得 η_is 0.745、η_em 0.901、η_v 0.934；全表範圍 η_is 0.604–0.813、η_em 0.888–0.991、η_v 0.836–1.013。兩份報告差異反映量測配置，示範值仍取 AREP #11，範圍未改。　另見第五份報告 §8：以 66 點建立 Te–Tc 二次式並交叉驗證（類比推估，未代入模型）。"
   },
   {
    "assumption_id": "A-CMP-KREV",
@@ -519,7 +542,7 @@
    "possible_error": "影響 Te 與冷量",
    "future_verification": "以廠商選型軟體依實際板數計算，或由實測冰水進出水溫與流量反算",
    "sensitivity": true,
-   "notes": ""
+   "notes": "歷史資料沒有同一工況的熱量與溫度組合，無法以 Q/ΔT_lm 反推（第五份報告 §9.2）。"
   },
   {
    "assumption_id": "A-COND-UA",
@@ -545,7 +568,7 @@
    "possible_error": "影響 Tc 與功率",
    "future_verification": "實測熱水進出水溫、流量與冷凝壓力",
    "sensitivity": true,
-   "notes": ""
+   "notes": "第五份報告 §9：選型工況（1.333 kg/s）以 Q/ΔT_lm 反推約 3790 W/K，ΔT_lm 重算與轉錄值差 0.12 %；但模型值用於 0.7608 kg/s，不是同一工況，數值相近不構成驗證。"
   },
   {
    "assumption_id": "A-FCU-UA",
@@ -1097,6 +1120,32 @@
    "future_verification": "量測或取得型錄",
    "sensitivity": false,
    "notes": ""
+  },
+  {
+   "assumption_id": "A-FCU-DRYCOIL",
+   "name": "FCU 乾盤管模型適用條件",
+   "symbol": "T_w,in ≥ T_dp,in",
+   "unit": "—",
+   "basis": "direct",
+   "data_category": "L",
+   "status": "partially_confirmed",
+   "value": null,
+   "value_text": "進水溫度不低於進風露點時才視為乾盤管；低於露點時盤管可能部分或全部結露，乾盤管顯熱模型超出適用範圍",
+   "range_low": null,
+   "range_high": null,
+   "range_basis": "",
+   "parameter_ids": [],
+   "reference_ids": [
+    "REF-ENERGYPLUS-COILS"
+   ],
+   "locator": "Coil:Cooling:Water，Detailed Mode Analysis 的模式判定條件（Dewpoint Air vs Water Inlet Temperature）",
+   "applicable_conditions": "冰水盤管；以進水溫度作為盤管最低表面溫度的保守估計",
+   "rationale": "本模型沒有盤管表面溫度模型，採用與 EnergyPlus 詳細模式相同的保守判定；不足以計算部分濕盤管的潛熱",
+   "condition_difference": "",
+   "possible_error": "保守判定可能把實際上仍為乾盤管的工況標為超出範圍（表面溫度高於進水溫度）",
+   "future_verification": "量測 FCU 進出風乾球、濕球或露點溫度與凝結水量；或取得 FCU 型錄的濕盤管能力表",
+   "sensitivity": false,
+   "notes": "濕盤管（焓差法）屬第二階段擴充；本階段只揭露適用範圍。"
   }
  ]
 }

@@ -452,6 +452,10 @@ def results_analysis(ctx: ReportContext) -> str:
     c03 = o.get("C03")
     if c03 is not None and "suction_line" in c03.raw:
         L += ["## 3. 管路（C03）", ""]
+        cp = c03.results.get("coupling") or {}
+        if cp:
+            L += ["**管路與冷凍循環的耦合狀態：**", "", f"- 計算依據：{cp['source_case']}。", *[f"- {cp[k]}" for k in
+                  ("cycle_pressure_drop", "not_c05", "cop_effect", "water_flow", "phase2")], ""]
         rows = []
         for key, label in (("liquid_line", "液管 RL-01"), ("suction_line", "吸氣管 RS-01"), ("discharge_line", "排氣管 RD-01"),
                            ("chilled_water_line", "冰水管 WC-01")):

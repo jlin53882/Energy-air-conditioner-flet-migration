@@ -65,8 +65,13 @@ class PipingTab(EngineeringTab):
         infeasible = r.get("suction_sizing_infeasible", {})
         scan = [[p["scenario"], _q("length_m", p["length_m"]), p["diameter_label"], _q("velocity_m_s", p["velocity_m_s"]),
                  _q("dp_total_pa", p["dp_total_pa"]), _q("mass_kg", p["mass_kg"])] for p in r.get("suction_scan", [])]
+        cp = r.get("coupling") or {}
+        coupling = card("管路與冷凍循環的耦合狀態", caption(f"計算依據：{cp.get('source_case', '—')}"),
+                        *[caption("・" + cp[k]) for k in ("cycle_pressure_drop", "not_c05", "cop_effect", "water_flow") if cp.get(k)],
+                        icon=ft.Icons.LINK_OFF) if cp else caption("")
         return [
             *head,
+            coupling,
             card("管段計算結果", PagedTable(["管段", "ID", "截面積", "內容積", "流速", "Re", "流態", "f", "摩擦 Δp", "局部 Δp", "高差 Δp", "總 Δp", "ΔT_sat"],
                                          rows, [100, 50, 85, 85, 72, 68, 80, 52, 78, 74, 74, 74, 70]),
                  warnings_block(sorted(set(warns))), icon=ft.Icons.LINEAR_SCALE),
