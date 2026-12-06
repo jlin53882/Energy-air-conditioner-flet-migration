@@ -207,4 +207,3 @@ class OverviewTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         return [self._case_management(), self._run_card(), self._key_results(), self._diagram(), self._equipment()]
-

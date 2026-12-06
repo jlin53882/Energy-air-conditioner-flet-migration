@@ -237,4 +237,3 @@ class EngineeringWorkspaceView(ft.Column):
             page.run_task(loop)
         except (RuntimeError, AttributeError):
             pass
-

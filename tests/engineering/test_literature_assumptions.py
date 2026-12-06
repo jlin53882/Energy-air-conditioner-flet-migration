@@ -366,3 +366,11 @@ def _find_button(controls, label):
         if content is not None and hasattr(content, "__dict__"):
             stack.append(content)
     raise AssertionError(f"找不到按鈕 {label}")
+
+
+def test_generated_text_outputs_pass_whitespace_check():
+    """入庫的參考執行要通過 CI 的 ``git diff --check``：報告無行尾空白、單一換行結尾；CSV 用 LF。"""
+    from infrastructure.engineering_reports.writer import normalize_text, tank_csv
+
+    assert normalize_text("a  \n- 引擎 \n\n\n") == "a\n- 引擎\n"
+    assert "\r" not in tank_csv({})

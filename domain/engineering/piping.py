@@ -487,4 +487,3 @@ def saturation_temperature_drop(properties: TracedPropertyProvider, *, fluid: st
         return t_in - t_out
 
     return drop
-

@@ -538,4 +538,3 @@ def fcu_dry_coil(*, ua_w_k: float, air_flow_kg_s: float, air_cp_j_kgk: float, ai
                             "盤管表面可能結露；乾盤管模型未計潛熱，總熱量可能被低估（條件式估計）")
             trace.note("FCU 濕盤管警示", warnings[-1], warnings=warnings[-1:])
     return FcuDryCoilResult(q, t_air, t_w, eps, ntu, c_a, c_w, valid, tuple(warnings))
-

@@ -83,10 +83,21 @@ def dump_json(payload: Any) -> str:
     return json.dumps(to_jsonable(payload), ensure_ascii=False, indent=1, allow_nan=False)
 
 
+def normalize_text(text: str) -> str:
+    """去除行尾空白並以單一換行結尾（入庫的參考執行須通過 ``git diff --check``）。
+
+參數：
+    text: 文字。
+
+回傳：
+    正規化後的文字。"""
+    return "\n".join(line.rstrip() for line in text.splitlines()).rstrip("\n") + "\n"
+
+
 def sensitivity_csv(outcomes: Mapping[str, Any]) -> str:
     """敏感度點 CSV。"""
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = csv.writer(buf, lineterminator="\n")
     w.writerow(["mode", "variable", "value", "success", "reason", "metric", "metric_value"])
     c07 = outcomes.get("C07")
     for key in ("operating_point", "design_point"):
@@ -105,7 +116,7 @@ def sensitivity_csv(outcomes: Mapping[str, Any]) -> str:
 def tank_csv(outcomes: Mapping[str, Any]) -> str:
     """水桶時間序列 CSV。"""
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = csv.writer(buf, lineterminator="\n")
     w.writerow(["series", "time_s", "temperature_c", "analytic_c"])
     c06 = outcomes.get("C06")
     for key in ("demo", "from_operating_point"):
@@ -186,7 +197,7 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
                                "warnings": list(fig_warnings), "pdf_stats": {}}
     for stem, (title, builder) in DOCUMENTS.items():
         say(f"報告：{title}")
-        md = builder(ctx)
+        md = normalize_text(builder(ctx))
         md_path = rep_dir / f"{stem}.md"
         atomic_write(md_path, md)
         written["reports"][stem] = {"markdown": str(md_path)}
