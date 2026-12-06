@@ -1,0 +1,66 @@
+{
+ "run_dir": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1",
+ "figures": {
+  "C01_ph": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C01_ph.png",
+  "C01_ts": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C01_ts.png",
+  "C03_scan": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C03_scan.png",
+  "C04_inventory": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C04_inventory.png",
+  "C05_cop": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C05_cop.png",
+  "C06_tank": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C06_tank.png",
+  "C07_tornado": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C07_tornado.png",
+  "C07_design": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/figures/C07_design.png"
+ },
+ "reports": {
+  "01_工程模型說明書": {
+   "markdown": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/01_工程模型說明書.md",
+   "pdf": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/01_工程模型說明書.pdf"
+  },
+  "02_完整工程演算書": {
+   "markdown": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/02_完整工程演算書.md",
+   "pdf": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/02_完整工程演算書.pdf"
+  },
+  "03_模型驗證報告": {
+   "markdown": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/03_模型驗證報告.md",
+   "pdf": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/03_模型驗證報告.pdf"
+  },
+  "04_模型結果與初步改善分析": {
+   "markdown": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/04_模型結果與初步改善分析.md",
+   "pdf": "/home/user/Energy-air-conditioner-flet-migration/outputs/engineering_phase1/reference_phase1/reports/04_模型結果與初步改善分析.pdf"
+  }
+ },
+ "warnings": [],
+ "pdf_stats": {
+  "01_工程模型說明書": {
+   "formula_images": 57,
+   "formula_text": 0,
+   "images": 0,
+   "missing_images": 0,
+   "tables": 3,
+   "unrenderable_chars": 0
+  },
+  "02_完整工程演算書": {
+   "formula_images": 347,
+   "formula_text": 0,
+   "images": 0,
+   "missing_images": 0,
+   "tables": 1076,
+   "unrenderable_chars": 0
+  },
+  "03_模型驗證報告": {
+   "formula_images": 0,
+   "formula_text": 0,
+   "images": 0,
+   "missing_images": 0,
+   "tables": 26,
+   "unrenderable_chars": 0
+  },
+  "04_模型結果與初步改善分析": {
+   "formula_images": 0,
+   "formula_text": 0,
+   "images": 8,
+   "missing_images": 0,
+   "tables": 11,
+   "unrenderable_chars": 0
+  }
+ }
+}

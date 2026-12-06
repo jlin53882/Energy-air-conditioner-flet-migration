@@ -1,0 +1,3049 @@
+{
+ "schema_version": "engineering-verification/1.0",
+ "metadata": {
+  "run_id": "reference_phase1",
+  "created_utc": "2026-12-06T01:20:06Z",
+  "git_commit": "11d5eb5f2cc58836ad482a3ffdb6e807b9af9a38",
+  "model_version": "engineering-phase1/1.0",
+  "python": "3.13.18",
+  "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+  "dependencies": {
+   "CoolProp": "8.0.0",
+   "numpy": "2.5.3",
+   "scipy": "1.18.1",
+   "sympy": "1.14.0",
+   "matplotlib": "3.11.2",
+   "reportlab": "4.5.1",
+   "flet": "1.0.0"
+  },
+  "property_engine": "CoolProp 8.0.0（HEOS 後端，經 ThermodynamicStateService）",
+  "input_fingerprint": "675fe6938be10e5f32c0158fcbdf3a1c2a5f3fa6123ccc774f96a730b8b39cdb",
+  "case_fingerprints": {
+   "C01": "703f16778d95eac9b3cce5803b8fa6c13869b606d6e09d1d9fae676f6cae585e",
+   "C02": "f9fe43ecdaedc8e1200ae91c9bf9582d30c730b0b36e9ce55f868b84d247f94e",
+   "C03": "48ec0868030a62f25e04c5bcf1f7a4b153517006f81e5faa8cadb453e73ac650",
+   "C04": "8f50a55c9a39a2ba8c8343983ab1c019c6acd20ed75b013f101fa8d55b7845d9",
+   "C05": "62ba74c0bd2cd15953189fc212d4f9eb6ed08b55049e618860a4e32d64820ecf",
+   "C06": "190a3b45af8b78828b16b773b736dbd77c99d3ef62a5548e3faf533582352160",
+   "C07": "e6fa3a77dba682e80e2c44a2fe41ba6ddb3e81a7bbab78be2bb8b352a3a2d230",
+   "C08": "19b9756390cf68cd154a97b44d0143c3e405dc2b53e6d4a2a17e7fa2682c3cc1"
+  },
+  "command": "uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run"
+ },
+ "summary": {
+  "by_id": {
+   "V01": {
+    "pass": 4,
+    "fail": 0,
+    "pending": 2
+   },
+   "V02": {
+    "pass": 5,
+    "fail": 0,
+    "pending": 0
+   },
+   "V03": {
+    "pass": 1,
+    "fail": 0,
+    "pending": 0
+   },
+   "V04": {
+    "pass": 1,
+    "fail": 0,
+    "pending": 0
+   },
+   "V05": {
+    "pass": 2,
+    "fail": 0,
+    "pending": 0
+   },
+   "V06": {
+    "pass": 1,
+    "fail": 0,
+    "pending": 0
+   },
+   "V07": {
+    "pass": 1,
+    "fail": 0,
+    "pending": 0
+   },
+   "V08": {
+    "pass": 2,
+    "fail": 0,
+    "pending": 0
+   },
+   "V09": {
+    "pass": 6,
+    "fail": 0,
+    "pending": 0
+   },
+   "V10": {
+    "pass": 2,
+    "fail": 0,
+    "pending": 0
+   },
+   "V11": {
+    "pass": 2,
+    "fail": 0,
+    "pending": 1
+   },
+   "V12": {
+    "pass": 3,
+    "fail": 0,
+    "pending": 0
+   },
+   "V13": {
+    "pass": 6,
+    "fail": 0,
+    "pending": 0
+   },
+   "V14": {
+    "pass": 7,
+    "fail": 0,
+    "pending": 0
+   },
+   "V15": {
+    "pass": 3,
+    "fail": 0,
+    "pending": 0
+   },
+   "V16": {
+    "pass": 1,
+    "fail": 0,
+    "pending": 0
+   },
+   "V17": {
+    "pass": 5,
+    "fail": 0,
+    "pending": 0
+   },
+   "V18": {
+    "pass": 5,
+    "fail": 0,
+    "pending": 0
+   },
+   "V19": {
+    "pass": 11,
+    "fail": 0,
+    "pending": 0
+   },
+   "V20": {
+    "pass": 13,
+    "fail": 0,
+    "pending": 0
+   },
+   "V21": {
+    "pass": 12,
+    "fail": 0,
+    "pending": 0
+   },
+   "V22": {
+    "pass": 2,
+    "fail": 0,
+    "pending": 0
+   }
+  },
+  "missing": [],
+  "total": 98,
+  "pass": 95,
+  "fail": 0,
+  "pending": 3
+ },
+ "rows": [
+  {
+   "verification_id": "V01",
+   "case_id": "全域",
+   "item": "物性及參考基準",
+   "check": "ASHRAE 基準：−40 °C 飽和液 h = 0",
+   "formula_source": "ASHRAE 參考基準定義",
+   "known_inputs": {
+    "T": 233.15,
+    "Q": 0
+   },
+   "assumptions": "",
+   "method": "基準定義（與軟體無關）",
+   "expected": 0.0,
+   "model": 5.93008674045765e-12,
+   "unit": "J/kg",
+   "tolerance_abs": 0.001,
+   "tolerance_rel": null,
+   "tolerance_basis": "J/kg 級",
+   "verification_type": "物理（定義）",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 5.93008674045765e-12,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V01",
+   "case_id": "全域",
+   "item": "物性及參考基準",
+   "check": "IIR 基準：0 °C 飽和液 h = 200 kJ/kg",
+   "formula_source": "IIR 參考基準定義",
+   "known_inputs": {
+    "T": 273.15,
+    "Q": 0
+   },
+   "assumptions": "",
+   "method": "基準定義",
+   "expected": 200000.0,
+   "model": 200000.0,
+   "unit": "J/kg",
+   "tolerance_abs": 0.001,
+   "tolerance_rel": null,
+   "tolerance_basis": "J/kg 級",
+   "verification_type": "物理（定義）",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V01",
+   "case_id": "全域",
+   "item": "物性及參考基準",
+   "check": "IIR 基準：0 °C 飽和液 s = 1 kJ/(kg·K)",
+   "formula_source": "IIR 參考基準定義",
+   "known_inputs": {
+    "T": 273.15,
+    "Q": 0
+   },
+   "assumptions": "",
+   "method": "基準定義",
+   "expected": 1000.0,
+   "model": 1000.0000000000002,
+   "unit": "J/(kg·K)",
+   "tolerance_abs": 1e-06,
+   "tolerance_rel": null,
+   "tolerance_basis": "定義值",
+   "verification_type": "物理（定義）",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.2737367544323206e-13,
+   "rel_error": 2.2737367544323206e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V01",
+   "case_id": "全域",
+   "item": "物性及參考基準",
+   "check": "R410A 5 °C 露點壓力（CoolProp 值 933176 Pa）",
+   "formula_source": "CoolProp HEOS",
+   "known_inputs": {
+    "inputs": "[('T', 278.15), ('Q', 1.0)]"
+   },
+   "assumptions": "",
+   "method": "需與可核對的物性表（ASHRAE Handbook／NIST REFPROP 輸出）比對",
+   "expected": null,
+   "model": 933176.1684178826,
+   "unit": "Pa",
+   "tolerance_abs": null,
+   "tolerance_rel": 0.001,
+   "tolerance_basis": "物性表讀值精度",
+   "verification_type": "物理（物性）",
+   "independence": "待驗證",
+   "status": "pending",
+   "reason": "本階段未取得可引用的獨立物性表；不以記憶數值充當參考",
+   "abs_error": null,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V01",
+   "case_id": "全域",
+   "item": "物性及參考基準",
+   "check": "R410A 60 °C 泡點壓力（CoolProp 值 3.84265e+06 Pa）",
+   "formula_source": "CoolProp HEOS",
+   "known_inputs": {
+    "inputs": "[('T', 333.15), ('Q', 0.0)]"
+   },
+   "assumptions": "",
+   "method": "需與可核對的物性表（ASHRAE Handbook／NIST REFPROP 輸出）比對",
+   "expected": null,
+   "model": 3842649.258555244,
+   "unit": "Pa",
+   "tolerance_abs": null,
+   "tolerance_rel": 0.001,
+   "tolerance_basis": "物性表讀值精度",
+   "verification_type": "物理（物性）",
+   "independence": "待驗證",
+   "status": "pending",
+   "reason": "本階段未取得可引用的獨立物性表；不以記憶數值充當參考",
+   "abs_error": null,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V01",
+   "case_id": "全域",
+   "item": "物性及參考基準",
+   "check": "焓差與參考基準無關：h_g(5 °C) − h_l(60 °C)，ASHRAE vs IIR",
+   "formula_source": "參考基準只平移焓的零點",
+   "known_inputs": {
+    "T_dew": 278.15,
+    "T_bub": 333.15
+   },
+   "assumptions": "同一物性引擎內的基準一致性；不驗證物性絕對值",
+   "method": "兩種基準各算一次焓差",
+   "expected": 114331.3650097379,
+   "model": 114331.3650097379,
+   "unit": "J/kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-08,
+   "tolerance_basis": "CoolProp 基準平移後的數值一致性",
+   "verification_type": "物理（定義）",
+   "independence": "Trace／內部一致性（非獨立驗證）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V02",
+   "case_id": "C01-D",
+   "item": "冷凍循環",
+   "check": "冷凍效果 q_e = h1 − h4",
+   "formula_source": "能量守恆（穩流）",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接相減",
+   "expected": 133415.4999545351,
+   "model": 133415.4999545351,
+   "unit": "J/kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V02",
+   "case_id": "C01-D",
+   "item": "冷凍循環",
+   "check": "壓縮功 w = h2 − h1",
+   "formula_source": "能量守恆（絕熱壓縮）",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接相減",
+   "expected": 57273.469444937014,
+   "model": 57273.469444937014,
+   "unit": "J/kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V02",
+   "case_id": "C01-D",
+   "item": "冷凍循環",
+   "check": "排熱 q_c = h2 − h3",
+   "formula_source": "能量守恆",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接相減",
+   "expected": 190688.96939947212,
+   "model": 190688.96939947212,
+   "unit": "J/kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V02",
+   "case_id": "C01-D",
+   "item": "冷凍循環",
+   "check": "COP_cooling = (h1 − h4)/(h2 − h1)",
+   "formula_source": "COP 定義",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接相除",
+   "expected": 2.3294467970514936,
+   "model": 2.3294467970514936,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V02",
+   "case_id": "C01-D",
+   "item": "冷凍循環",
+   "check": "COP_heating = (h2 − h3)/(h2 − h1)",
+   "formula_source": "COP 定義",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接相除",
+   "expected": 3.3294467970514936,
+   "model": 3.3294467970514936,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V03",
+   "case_id": "C01-D",
+   "item": "等熵效率",
+   "check": "h2 = h1 + (h2s − h1)/η_is",
+   "formula_source": "等熵效率定義",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2s": 326385.35239716026,
+    "η_is": 0.7
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接代入",
+   "expected": 343567.3932306414,
+   "model": 343567.3932306414,
+   "unit": "J/kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V04",
+   "case_id": "C02",
+   "item": "壓縮機質量流率",
+   "check": "ṁ_r = ρ_s·V_d·N·η_v",
+   "formula_source": "容積式壓縮機定義",
+   "known_inputs": {
+    "ρ_s": 34.57268748692573,
+    "V_d [m³/rev]": 4.9e-05,
+    "N [rev/s]": 60.0,
+    "η_v": 0.95
+   },
+   "assumptions": "N = f × k_rev（k_rev = 1 為示範，未含轉差）",
+   "method": "單位：kg/m³ × m³/rev × rev/s = kg/s",
+   "expected": 0.09656151615098356,
+   "model": 0.09656151615098356,
+   "unit": "kg/s",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學／單位",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V05",
+   "case_id": "C02",
+   "item": "壓縮機功率",
+   "check": "W_r = ṁ_r (h2 − h1)",
+   "formula_source": "冷媒側功率",
+   "known_inputs": {
+    "ṁ_r": 0.09656151615098356,
+    "h2": 343567.39323083125,
+    "h1": 286293.92378570436
+   },
+   "assumptions": "",
+   "method": "直接相乘",
+   "expected": 5530.413044848483,
+   "model": 5530.413044848483,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V05",
+   "case_id": "C02",
+   "item": "壓縮機功率",
+   "check": "P_el = W_r / η_em",
+   "formula_source": "電功率邊界（含馬達與驅動損失）",
+   "known_inputs": {
+    "W_r": 5530.413044848483,
+    "η_em": 0.85
+   },
+   "assumptions": "η_em 為示範值；冷媒側功率 ≠ 電功率",
+   "method": "直接相除",
+   "expected": 6506.368288057039,
+   "model": 6506.368288057039,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V06",
+   "case_id": "C01-D",
+   "item": "蒸發器冷媒側",
+   "check": "Q_e = ṁ_r (h1 − h4)",
+   "formula_source": "蒸發器冷媒側能量帳",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接相乘",
+   "expected": 9605.915996726526,
+   "model": 9605.915996726526,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V07",
+   "case_id": "C02",
+   "item": "蒸發器水側",
+   "check": "evaporator 水側 Q = ṁ_w c_p |ΔT|",
+   "formula_source": "水側能量帳",
+   "known_inputs": {
+    "C": 2595.32,
+    "T_out（由模型出水溫度）": 281.94342359031924
+   },
+   "assumptions": "",
+   "method": "以模型出水溫度回算水側熱量",
+   "expected": 8322.091887572607,
+   "model": 8322.091887572578,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.9103830456733704e-11,
+   "rel_error": 3.4971772542183172e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V08",
+   "case_id": "C01-D",
+   "item": "冷凝器排熱",
+   "check": "Q_c = ṁ_r (h2 − h3)",
+   "formula_source": "冷凝器冷媒側能量帳",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "以模型輸出的狀態點焓值為固定輸入：驗證工程算式，不驗證 CoolProp 物性",
+   "method": "直接相乘",
+   "expected": 13729.60579676199,
+   "model": 13729.60579676199,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V08",
+   "case_id": "C02",
+   "item": "冷凝器排熱",
+   "check": "condenser 水側 Q = ṁ_w c_p |ΔT|",
+   "formula_source": "水側能量帳",
+   "known_inputs": {
+    "C": 3184.7088000000003,
+    "T_out（由模型出水溫度）": 316.6289875440597
+   },
+   "assumptions": "",
+   "method": "以模型出水溫度回算水側熱量",
+   "expected": 11079.56224665747,
+   "model": 11079.562246657559,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 8.913048077374697e-11,
+   "rel_error": 8.044585046727476e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V09",
+   "case_id": "C02",
+   "item": "LMTD、UA、ε-NTU",
+   "check": "evaporator ε = 1 − exp(−UA/C)、Q = ε C ΔT_max",
+   "formula_source": "ε-NTU（C_r = 0，一側等溫相變）",
+   "known_inputs": {
+    "UA": 1590.0,
+    "C": 2595.32,
+    "T_in": 285.15,
+    "T_ref": 278.15
+   },
+   "assumptions": "相變側等溫；過熱／過冷區未分段",
+   "method": "解析式直接計算",
+   "expected": 8322.091887572578,
+   "model": 8322.091887572578,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V09",
+   "case_id": "C02",
+   "item": "LMTD、UA、ε-NTU",
+   "check": "evaporator 出水溫度",
+   "formula_source": "水側能量帳",
+   "known_inputs": {
+    "Q": 8322.091887572578,
+    "C": 2595.32
+   },
+   "assumptions": "",
+   "method": "T_out = T_in ∓ Q/C",
+   "expected": 281.94342359031924,
+   "model": 281.94342359031924,
+   "unit": "K",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V09",
+   "case_id": "C02",
+   "item": "LMTD、UA、ε-NTU",
+   "check": "condenser ε = 1 − exp(−UA/C)、Q = ε C ΔT_max",
+   "formula_source": "ε-NTU（C_r = 0，一側等溫相變）",
+   "known_inputs": {
+    "UA": 3790.0,
+    "C": 3184.7088000000003,
+    "T_in": 313.15,
+    "T_ref": 318.15
+   },
+   "assumptions": "相變側等溫；過熱／過冷區未分段",
+   "method": "解析式直接計算",
+   "expected": 11079.562246657559,
+   "model": 11079.562246657559,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V09",
+   "case_id": "C02",
+   "item": "LMTD、UA、ε-NTU",
+   "check": "condenser 出水溫度",
+   "formula_source": "水側能量帳",
+   "known_inputs": {
+    "Q": 11079.562246657559,
+    "C": 3184.7088000000003
+   },
+   "assumptions": "",
+   "method": "T_out = T_in ∓ Q/C",
+   "expected": 316.6289875440597,
+   "model": 316.6289875440597,
+   "unit": "K",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V09",
+   "case_id": "C02",
+   "item": "LMTD、UA、ε-NTU",
+   "check": "LMTD = (ΔT1 − ΔT2)/ln(ΔT1/ΔT2)",
+   "formula_source": "LMTD 定義",
+   "known_inputs": {
+    "ΔT1": 5.01,
+    "ΔT2": 2.5
+   },
+   "assumptions": "",
+   "method": "解析式",
+   "expected": 3.610756516162436,
+   "model": 3.610756516162436,
+   "unit": "K",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V09",
+   "case_id": "C02",
+   "item": "LMTD、UA、ε-NTU",
+   "check": "UA = Q/(F·LMTD)",
+   "formula_source": "UA 定義",
+   "known_inputs": {
+    "Q": 13780.0,
+    "LMTD": 3.610756516162436
+   },
+   "assumptions": "",
+   "method": "直接相除",
+   "expected": 3816.374750919395,
+   "model": 3816.374750919395,
+   "unit": "W/K",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V10",
+   "case_id": "C01-D",
+   "item": "等焓節流",
+   "check": "等焓節流 h4 = h3",
+   "formula_source": "節流絕熱、無功、動能忽略",
+   "known_inputs": {
+    "h3": 152878.42383116926
+   },
+   "assumptions": "模型以 (P_e, h3) 求狀態 4；比較 CoolProp 回算焓",
+   "method": "焓守恆",
+   "expected": 152878.42383116926,
+   "model": 152878.42383116926,
+   "unit": "J/kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-07,
+   "tolerance_basis": "CoolProp (P,H) 狀態回算的焓一致性 1e-7",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V10",
+   "case_id": "C02",
+   "item": "等焓節流",
+   "check": "節流後乾度：模型（CoolProp P,H） vs 槓桿法則",
+   "formula_source": "x = (h − h_l)/(h_g − h_l)",
+   "known_inputs": {
+    "h": 152878.42383116926,
+    "P": 933176.1684178826
+   },
+   "assumptions": "兩方法皆使用 CoolProp 飽和性質：驗證乾度公式，不驗證物性",
+   "method": "以飽和液／氣焓槓桿法則交叉核對",
+   "expected": 0.4069722304989223,
+   "model": 0.4069722304989223,
+   "unit": "—",
+   "tolerance_abs": 1e-06,
+   "tolerance_rel": null,
+   "tolerance_basis": "R410A 近共沸，溫度滑移小；絕對 1e-6",
+   "verification_type": "交叉方法",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V11",
+   "case_id": "C02",
+   "item": "水泵流量／功率",
+   "check": "水力功率 ρ g V̇ H",
+   "formula_source": "泵水力功率",
+   "known_inputs": {
+    "ρ": 1000.0,
+    "g": 9.80665,
+    "V̇": 0.00062,
+    "H": 13.65
+   },
+   "assumptions": "揚程為額定值，與此流量是否對應待核對",
+   "method": "直接相乘",
+   "expected": 82.99367894999999,
+   "model": 82.99367895,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 1.4210854715202004e-14,
+   "rel_error": 1.7122815731259984e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V11",
+   "case_id": "C02",
+   "item": "水泵流量／功率",
+   "check": "視在功率 √3·V·I",
+   "formula_source": "三相視在功率",
+   "known_inputs": {
+    "V_L": 209.5,
+    "I_L": 1.08
+   },
+   "assumptions": "這是視在功率；PF 未量測，實功率 = 未知",
+   "method": "直接相乘",
+   "expected": 391.8938157205342,
+   "model": 391.8938157205342,
+   "unit": "VA",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V11",
+   "case_id": "C02",
+   "item": "水泵流量／功率",
+   "check": "實功率 P = √3·V·I·PF",
+   "formula_source": "三相實功率",
+   "known_inputs": {
+    "PF": null
+   },
+   "assumptions": "PF 未量測",
+   "method": "需量測 PF 或功率計",
+   "expected": null,
+   "model": null,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": null,
+   "tolerance_basis": "—",
+   "verification_type": "實測",
+   "independence": "待驗證",
+   "status": "pending",
+   "reason": "功率因數未量測；模型輸出實功率為 None（未知），不以 PF = 1 補值",
+   "abs_error": null,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V12",
+   "case_id": "C02",
+   "item": "FCU 顯熱／潛熱",
+   "check": "FCU 全熱 ṁ_da (h_in − h_out)",
+   "formula_source": "濕空氣能量帳",
+   "known_inputs": {
+    "ṁ_da": 0.22,
+    "h_in": 67260.85131539812,
+    "h_out": 44356.22852819682
+   },
+   "assumptions": "驗證算式；濕空氣性質本身未獨立驗證",
+   "method": "以模型濕空氣焓（固定）直接計算",
+   "expected": 5039.017013184285,
+   "model": 5039.017013184285,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V12",
+   "case_id": "C02",
+   "item": "FCU 顯熱／潛熱",
+   "check": "凝結水 ṁ_da (W_in − W_out)",
+   "formula_source": "水分質量守恆",
+   "known_inputs": {
+    "W_in": 0.01571751997687307,
+    "W_out": 0.010518313087155413
+   },
+   "assumptions": "",
+   "method": "直接計算",
+   "expected": 0.001143825515737885,
+   "model": 0.001143825515737885,
+   "unit": "kg/s",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V12",
+   "case_id": "C02",
+   "item": "FCU 顯熱／潛熱",
+   "check": "全熱 = 顯熱 + 潛熱",
+   "formula_source": "分解恆等式",
+   "known_inputs": {
+    "Q_s": 2140.8651262406374,
+    "Q_l": 2898.1518869436477
+   },
+   "assumptions": "",
+   "method": "相加",
+   "expected": 5039.017013184285,
+   "model": 5039.017013184285,
+   "unit": "W",
+   "tolerance_abs": null,
+   "tolerance_rel": 0.02,
+   "tolerance_basis": "顯熱用 c_p,ma 近似，分解非嚴格恆等：允許 2 %",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V13",
+   "case_id": "C03",
+   "item": "管路流速及 Re",
+   "check": "RL-01 流速 ṁ/(ρA)",
+   "formula_source": "連續方程",
+   "known_inputs": {
+    "ṁ": 0.072,
+    "ρ": 880.800456319889,
+    "A": 4.93896849654322e-05
+   },
+   "assumptions": "",
+   "method": "直接計算",
+   "expected": 1.6550789282750356,
+   "model": 1.6550789282750356,
+   "unit": "m/s",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V13",
+   "case_id": "C03",
+   "item": "管路流速及 Re",
+   "check": "RL-01 Re（以模型 ρ、V 與回推 μ）",
+   "formula_source": "Re = ρVD/μ",
+   "known_inputs": {
+    "ρ": 880.800456319889,
+    "V": 1.6550789282750356,
+    "D": 0.00793
+   },
+   "assumptions": "",
+   "method": "代入一致性",
+   "expected": 146243.16142921022,
+   "model": 146243.16142921022,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "Trace／內部一致性（非獨立驗證）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V13",
+   "case_id": "C03",
+   "item": "管路流速及 Re",
+   "check": "RS-01 流速 ṁ/(ρA)",
+   "formula_source": "連續方程",
+   "known_inputs": {
+    "ṁ": 0.072,
+    "ρ": 34.57268748692573,
+    "A": 0.00022831720959504666
+   },
+   "assumptions": "",
+   "method": "直接計算",
+   "expected": 9.121383338713525,
+   "model": 9.121383338713525,
+   "unit": "m/s",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V13",
+   "case_id": "C03",
+   "item": "管路流速及 Re",
+   "check": "RS-01 Re（以模型 ρ、V 與回推 μ）",
+   "formula_source": "Re = ρVD/μ",
+   "known_inputs": {
+    "ρ": 34.57268748692573,
+    "V": 9.121383338713525,
+    "D": 0.01705
+   },
+   "assumptions": "",
+   "method": "代入一致性",
+   "expected": 428446.7678733109,
+   "model": 428446.7678733109,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "Trace／內部一致性（非獨立驗證）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V13",
+   "case_id": "C03",
+   "item": "管路流速及 Re",
+   "check": "WC-01 Re（以模型 ρ、V 與回推 μ）",
+   "formula_source": "Re = ρVD/μ",
+   "known_inputs": {
+    "ρ": 999.5470374660553,
+    "V": 1.1161827297453897,
+    "D": 0.0266
+   },
+   "assumptions": "",
+   "method": "代入一致性",
+   "expected": 24050.034075738353,
+   "model": 24050.034075738353,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "Trace／內部一致性（非獨立驗證）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V13",
+   "case_id": "C03",
+   "item": "管路流速及 Re",
+   "check": "§8.5 流速（Di 18 mm、ṁ 0.072、ρ 30）",
+   "formula_source": "連續方程",
+   "known_inputs": {
+    "D": 0.018,
+    "ṁ": 0.072,
+    "ρ": 30.0
+   },
+   "assumptions": "",
+   "method": "手算式",
+   "expected": 9.43140403507528,
+   "model": 9.43140403507528,
+   "unit": "m/s",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V14",
+   "case_id": "C03",
+   "item": "管路壓降",
+   "check": "RL-01 Δp = f(L/D)ρV²/2 + ΣK ρV²/2 + ρgΔz",
+   "formula_source": "Darcy-Weisbach + 局部損失 + 高差",
+   "known_inputs": {
+    "f": 0.01782078456134156,
+    "L": 5.0,
+    "D": 0.00793,
+    "ΣK": 3.0,
+    "Δz": 1.0
+   },
+   "assumptions": "以模型的 f 為輸入（f 另於下一列獨立核對）",
+   "method": "直接計算",
+   "expected": 25812.13174505673,
+   "model": 25812.131745056733,
+   "unit": "Pa",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 3.637978807091713e-12,
+   "rel_error": 1.4094065701444518e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V14",
+   "case_id": "C03",
+   "item": "管路壓降",
+   "check": "RL-01 Colebrook f（固定點迭代，獨立實作）",
+   "formula_source": "Colebrook-White",
+   "known_inputs": {
+    "Re": 146243.16142921022,
+    "ε/D": 0.0001891551071878941
+   },
+   "assumptions": "",
+   "method": "固定點迭代（初值 0.02）",
+   "expected": 0.01782078456134145,
+   "model": 0.01782078456134156,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-08,
+   "tolerance_basis": "迭代收斂容差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 1.0755285551056204e-16,
+   "rel_error": 6.03524806331344e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V14",
+   "case_id": "C03",
+   "item": "管路壓降",
+   "check": "RS-01 Δp = f(L/D)ρV²/2 + ΣK ρV²/2 + ρgΔz",
+   "formula_source": "Darcy-Weisbach + 局部損失 + 高差",
+   "known_inputs": {
+    "f": 0.014579831098121136,
+    "L": 5.0,
+    "D": 0.01705,
+    "ΣK": 2.0,
+    "Δz": 0.0
+   },
+   "assumptions": "以模型的 f 為輸入（f 另於下一列獨立核對）",
+   "method": "直接計算",
+   "expected": 9025.692375812096,
+   "model": 9025.692375812096,
+   "unit": "Pa",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V14",
+   "case_id": "C03",
+   "item": "管路壓降",
+   "check": "RS-01 Colebrook f（固定點迭代，獨立實作）",
+   "formula_source": "Colebrook-White",
+   "known_inputs": {
+    "Re": 428446.7678733109,
+    "ε/D": 8.797653958944282e-05
+   },
+   "assumptions": "",
+   "method": "固定點迭代（初值 0.02）",
+   "expected": 0.014579831098121738,
+   "model": 0.014579831098121136,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-08,
+   "tolerance_basis": "迭代收斂容差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 6.019490461639521e-16,
+   "rel_error": 4.1286421091771e-14,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V14",
+   "case_id": "C03",
+   "item": "管路壓降",
+   "check": "WC-01 Δp = f(L/D)ρV²/2 + ΣK ρV²/2 + ρgΔz",
+   "formula_source": "Darcy-Weisbach + 局部損失 + 高差",
+   "known_inputs": {
+    "f": 0.028381938666005968,
+    "L": 12.0,
+    "D": 0.0266,
+    "ΣK": 8.0,
+    "Δz": 0.0
+   },
+   "assumptions": "以模型的 f 為輸入（f 另於下一列獨立核對）",
+   "method": "直接計算",
+   "expected": 12953.532579593659,
+   "model": 12953.532579593659,
+   "unit": "Pa",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V14",
+   "case_id": "C03",
+   "item": "管路壓降",
+   "check": "WC-01 Colebrook f（固定點迭代，獨立實作）",
+   "formula_source": "Colebrook-White",
+   "known_inputs": {
+    "Re": 24050.034075738353,
+    "ε/D": 0.0016917293233082709
+   },
+   "assumptions": "",
+   "method": "固定點迭代（初值 0.02）",
+   "expected": 0.028381938666005604,
+   "model": 0.028381938666005968,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-08,
+   "tolerance_basis": "迭代收斂容差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 3.642919299551295e-16,
+   "rel_error": 1.2835343428863767e-14,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V14",
+   "case_id": "C03",
+   "item": "管路壓降",
+   "check": "§8.5 壓降（f 0.02、L 5、ΣK 2）",
+   "formula_source": "Darcy-Weisbach + ΣK",
+   "known_inputs": {
+    "f": 0.02,
+    "L": 5.0,
+    "ΣK": 2.0
+   },
+   "assumptions": "",
+   "method": "手算式",
+   "expected": 10081.156634921219,
+   "model": 10081.156634921219,
+   "unit": "Pa",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V15",
+   "case_id": "C03",
+   "item": "管路內容積",
+   "check": "RL-01 容積 πD²L/4",
+   "formula_source": "圓管幾何",
+   "known_inputs": {
+    "D": 0.00793,
+    "L": 5.0
+   },
+   "assumptions": "長度來源：C03.LIQ.L｜E 研究假設｜理論示範值（非實際配管／設備資料）｜未驗證",
+   "method": "直接計算",
+   "expected": 0.000246948424827161,
+   "model": 0.000246948424827161,
+   "unit": "m³",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V15",
+   "case_id": "C03",
+   "item": "管路內容積",
+   "check": "RS-01 容積 πD²L/4",
+   "formula_source": "圓管幾何",
+   "known_inputs": {
+    "D": 0.01705,
+    "L": 5.0
+   },
+   "assumptions": "長度來源：C03.SUC.L｜E 研究假設｜理論示範值（非實際配管／設備資料）｜未驗證",
+   "method": "直接計算",
+   "expected": 0.0011415860479752334,
+   "model": 0.0011415860479752334,
+   "unit": "m³",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V15",
+   "case_id": "C03",
+   "item": "管路內容積",
+   "check": "WC-01 容積 πD²L/4",
+   "formula_source": "圓管幾何",
+   "known_inputs": {
+    "D": 0.0266,
+    "L": 12.0
+   },
+   "assumptions": "長度來源：C03.CW.L｜E 研究假設｜理論示範值（非實際配管／設備資料）｜未驗證",
+   "method": "直接計算",
+   "expected": 0.006668595893921983,
+   "model": 0.006668595893921983,
+   "unit": "m³",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V16",
+   "case_id": "C04",
+   "item": "單相存量",
+   "check": "§8.5 液管存量 ρV",
+   "formula_source": "M = ρV",
+   "known_inputs": {
+    "ρ": 1000.0,
+    "V": 0.0002513274122871834
+   },
+   "assumptions": "",
+   "method": "手算式",
+   "expected": 0.2513274122871834,
+   "model": 0.2513274122871834,
+   "unit": "kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V17",
+   "case_id": "C04",
+   "item": "兩相空隙率與存量",
+   "check": "HEM α（x 0.2、ρ_l 1000、ρ_g 30）",
+   "formula_source": "α = 1/(1 + (1−x)/x · ρ_g/ρ_l)",
+   "known_inputs": {
+    "x": 0.2
+   },
+   "assumptions": "",
+   "method": "手算式（= 25/28）",
+   "expected": 0.8928571428571428,
+   "model": 0.8928571428571428,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V17",
+   "case_id": "C04",
+   "item": "兩相空隙率與存量",
+   "check": "ρ_mix = αρ_g + (1−α)ρ_l",
+   "formula_source": "空隙率平均",
+   "known_inputs": {
+    "α": 0.8928571428571428
+   },
+   "assumptions": "",
+   "method": "手算式（= 3750/28）",
+   "expected": 133.9285714285715,
+   "model": 133.9285714285715,
+   "unit": "kg/m³",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V17",
+   "case_id": "C04",
+   "item": "兩相空隙率與存量",
+   "check": "HEM 存量 ρ_mix V（V = 2 L）",
+   "formula_source": "M = ρV",
+   "known_inputs": {
+    "V": 0.002
+   },
+   "assumptions": "",
+   "method": "手算式",
+   "expected": 0.267857142857143,
+   "model": 0.267857142857143,
+   "unit": "kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V17",
+   "case_id": "C04",
+   "item": "兩相空隙率與存量",
+   "check": "端點 x = 0 → α = 0",
+   "formula_source": "極限",
+   "known_inputs": {
+    "x": 0
+   },
+   "assumptions": "",
+   "method": "極限值",
+   "expected": 0.0,
+   "model": 0.0,
+   "unit": "—",
+   "tolerance_abs": 1e-15,
+   "tolerance_rel": null,
+   "tolerance_basis": "精確端點",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V17",
+   "case_id": "C04",
+   "item": "兩相空隙率與存量",
+   "check": "端點 x = 1 → α = 1",
+   "formula_source": "極限",
+   "known_inputs": {
+    "x": 1
+   },
+   "assumptions": "",
+   "method": "極限值",
+   "expected": 1.0,
+   "model": 1.0,
+   "unit": "—",
+   "tolerance_abs": 1e-15,
+   "tolerance_rel": null,
+   "tolerance_basis": "精確端點",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V18",
+   "case_id": "C04",
+   "item": "系統冷媒存量",
+   "check": "inventory_complete_demo：已知小計 = Σ 已計入元件",
+   "formula_source": "分項加總",
+   "known_inputs": {
+    "已計入": 10,
+    "未計入": 0
+   },
+   "assumptions": "狀態 complete；未計入項目不以 0 填補",
+   "method": "重新加總",
+   "expected": 1.5758064251625594,
+   "model": 1.5758064251625594,
+   "unit": "kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V18",
+   "case_id": "C04",
+   "item": "系統冷媒存量",
+   "check": "inventory_partial_unknown：已知小計 = Σ 已計入元件",
+   "formula_source": "分項加總",
+   "known_inputs": {
+    "已計入": 9,
+    "未計入": 2
+   },
+   "assumptions": "狀態 partial；未計入項目不以 0 填補",
+   "method": "重新加總",
+   "expected": 1.2179375917721944,
+   "model": 1.2179375917721944,
+   "unit": "kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V18",
+   "case_id": "C04",
+   "item": "系統冷媒存量",
+   "check": "inventory_partial_bounded：已知小計 = Σ 已計入元件",
+   "formula_source": "分項加總",
+   "known_inputs": {
+    "已計入": 10,
+    "未計入": 1
+   },
+   "assumptions": "狀態 partial；未計入項目不以 0 填補",
+   "method": "重新加總",
+   "expected": 1.5758064251625594,
+   "model": 1.5758064251625594,
+   "unit": "kg",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V18",
+   "case_id": "C04",
+   "item": "系統冷媒存量",
+   "check": "蒸發器 分區容積閉合",
+   "formula_source": "Σ 分區 = 總容積",
+   "known_inputs": {
+    "detail": "Σ 分區容積 0.001 m³ vs 冷媒側有效內部容積 0.001 m³"
+   },
+   "assumptions": "",
+   "method": "重複／遺漏容積檢查",
+   "expected": 1.0,
+   "model": 1.0,
+   "unit": "—",
+   "tolerance_abs": 0.0,
+   "tolerance_rel": null,
+   "tolerance_basis": "布林",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V18",
+   "case_id": "C04",
+   "item": "系統冷媒存量",
+   "check": "冷凝器 分區容積閉合",
+   "formula_source": "Σ 分區 = 總容積",
+   "known_inputs": {
+    "detail": "Σ 分區容積 0.002 m³ vs 冷媒側有效內部容積 0.002 m³"
+   },
+   "assumptions": "",
+   "method": "重複／遺漏容積檢查",
+   "expected": 1.0,
+   "model": 1.0,
+   "unit": "—",
+   "tolerance_abs": 0.0,
+   "tolerance_rel": null,
+   "tolerance_basis": "布林",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C01-D",
+   "item": "質量／能量守恆",
+   "check": "循環能量殘差 Q_c − Q_e − W = 0",
+   "formula_source": "第一定律（絕熱邊界）",
+   "known_inputs": {
+    "h1": 286293.92378570436,
+    "h2": 343567.3932306414,
+    "h3": 152878.42383116926,
+    "h4": 152878.42383116926,
+    "ṁ_r": 0.072
+   },
+   "assumptions": "",
+   "method": "零值以絕對誤差判定",
+   "expected": 0.0,
+   "model": 0.0,
+   "unit": "W",
+   "tolerance_abs": 0.01372960579676199,
+   "tolerance_rel": null,
+   "tolerance_basis": "相對 Q_c 的 1e-6",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-AQ",
+   "item": "質量／能量守恆",
+   "check": "蒸發器水側能量帳 ṁ c_p ΔT = Q_e",
+   "formula_source": "能量守恆",
+   "known_inputs": {
+    "C_w": 2595.32
+   },
+   "assumptions": "",
+   "method": "以水溫差獨立計算",
+   "expected": 12609.835377755266,
+   "model": 12609.83537775529,
+   "unit": "W",
+   "tolerance_abs": 18.34173463556673,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.3646862246096134e-11,
+   "rel_error": 1.875271289251805e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-AQ",
+   "item": "質量／能量守恆",
+   "check": "冷媒循環 Q_c − Q_e − W_r = 0",
+   "formula_source": "第一定律",
+   "known_inputs": {},
+   "assumptions": "",
+   "method": "直接相減",
+   "expected": 0.0,
+   "model": -9.094947017729282e-13,
+   "unit": "W",
+   "tolerance_abs": 0.018341734635566726,
+   "tolerance_rel": null,
+   "tolerance_basis": "1e-6 Q_c",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 9.094947017729282e-13,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-AS",
+   "item": "質量／能量守恆",
+   "check": "蒸發器水側能量帳 ṁ c_p ΔT = Q_e",
+   "formula_source": "能量守恆",
+   "known_inputs": {
+    "C_w": 2595.32
+   },
+   "assumptions": "",
+   "method": "以水溫差獨立計算",
+   "expected": 12147.199808765632,
+   "model": 12147.199808765658,
+   "unit": "W",
+   "tolerance_abs": 17.733739035346638,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.546585164964199e-11,
+   "rel_error": 2.096438031032089e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-AS",
+   "item": "質量／能量守恆",
+   "check": "冷媒循環 Q_c − Q_e − W_r = 0",
+   "formula_source": "第一定律",
+   "known_inputs": {},
+   "assumptions": "",
+   "method": "直接相減",
+   "expected": 0.0,
+   "model": 0.0,
+   "unit": "W",
+   "tolerance_abs": 0.017733739035346634,
+   "tolerance_rel": null,
+   "tolerance_basis": "1e-6 Q_c",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-AS",
+   "item": "質量／能量守恆",
+   "check": "冰水桶整體穩態 ΣQ = 0",
+   "formula_source": "水桶能量守恆",
+   "known_inputs": {},
+   "assumptions": "",
+   "method": "獨立加總",
+   "expected": 0.0,
+   "model": -2.3646862246096134e-11,
+   "unit": "W",
+   "tolerance_abs": 17.733739035346638,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.3646862246096134e-11,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-WQ",
+   "item": "質量／能量守恆",
+   "check": "蒸發器水側能量帳 ṁ c_p ΔT = Q_e",
+   "formula_source": "能量守恆",
+   "known_inputs": {
+    "C_w": 2595.32
+   },
+   "assumptions": "",
+   "method": "以水溫差獨立計算",
+   "expected": 14477.120702936794,
+   "model": 14477.120702936785,
+   "unit": "W",
+   "tolerance_abs": 18.957740731909933,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 9.094947017729282e-12,
+   "rel_error": 6.282289969361313e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-WQ",
+   "item": "質量／能量守恆",
+   "check": "冷媒循環 Q_c − Q_e − W_r = 0",
+   "formula_source": "第一定律",
+   "known_inputs": {},
+   "assumptions": "",
+   "method": "直接相減",
+   "expected": 0.0,
+   "model": -1.8189894035458565e-12,
+   "unit": "W",
+   "tolerance_abs": 0.018957740731909933,
+   "tolerance_rel": null,
+   "tolerance_basis": "1e-6 Q_c",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 1.8189894035458565e-12,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-WS",
+   "item": "質量／能量守恆",
+   "check": "蒸發器水側能量帳 ṁ c_p ΔT = Q_e",
+   "formula_source": "能量守恆",
+   "known_inputs": {
+    "C_w": 2595.32
+   },
+   "assumptions": "",
+   "method": "以水溫差獨立計算",
+   "expected": 12750.891984137032,
+   "model": 12750.89198413696,
+   "unit": "W",
+   "tolerance_abs": 17.799415014898077,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 7.09405867382884e-11,
+   "rel_error": 5.563578361932896e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-WS",
+   "item": "質量／能量守恆",
+   "check": "冷媒循環 Q_c − Q_e − W_r = 0",
+   "formula_source": "第一定律",
+   "known_inputs": {},
+   "assumptions": "",
+   "method": "直接相減",
+   "expected": 0.0,
+   "model": 0.0,
+   "unit": "W",
+   "tolerance_abs": 0.017799415014898075,
+   "tolerance_rel": null,
+   "tolerance_basis": "1e-6 Q_c",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V19",
+   "case_id": "C05-WS",
+   "item": "質量／能量守恆",
+   "check": "冰水桶整體穩態 ΣQ = 0",
+   "formula_source": "水桶能量守恆",
+   "known_inputs": {},
+   "assumptions": "",
+   "method": "獨立加總",
+   "expected": 0.0,
+   "model": -2.000888343900442e-11,
+   "unit": "W",
+   "tolerance_abs": 17.799415014898077,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "物理",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.000888343900442e-11,
+   "rel_error": null,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-AQ",
+   "item": "循環、主機、系統 COP",
+   "check": "循環 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12609.83537775529,
+    "分母": 5731.89925781144,
+    "未含": []
+   },
+   "assumptions": "狀態 complete；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 2.199940161294808,
+   "model": 2.199940161294808,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-AQ",
+   "item": "循環、主機、系統 COP",
+   "check": "主機 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12609.83537775529,
+    "分母": 6743.4108915428715,
+    "未含": [
+     "P_fan,out 室外風機"
+    ]
+   },
+   "assumptions": "狀態 partial；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 1.8699491371005865,
+   "model": 1.8699491371005865,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-AQ",
+   "item": "循環、主機、系統 COP",
+   "check": "系統 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 10243.223419241236,
+    "分母": 7076.525891542871,
+    "未含": [
+     "P_fan,out 室外風機",
+     "P_fan,FCU FCU 風機"
+    ]
+   },
+   "assumptions": "狀態 partial；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 1.4474932440341768,
+   "model": 1.4474932440341768,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-AS",
+   "item": "循環、主機、系統 COP",
+   "check": "循環 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12147.199808765658,
+    "分母": 5586.539226580979,
+    "未含": []
+   },
+   "assumptions": "狀態 complete；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 2.1743693754030744,
+   "model": 2.1743693754030744,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-AS",
+   "item": "循環、主機、系統 COP",
+   "check": "主機 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12147.199808765658,
+    "分母": 6572.3990900952695,
+    "未含": [
+     "P_fan,out 室外風機"
+    ]
+   },
+   "assumptions": "狀態 partial；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 1.8482139690926132,
+   "model": 1.8482139690926132,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-AS",
+   "item": "循環、主機、系統 COP",
+   "check": "系統 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12045.017540919693,
+    "分母": 6905.514090095269,
+    "未含": [
+     "P_fan,out 室外風機",
+     "P_fan,FCU FCU 風機"
+    ]
+   },
+   "assumptions": "狀態 partial；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 1.7442608014074037,
+   "model": 1.7442608014074037,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-WQ",
+   "item": "循環、主機、系統 COP",
+   "check": "循環 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 14477.120702936785,
+    "分母": 4480.62002897315,
+    "未含": []
+   },
+   "assumptions": "狀態 complete；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 3.2310529813559294,
+   "model": 3.2310529813559294,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-WQ",
+   "item": "循環、主機、系統 COP",
+   "check": "主機 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 14477.120702936785,
+    "分母": 5271.317681144882,
+    "未含": []
+   },
+   "assumptions": "狀態 complete；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 2.7463950341525396,
+   "model": 2.7463950341525396,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-WQ",
+   "item": "循環、主機、系統 COP",
+   "check": "系統 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 10243.223419241236,
+    "分母": 5937.547681144882,
+    "未含": [
+     "P_fan,FCU FCU 風機"
+    ]
+   },
+   "assumptions": "狀態 partial；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 1.7251606166918614,
+   "model": 1.7251606166918614,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-WS",
+   "item": "循環、主機、系統 COP",
+   "check": "循環 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12750.89198413696,
+    "分母": 5048.523030761116,
+    "未含": []
+   },
+   "assumptions": "狀態 complete；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 2.525667785695856,
+   "model": 2.525667785695856,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-WS",
+   "item": "循環、主機、系統 COP",
+   "check": "主機 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12750.89198413696,
+    "分母": 5939.438859718961,
+    "未含": []
+   },
+   "assumptions": "狀態 complete；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 2.1468176178414775,
+   "model": 2.1468176178414775,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-WS",
+   "item": "循環、主機、系統 COP",
+   "check": "系統 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 12647.890428537463,
+    "分母": 6605.66885971896,
+    "未含": [
+     "P_fan,FCU FCU 風機"
+    ]
+   },
+   "assumptions": "狀態 partial；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 1.914702461951078,
+   "model": 1.914702461951078,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V20",
+   "case_id": "C05-WS",
+   "item": "循環、主機、系統 COP",
+   "check": "雙效 COP = 分子／已知分母",
+   "formula_source": "COP 定義（邊界見說明）",
+   "known_inputs": {
+    "分子": 30535.46451105814,
+    "分母": 6605.66885971896,
+    "未含": [
+     "P_fan,FCU FCU 風機"
+    ]
+   },
+   "assumptions": "狀態 partial；含未知項時僅為部分邊界",
+   "method": "重新加總分母後相除",
+   "expected": 4.622615084032123,
+   "model": 4.622615084032123,
+   "unit": "—",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-AQ",
+   "item": "穩態求解",
+   "check": "代回：蒸發器 ε-NTU 熱量 vs 冷媒側 Q_e",
+   "formula_source": "R_evap = 0",
+   "known_inputs": {
+    "UA_e": 1590.0,
+    "C_w": 2595.32,
+    "T_in": 289.1287837716317,
+    "Te": 278.5222140729602
+   },
+   "assumptions": "",
+   "method": "以收斂的 Te 與水溫獨立重算 ε-NTU",
+   "expected": 12609.835377755291,
+   "model": 12609.83537775529,
+   "unit": "W",
+   "tolerance_abs": 18.34173463556673,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差 max(1 W, 1e-3 × Q)",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 1.8189894035458565e-12,
+   "rel_error": 1.4425163763475391e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-AQ",
+   "item": "穩態求解",
+   "check": "代回：冷凝器 ε-NTU 熱量 vs 冷媒側 Q_c",
+   "formula_source": "R_cond = 0",
+   "known_inputs": {
+    "UA_c": 1062.0,
+    "C": 1082.7578
+   },
+   "assumptions": "",
+   "method": "獨立重算",
+   "expected": 18341.73463556678,
+   "model": 18341.73463556673,
+   "unit": "W",
+   "tolerance_abs": 18.34173463556673,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 5.093170329928398e-11,
+   "rel_error": 2.7768204213641507e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-AQ",
+   "item": "穩態求解",
+   "check": "多初值收斂數",
+   "formula_source": "解唯一性篩查",
+   "known_inputs": {
+    "初值": 3
+   },
+   "assumptions": "不保證全域唯一；只篩查給定初值",
+   "method": "全部初值收斂且解相同",
+   "expected": 3.0,
+   "model": 3.0,
+   "unit": "個",
+   "tolerance_abs": 0.0,
+   "tolerance_rel": null,
+   "tolerance_basis": "全部收斂",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-AS",
+   "item": "穩態求解",
+   "check": "代回：蒸發器 ε-NTU 熱量 vs 冷媒側 Q_e",
+   "formula_source": "R_evap = 0",
+   "known_inputs": {
+    "UA_e": 1590.0,
+    "C_w": 2595.32,
+    "T_in": 287.1901398700724,
+    "Te": 276.9727089872993
+   },
+   "assumptions": "",
+   "method": "以收斂的 Te 與水溫獨立重算 ε-NTU",
+   "expected": 12147.19980876565,
+   "model": 12147.199808765658,
+   "unit": "W",
+   "tolerance_abs": 17.733739035346638,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差 max(1 W, 1e-3 × Q)",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 7.275957614183426e-12,
+   "rel_error": 5.98982294580596e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-AS",
+   "item": "穩態求解",
+   "check": "代回：冷凝器 ε-NTU 熱量 vs 冷媒側 Q_c",
+   "formula_source": "R_cond = 0",
+   "known_inputs": {
+    "UA_c": 1062.0,
+    "C": 1082.7578
+   },
+   "assumptions": "",
+   "method": "獨立重算",
+   "expected": 17733.739035346363,
+   "model": 17733.739035346636,
+   "unit": "W",
+   "tolerance_abs": 17.733739035346638,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.7284841053187847e-10,
+   "rel_error": 1.538583656768858e-14,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-AS",
+   "item": "穩態求解",
+   "check": "多初值收斂數",
+   "formula_source": "解唯一性篩查",
+   "known_inputs": {
+    "初值": 3
+   },
+   "assumptions": "不保證全域唯一；只篩查給定初值",
+   "method": "全部初值收斂且解相同",
+   "expected": 3.0,
+   "model": 3.0,
+   "unit": "個",
+   "tolerance_abs": 0.0,
+   "tolerance_rel": null,
+   "tolerance_basis": "全部收斂",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-WQ",
+   "item": "穩態求解",
+   "check": "代回：蒸發器 ε-NTU 熱量 vs 冷媒側 Q_e",
+   "formula_source": "R_evap = 0",
+   "known_inputs": {
+    "UA_e": 1590.0,
+    "C_w": 2595.32,
+    "T_in": 289.1287837716317,
+    "Te": 276.95157565021105
+   },
+   "assumptions": "",
+   "method": "以收斂的 Te 與水溫獨立重算 ε-NTU",
+   "expected": 14477.12070293678,
+   "model": 14477.120702936785,
+   "unit": "W",
+   "tolerance_abs": 18.957740731909933,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差 max(1 W, 1e-3 × Q)",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 5.4569682106375694e-12,
+   "rel_error": 3.7693739816167917e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-WQ",
+   "item": "穩態求解",
+   "check": "代回：冷凝器 ε-NTU 熱量 vs 冷媒側 Q_c",
+   "formula_source": "R_cond = 0",
+   "known_inputs": {
+    "UA_c": 3790.0,
+    "C": 3184.7088000000003
+   },
+   "assumptions": "",
+   "method": "獨立重算",
+   "expected": 18957.74073190991,
+   "model": 18957.740731909933,
+   "unit": "W",
+   "tolerance_abs": 18.957740731909933,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 2.1827872842550278e-11,
+   "rel_error": 1.1513963162187002e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-WQ",
+   "item": "穩態求解",
+   "check": "多初值收斂數",
+   "formula_source": "解唯一性篩查",
+   "known_inputs": {
+    "初值": 3
+   },
+   "assumptions": "不保證全域唯一；只篩查給定初值",
+   "method": "全部初值收斂且解相同",
+   "expected": 3.0,
+   "model": 3.0,
+   "unit": "個",
+   "tolerance_abs": 0.0,
+   "tolerance_rel": null,
+   "tolerance_basis": "全部收斂",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-WS",
+   "item": "穩態求解",
+   "check": "代回：蒸發器 ε-NTU 熱量 vs 冷媒側 Q_e",
+   "formula_source": "R_evap = 0",
+   "known_inputs": {
+    "UA_e": 1590.0,
+    "C_w": 2595.32,
+    "T_in": 286.54147761008744,
+    "Te": 275.8162603095857
+   },
+   "assumptions": "",
+   "method": "以收斂的 Te 與水溫獨立重算 ε-NTU",
+   "expected": 12750.891984136959,
+   "model": 12750.89198413696,
+   "unit": "W",
+   "tolerance_abs": 17.799415014898077,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差 max(1 W, 1e-3 × Q)",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 1.8189894035458565e-12,
+   "rel_error": 1.4265585543417764e-16,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-WS",
+   "item": "穩態求解",
+   "check": "代回：冷凝器 ε-NTU 熱量 vs 冷媒側 Q_c",
+   "formula_source": "R_cond = 0",
+   "known_inputs": {
+    "UA_c": 3790.0,
+    "C": 3184.7088000000003
+   },
+   "assumptions": "",
+   "method": "獨立重算",
+   "expected": 17799.41501489801,
+   "model": 17799.415014898077,
+   "unit": "W",
+   "tolerance_abs": 17.799415014898077,
+   "tolerance_rel": null,
+   "tolerance_basis": "求解驗收容差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 6.548361852765083e-11,
+   "rel_error": 3.678975880546715e-15,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V21",
+   "case_id": "C05-WS",
+   "item": "穩態求解",
+   "check": "多初值收斂數",
+   "formula_source": "解唯一性篩查",
+   "known_inputs": {
+    "初值": 3
+   },
+   "assumptions": "不保證全域唯一；只篩查給定初值",
+   "method": "全部初值收斂且解相同",
+   "expected": 3.0,
+   "model": 3.0,
+   "unit": "個",
+   "tolerance_abs": 0.0,
+   "tolerance_rel": null,
+   "tolerance_basis": "全部收斂",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V22",
+   "case_id": "C06",
+   "item": "水桶時間步進",
+   "check": "單步 Euler T1 = T0 + (Q_in − Q_out)Δt/(M c_p)",
+   "formula_source": "集總能量守恆",
+   "known_inputs": {
+    "T0": 280.15,
+    "Q_in": 9000.0,
+    "Q_out": 12000.0,
+    "Δt": 5.0,
+    "M": 160.0
+   },
+   "assumptions": "",
+   "method": "手算式（§10.1 示範 T1 ≈ 6.977604 °C）",
+   "expected": 280.12760391782126,
+   "model": 280.12760391782126,
+   "unit": "K",
+   "tolerance_abs": null,
+   "tolerance_rel": 1e-09,
+   "tolerance_basis": "同一輸入的浮點運算（相對 1e-9）",
+   "verification_type": "數學",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 0.0,
+   "rel_error": 0.0,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  },
+  {
+   "verification_id": "V22",
+   "case_id": "C06",
+   "item": "水桶時間步進",
+   "check": "最終溫度 vs 解析線性解",
+   "formula_source": "定熱流解析解",
+   "known_inputs": {
+    "t": 600.0
+   },
+   "assumptions": "",
+   "method": "解析解",
+   "expected": 277.4624701385571,
+   "model": 277.46247013855407,
+   "unit": "K",
+   "tolerance_abs": 1e-09,
+   "tolerance_rel": null,
+   "tolerance_basis": "浮點累積誤差",
+   "verification_type": "數值",
+   "independence": "獨立參考驗算（AI 產生，待人工核對）",
+   "status": "pass",
+   "reason": "",
+   "abs_error": 3.0127011996228248e-12,
+   "rel_error": 1.0858049371932591e-14,
+   "manual_check": {
+    "status": "未核對",
+    "stale": false
+   }
+  }
+ ]
+}
