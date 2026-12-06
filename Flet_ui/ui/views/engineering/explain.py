@@ -115,8 +115,12 @@ def info_button(ctx: TabContext, term_id: str | None) -> ft.Control:
         return ft.Container(width=0)
 
     def click(e: Any) -> None:
-        open_term_dialog(e.page if hasattr(e, "page") else None, term_id, ctx.session.assumption_book,
-                         full=ctx.session.display_mode == "full")
+        control = getattr(e, "control", None)
+        page = getattr(control, "page", None) if control is not None else None
+        if page is None:
+            ctx.notify("無法開啟說明視窗（頁面尚未就緒）。")
+            return
+        open_term_dialog(page, term_id, ctx.session.assumption_book, full=ctx.session.display_mode == "full")
 
     return ft.IconButton(ft.Icons.HELP_OUTLINE, icon_size=16, tooltip=f"說明：{TERMS[term_id].title}", on_click=click,
                          style=ft.ButtonStyle(padding=ft.Padding.all(2)), data=term_id)
@@ -133,19 +137,6 @@ def field_info(ctx: TabContext, key: str) -> ft.Control:
     控制項。"""
     entry = term_for_field(key)
     return info_button(ctx, entry.term_id if entry else None)
-
-
-def labelled(ctx: TabContext, label_text: str, term_id: str | None) -> ft.Row:
-    """名稱＋說明按鈕。
-
-參數：
-    ctx: 分頁共用環境。
-    label_text: 名稱。
-    term_id: 術語 ID。
-
-回傳：
-    ft.Row。"""
-    return ft.Row([text(label_text), info_button(ctx, term_id)], spacing=2, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
 
 def guide_card(tab_key: str, *, full: bool) -> ft.Control | None:
@@ -171,7 +162,7 @@ def guide_card(tab_key: str, *, full: bool) -> ft.Control | None:
 
 
 def interpretation_view(items: Sequence[Any], *, full: bool) -> ft.Control:
-    """結果解讀區塊（基礎：摘要、意義、適用性、下一步；完整：另含關係、已知、假設、問題、未確認、人工核對）。
+    """結果解讀區塊（基礎：摘要、意義、適用性、資料來源與假設、下一步；完整：另含關係、已知、假設、問題、未確認、人工核對）。
 
 參數：
     items: Interpretation 清單。
@@ -188,9 +179,9 @@ def interpretation_view(items: Sequence[Any], *, full: bool) -> ft.Control:
                     caption(f"狀態：{it.status_label}", color=color)], spacing=6, wrap=True),
             text(it.summary),
         ]
-        body += _section("代表什麼", it.meaning) + _section("適用性", it.applicability)
+        body += _section("代表什麼", it.meaning) + _section("適用性", it.applicability) + _section("資料來源與假設", it.assumed)
         if full:
-            body += _section("數值關係", it.relations) + _section("已知條件", it.known) + _section("假設條件", it.assumed)
+            body += _section("數值關係", it.relations) + _section("已知條件", it.known)
             body += _section("可能問題", it.issues) + _section("尚未確認", it.unconfirmed) + _section("人工核對", it.manual_checks)
         body += _section("建議下一步", it.next_steps)
         blocks.append(ft.Container(ft.Column(body, spacing=3), padding=TOKENS.spacing_sm, bgcolor=getattr(TOKENS, bg_key),

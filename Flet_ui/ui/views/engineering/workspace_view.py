@@ -199,7 +199,9 @@ class EngineeringWorkspaceView(ft.Column):
         started = time.perf_counter()
         self.session.set_display_mode(mode)
         self.refresh()
-        self.timings.setdefault("mode", []).append(time.perf_counter() - started)
+        elapsed = time.perf_counter() - started
+        self.timings.setdefault("mode", []).append(elapsed)
+        _LOG.debug("mode %s %s %.4f s", mode, self.current, elapsed)
 
     def notify(self, message: str) -> None:
         """顯示訊息。

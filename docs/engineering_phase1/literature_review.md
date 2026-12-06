@@ -30,11 +30,13 @@
 |---|---|---|
 | Shrestha、Mahderekal、Sharma、Abdelaziz（2013），ORNL／AHRI Low-GWP AREP Test Report #11 | ORNL 公開 PDF，pdftotext 讀取 | 壓縮機 η_is、η_em、η_v、k_rev 類比推估；額定工況 |
 | Shrestha、Sharma、Abdelaziz（2014），ORNL/TM-2013/414，DOI 10.2172/1131502 | OSTI 公開 PDF，pdftotext 讀取 | 同型號壓縮機重測，交叉檢查 η_is、η_em、η_v |
-| Lemmon（2003），Int. J. Thermophys. 24(4)，p.991 起 | NIST 公開 PDF | R410A 物性模型適用範圍與精度 |
+| Lemmon（2003），Int. J. Thermophys. 24(4)，p.991 起 | NIST 公開 PDF（只讀摘要頁） | R410A 物性模型適用範圍與精度 |
 | Bell 等（2014），Ind. Eng. Chem. Res. 53(6) 2498–2508，DOI 10.1021/ie4033999 | CoolProp 官方引用頁 | 物性程式庫 |
 | IAPWS R6-95(2018) | IAPWS 規範清單頁 | 水的 c_p、ρ |
 | Bentley HAMMER 說明「Roughness Values-Darcy-Weisbach」 | 廠商線上說明 | 銅管與商用鋼管粗糙度（原始出處未載） |
 | NIST「Material Properties: Polyurethane」 | NIST 網頁 | PU 發泡導熱係數的變化寬度 |
+| Arkema「Thermodynamic Properties of R-410A — Saturation」SI 表（REFPROP 9.0 產生） | 廠商公開 PDF，pdftotext 讀取 | V01 物性表比較（9 個溫度列；同一 Lemmon 2003 狀態方程式，屬實作一致性檢查） |
+| EnergyPlus 9.5 Engineering Reference，Coil:Cooling:Water 章 | 官方線上文件 | FCU 乾／濕盤管判斷準則（露點與進水溫度）；其原始出處 Elmahdy & Mitalas、Threlkeld 未讀 |
 
 ORNL 報告附錄 A 表 A1（R-410A，SH 20 °F、SC 15 °F，66 個工況點）已轉錄為
 `examples/engineering_phase1/literature/ornl_arep11_table_a1.json`；測試
@@ -54,9 +56,27 @@ ORNL 報告附錄 A 表 A1（R-410A，SH 20 °F、SC 15 °F，66 個工況點）
 η_v 0.836–1.013。同一型號在不同量測配置下標準工況 η_is 相差約 0.03，這是類比值本身的量測配置差異，不是本機誤差的估計。
 示範值仍取 AREP #11，範圍未改，差異記在三筆假設的備註。
 
+### 第二輪補強（壓縮機擬合、UA 反推、物性表、乾盤管）
+
+- **壓縮機類比擬合**：以 AREP #11 表 A1 的 66 點擬合 η_is、η_v、η_em 對 Te、Tc 的關係（常數、壓縮比一次／二次、Te–Tc 一次／二次共 5 個候選），
+  以「留一組（同一 Te 為一組）」交叉驗證選模，三者都選 Te–Tc 二次式（LOGO RMSE：η_is 0.0085、η_v 0.0039、η_em 0.0047）；
+  以 ORNL/TM-2013/414 的 66 點做外部比對（RMSE 0.029／0.023／0.0073；η_is、η_v 有約 +0.027、+0.023 的系統偏差，來自不同量測配置）。
+  η_is 的外部誤差約 3 個百分點，偏差原因未確認（推測為量測配置）。C05-AQ（Tc 60.5 °C）落在資料凸包外，標示為外推、不採用。擬合只供研究分析，**不改變第一階段基準模型**（研究分析分頁、報告 05 §8）。
+- **UA 歷史反推**：冷凝器選型點（13.78 kW、1.333 kg/s、進水 54.99 °C、Tc 60 °C）重算 ΔT_lm 3.6365 K（轉錄 3.632 K，差 0.12 %），
+  UA ≈ 3789 W/K。模型採用 3790 W/K 用於 0.7608 kg/s，不是同一工況，反推不證實模型值。蒸發器沒有同一工況資料，無法反推。
+  水側流量修正需 Nu–Re 指數與水側熱阻比例的可靠來源，兩者都未取得，因此**不採用**（報告 05 §9）。
+- **V01 物性表比較**：Arkema SI 飽和表在 5／10 °C 露點壓力、50／60 °C 泡點壓力、5 °C 氣相密度、40 °C 液相密度與 5 °C 氣相焓（IIR 基準）
+  與 CoolProp 比較，相對差 ≤ 1e-3 全數通過。該表由 REFPROP 9.0 以同一 Lemmon（2003）狀態方程式產生，所以這是「獨立實作」比較，
+  不是獨立實驗資料。
+- **乾盤管判斷**：EnergyPlus Engineering Reference 以「進風露點 < 盤管進水溫度 → 乾盤管；否則濕或部分濕」判斷，
+  與模型的保守判斷（A-FCU-DRYCOIL）一致；模型未建立盤管表面溫度分布，因此只作判斷，不計算潛熱。
+
 ### 嘗試但無法取得（未作為依據）
 
-AHRI Standard 540 原文（網站 HTTP 403）、ASHRAE Handbook（付費）、Colebrook 1939 與 Moody 1944 原文（出版社 403、無公開本）、
+- 日立 E505DH-49A2W 壓縮機性能表或效率曲線：線上未找到原廠資料（搜尋型號、日立海外型錄），維持類比推估。
+- Muley & Manglik（1999）板式換熱器 Nu–Re 關係：只找到第三方文件分享站的副本（非出版社或作者來源），未使用；流量修正因此不採用。
+
+- AHRI Standard 540 原文（網站 HTTP 403）、ASHRAE Handbook（付費）、Colebrook 1939 與 Moody 1944 原文（出版社 403、無公開本）、
 SWEP 與 Alfa Laval 板式換熱器容積（503／頁面無數值）、Danfoss 與 Sporlan 過熱度設定指引（403）、Rice 1987 空泡率與存量論文、
 ORNL 另一份取得的報告（R-404A 替代冷媒，不適用）。這些項目對應的參數維持探索情境或未知。
 

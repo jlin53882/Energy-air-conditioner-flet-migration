@@ -71,6 +71,25 @@ async function clickOption(page, prefix) {
   await top(page); await click(page, '08 研究分析', 800, false); await page.waitForTimeout(800); await click(page, '設備匹配與性能瓶頸', 800); await page.waitForTimeout(1500); await shot(page, '08_matching');
   await top(page); await click(page, '水桶時間響應', 800); await page.waitForTimeout(2500); await shot(page, '08_tank');
   await top(page); await click(page, '圖表與報告匯出', 800); await page.waitForTimeout(4000); await shot(page, '08_report');
+  // 顯示模式（基礎解讀／完整工程）、說明對話框、研究頁（追加規格）
+  await top(page); await click(page, '06 穩態求解', 800, false); await page.waitForTimeout(1500); await shot(page, '06_steady_basic');
+  await scroll(page, 900); await shot(page, '06_steady_basic_flow'); await scroll(page, 900); await shot(page, '06_steady_basic_interp');
+  await top(page); n = count(/mode full /g); await click(page, '完整工程', 800); T.mode_to_full_wall_s = await waitCount(page, /mode full /g, n, 10000);
+  T.mode_to_full_log = (logText().match(/mode full .*/g) || []).slice(-1)[0]; await page.waitForTimeout(1500); await shot(page, '06_steady_full');
+  for (let k = 0; k < 6; k++) { await scroll(page, 900); } await shot(page, '06_steady_full_solver');
+  await top(page); n = count(/mode basic /g); await click(page, '基礎解讀', 800); T.mode_to_basic_wall_s = await waitCount(page, /mode basic /g, n, 10000);
+  T.mode_to_basic_log = (logText().match(/mode basic .*/g) || []).slice(-1)[0]; save(); await page.waitForTimeout(1000);
+  await click(page, '說明：', 800, false); await page.waitForTimeout(1500); await shot(page, '06_term_dialog');
+  await click(page, '關閉', 800); await page.waitForTimeout(800);
+  // 對話框開啟時其他語意節點被遮罩；以分頁標籤是否可見判斷是否已關閉
+  if (!(await find(page, '01 系統總覽', false))) { await page.keyboard.press('Escape'); await page.waitForTimeout(800); }
+  T.term_dialog_closed = !!(await find(page, '01 系統總覽', false)); save(); await shot(page, '06_after_dialog');
+  await top(page); await click(page, '01 系統總覽', 800, false); await page.waitForTimeout(1500); await scroll(page, 900); await shot(page, '01_status_and_guide');
+  await top(page); await click(page, '07 計算驗證', 800, false); await page.waitForTimeout(800); await click(page, '驗證矩陣與人工核對', 800); await page.waitForTimeout(1500);
+  await shot(page, '07_reading_order');
+  await top(page); await click(page, '08 研究分析', 800, false); await page.waitForTimeout(800); await click(page, '壓縮機類比擬合與 UA 研究', 800);
+  await page.waitForTimeout(8000); await shot(page, '08_studies');
+  await top(page); await click(page, '敏感度分析', 800); await page.waitForTimeout(1500); await shot(page, '08_sensitivity_guide');
   // 參數修改 → 失效 → 增量重算
   await top(page); await click(page, '03 設備模型', 800, false); await page.waitForTimeout(1500);
   await click(page, '顯示並修改本頁參數', 800, false); await page.waitForTimeout(1500);

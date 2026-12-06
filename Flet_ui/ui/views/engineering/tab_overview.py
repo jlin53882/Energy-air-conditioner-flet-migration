@@ -11,7 +11,7 @@ from application.engineering.session import VALID, VALIDITY_LABELS
 
 from ...theme import TOKENS, style_dropdown, style_text_field
 from .context import EngineeringTab
-from .presentation import STATUS_LABELS, fmt, quantity
+from .presentation import fmt, quantity, status_label
 from .explain import GlossaryBrowser, info_button
 from .widgets import PagedTable, button, caption, card, kpi, text
 
@@ -83,8 +83,8 @@ class OverviewTab(EngineeringTab):
             caption(f"輸入指紋 {s.fingerprint[:12]}…；參數修改 {len(s.edits)} 筆；人工核對紀錄 {len(s.manual.records)} 筆。{repro_line}"),
             ft.Row([self.new_key, self.new_title,
                     button("新建（預設輸入）", self._new, icon=ft.Icons.ADD),
-                    button("存檔", lambda e: self._save(e, as_new=False), icon=ft.Icons.SAVE_OUTLINED),
-                    button("另存為代號", lambda e: self._save(e, as_new=True), icon=ft.Icons.SAVE_AS_OUTLINED)], wrap=True),
+                    button(BUTTONS["save"], lambda e: self._save(e, as_new=False), icon=ft.Icons.SAVE_OUTLINED),
+                    button(BUTTONS["save_as"], lambda e: self._save(e, as_new=True), icon=ft.Icons.SAVE_AS_OUTLINED)], wrap=True),
             ft.Row([self.load_key, button("載入", self._load, icon=ft.Icons.FOLDER_OPEN_OUTLINED, disabled=not saved)], wrap=True),
             caption("八個分頁共用此案例；切換分頁不會遺失輸入或結果。載入或新建會切換案例，進行中的舊案例計算結果會被丟棄。"),
             icon=ft.Icons.WORK_OUTLINE)
@@ -150,7 +150,7 @@ class OverviewTab(EngineeringTab):
             o = s.outcomes.get(cid)
             validity = s.case_validity(cid)
             rows.append([cid, CASE_TITLES.get(cid, ""), VALIDITY_LABELS[validity],
-                         STATUS_LABELS.get(o.status, o.status) if o is not None else "—", str(len(o.trace.steps)) if o else "—",
+                         status_label(o.status) if o is not None else "—", str(len(o.trace.steps)) if o else "—",
                          str(len(o.warnings)) if o else "—", f"{o.elapsed_s:.2f} s" if o else "—", (o.error or "") if o else ""])
             colors.append(TOKENS.error if (o is not None and o.status == "failed") else (TOKENS.warning if validity == "stale" else None))
         plan = s.plan()
@@ -170,7 +170,7 @@ class OverviewTab(EngineeringTab):
         for _key, name, model, cid, _field in EQUIPMENT:
             o = s.outcomes.get(cid)
             warn = [w for w in (o.warnings if o else [])][:1]
-            rows.append([name, model, cid, VALIDITY_LABELS[s.case_validity(cid)], STATUS_LABELS.get(o.status, "—") if o else "—",
+            rows.append([name, model, cid, VALIDITY_LABELS[s.case_validity(cid)], status_label(o.status) if o else "—",
                          warn[0] if warn else "—"])
         return card("設備狀態", PagedTable(["設備", "模型", "案例", "結果狀態", "模型狀態", "代表警示"], rows, [120, 220, 45, 170, 80, 380]),
                     icon=ft.Icons.PRECISION_MANUFACTURING_OUTLINED)

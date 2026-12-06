@@ -332,7 +332,7 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
                                  inputs={}, method="獨立加總", tol_abs=tol, tol_rel=None, tol_basis="求解驗收容差", vtype="物理"))
             starts = res.solver.get("starts", [])
             rows.append(_row("V21", vid, "多初值收斂數", expected=float(len(starts)), model=float(sum(1 for s in starts if s["success"])),
-                             unit="個", formula="解唯一性篩查", inputs={"初值": len(starts)}, method="全部初值收斂且解相同",
+                             unit="個", formula="解唯一性篩查", inputs={"初值": len(starts)}, method="全部初值收斂（解是否相同另見求解紀錄的多初值比較）",
                              tol_abs=0.0, tol_rel=None, tol_basis="全部收斂", vtype="數值",
                              assumptions="不保證全域唯一；只篩查給定初值"))
             for cop in res.cops:

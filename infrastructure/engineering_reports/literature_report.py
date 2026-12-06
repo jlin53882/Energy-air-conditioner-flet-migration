@@ -135,7 +135,9 @@ def _ua_study(ctx: ReportContext) -> list[str]:
           cond["comparison"], "",
           "### 9.2 板式蒸發器", "", study["evaporator"]["reason"], "",
           "### 9.3 流量相關 UA 修正", "", f"公式（若採用）：{study['flow_correction']['formula']}。", "",
-          study["flow_correction"]["reason"] or "已採用。", "", "取得以下資料後才可建立：", "",
+          study["flow_correction"]["reason"] or "已採用。", "",
+          *([study["flow_correction"]["illustrative_note"], ""] if study["flow_correction"].get("illustrative_note") else []),
+          "取得以下資料後才可建立：", "",
           *[f"- {x}" for x in study["flow_correction"]["data_needed"]], "", "### 9.4 限制", "", *[f"- {x}" for x in study["limitations"]], ""]
     return L
 

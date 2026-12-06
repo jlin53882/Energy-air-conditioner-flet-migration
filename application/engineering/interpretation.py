@@ -149,13 +149,13 @@ def interpret_cop(variant_id: str, item: Mapping[str, Any] | None) -> Interpreta
 
 
 # ------------------------------------------------------------------ C05：水桶淨熱
-def interpret_tank(variant_id: str, item: Mapping[str, Any] | None, tolerance_w: float = 50.0) -> Interpretation:
+def interpret_tank(variant_id: str, item: Mapping[str, Any] | None, tolerance_w: float | None = None) -> Interpretation:
     """水桶淨熱量的符號解讀（依目前模型符號定義：正值 = 水桶吸收淨熱）。
 
 參數：
     variant_id: 變體 ID。
     item: 變體結果。
-    tolerance_w: 視為接近熱平衡的容許值。
+    tolerance_w: 視為接近熱平衡的容許值；未指定時採用該結果的求解驗收容差（acceptance_w），兩者皆無則不判定「接近零」。
 
 回傳：
     Interpretation。"""
@@ -166,13 +166,14 @@ def interpret_tank(variant_id: str, item: Mapping[str, Any] | None, tolerance_w:
         out.status, out.summary = ("failed", "數值求解未成功，不解讀水桶淨熱。") if res else ("undetermined", INSUFFICIENT)
         return out
     mode = res.get("mode", "")
+    tol = tolerance_w if tolerance_w is not None else res.get("acceptance_w")
     lines = []
     for key, rate_key, name in (("cold_tank_net_w", "cold_tank_dTdt_K_per_h", "冰水桶"), ("hot_tank_net_w", "hot_tank_dTdt_K_per_h", "熱水桶")):
         q, rate = v.get(key), v.get(rate_key)
         if not _ok(q):
             continue
-        if abs(q) <= tolerance_w:
-            trend = f"接近零（|Q| ≤ {tolerance_w:.0f} W），在容許誤差內可能接近熱平衡"
+        if _ok(tol) and abs(q) <= tol:
+            trend = f"接近零（|Q| ≤ 求解驗收容差 {tol:.3g} W），在容許誤差內可能接近熱平衡"
         elif q > 0:
             trend = "正值：水桶吸收的淨熱為正，溫度有上升趨勢"
         else:
@@ -206,19 +207,21 @@ def interpret_solver(variant_id: str, item: Mapping[str, Any] | None) -> Interpr
         out.summary = INSUFFICIENT
         return out
     unknowns = list((res.get("unknowns") or {}).keys())
-    names = {"Te_k": "蒸發溫度 Te", "Tc_k": "冷凝溫度 Tc", "T_cold_tank_k": "冰水桶溫度", "T_hot_tank_k": "熱水桶溫度"}
+    names = {"Te_k": "蒸發溫度 Te", "Tc_k": "冷凝溫度 Tc", "T_cold_tank_k": "冰水桶溫度", "T_hot_tank_k": "熱水桶溫度",
+             "R_evap": "蒸發器能量平衡殘差 R_evap", "R_cond": "冷凝器能量平衡殘差 R_cond",
+             "R_cold_tank": "冰水桶能量平衡殘差", "R_hot_tank": "熱水桶能量平衡殘差"}
     resid = res.get("residuals_w") or {}
     starts = (res.get("solver") or {}).get("starts", [])
     accepted = [s for s in starts if s.get("accepted")]
     out.summary = (f"求解器尋找 {len(unknowns)} 個未知數（{('、'.join(names.get(u, u) for u in unknowns)) or '—'}），"
-                   f"使 {len(resid)} 條獨立能量平衡方程式（{('、'.join(resid)) or '—'}）的殘差為零。")
+                   f"使 {len(resid)} 條獨立能量平衡方程式（{('、'.join(names.get(k, k) for k in resid)) or '—'}）的殘差為零。")
     out.meaning += ["蒸發器方程：冷媒側冷量（壓縮機流量 × 焓差）＝ 水側 ε-NTU 熱量；冷凝器方程同理。",
                     "非線性方程（物性、指數函數）需要初始猜測值；本模型從多組初值求解並逐一做物理驗收。",
                     "殘差是把目前猜測值代入方程後的能量不平衡量（W）；殘差接近零表示方程被滿足。"]
     if res.get("success"):
         out.status = "outside" if res.get("applicability") == "outside" else "within"
         tol = res.get("acceptance_w")
-        out.known.append(f"殘差：{'、'.join(f'{k} {val:.2e} W' for k, val in resid.items() if _ok(val))}；容許值 {tol:.3g} W" if _ok(tol) else "殘差已記錄")
+        out.known.append(f"殘差：{'、'.join(f'{names.get(k, k)} {val:.2e} W' for k, val in resid.items() if _ok(val))}；容許值 {tol:.3g} W" if _ok(tol) else "殘差已記錄")
         out.known.append(f"候選初值 {len(starts)} 組，通過物理驗收 {len(accepted)} 組。")
         if len(accepted) < 2:
             out.unconfirmed.append("只有一組通過驗收的解：無法以多初值確認解的唯一性。")
@@ -375,7 +378,10 @@ def interpret_verification(summary: Mapping[str, Any] | None, manual_done: int) 
     it = Interpretation("verification", "驗證狀態", "pending_manual" if manual_done == 0 else "conditional",
                         f"自動檢查 {summary['total']} 列：通過 {summary['pass']}、未通過 {summary['fail']}、待驗證 {summary['pending']}；"
                         f"使用者人工核對紀錄 {manual_done} 筆。")
-    it.meaning.append("自動檢查（數學、量綱、獨立參考驗算、內部一致性、物性表比較）全部通過，不等於物理模型已獲實機認證。")
+    if summary["fail"] == 0 and summary["pending"] == 0:
+        it.meaning.append("自動檢查（數學、量綱、獨立參考驗算〔AI 產生的另一套實作，待人工核對〕、內部一致性、物性表比較）全部通過，不等於物理模型已獲實機認證。")
+    else:
+        it.meaning.append(f"自動檢查尚有未通過 {summary['fail']} 列、待驗證 {summary['pending']} 列；即使全部通過，也不等於物理模型已獲實機認證。")
     it.unconfirmed += ["人工核對須由使用者逐項填寫；系統不會自動標為完成。", FIELD_PENDING]
     return it
 
@@ -505,7 +511,7 @@ def verification_learning(row: Any, manual: Mapping[str, Any] | None = None) -> 
         ("10. 中間演算", f"{trace_hint}"),
         ("11. 最終結果", f"{num(row.model)} {row.unit}".strip()),
         ("12. 程式計算值", f"{num(row.model)} {row.unit}".strip()),
-        ("13. 獨立參考驗算值", (f"{num(row.expected)} {row.unit}（方法：{row.method}；獨立性：{row.independence}）" if row.expected is not None
+        ("13. 獨立參考驗算值", (f"{num(row.expected)} {row.unit}（方法：{row.method}；獨立性：{row.independence}；參考實作由 AI 產生，待人工核對）" if row.expected is not None
                                else f"尚無獨立參考值（{row.reason or row.independence}）")),
         ("14. 誤差與容許值", err),
         ("15. 人工核對建議", f"用已知條件與第 5 項公式以計算機手算，與第 12 項比較；假設：{row.assumptions or '—'}"),

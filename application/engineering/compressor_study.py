@@ -208,7 +208,7 @@ def power_relation(points: Sequence[Mapping[str, float]]) -> dict[str, Any]:
     ss_tot = float(((y - y.mean()) ** 2).sum())
     return {"formula": "P_el = a + b·W_ref", "a_w": float(coef[0]), "b": float(coef[1]), "r2": 1.0 - float((resid ** 2).sum()) / ss_tot,
             "rmse_w": _rmse(list(resid)), "loo_rmse_w": _rmse(loo),
-            "note": "截距 a 可解讀為與冷媒側功率無關的固定損失量級，b 的倒數接近高負載時的機電效率；僅為此類比壓縮機的試驗關係。"}
+            "note": ("截距 a 為負值，只是窄範圍線性擬合的數學結果，不能解讀為固定損失；斜率 b 表示冷媒側功率每增加 1 W 電功率增加約 b W""（增量機電效率約 1/b）。僅為此類比壓縮機的試驗關係，不可外推到資料範圍外。")}
 
 
 def _with_predictions(point: Mapping[str, float], targets: Mapping[str, Any]) -> dict[str, float]:

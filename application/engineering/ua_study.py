@@ -4,7 +4,7 @@
    反推 UA，並以端點溫差重算 ΔT_lm 檢查與轉錄的 LMTD 是否一致；
 2. 與模型採用值比較：模型的冷凝器 UA 用在另一個水流量（熱水泵 60 Hz），兩者不是同一工況，不能直接互相驗證；
 3. 流量修正：只有在水側熱傳係數與流量關係（指數 n）及設計點水側熱阻比例都有可靠來源時才可採用；
-   目前兩者都只有 PR #17 的未核對估算，因此只列出「若採用」的公式與所需資料，不產生修正 UA。
+   目前兩者都只有 PR #17（前一版顧問估算）的未核對數值，因此只列出「若採用」的公式與所需資料，不產生修正 UA。
 """
 
 from __future__ import annotations
@@ -62,11 +62,12 @@ def condenser_backcalculation(design: Mapping[str, Any], cp_j_kgk: float) -> dic
     ua = q / lmtd if valid else float("nan")
     ntu = ua / (m * cp_j_kgk) if valid else float("nan")
     q_back = (1.0 - math.exp(-ntu)) * m * cp_j_kgk * dt1 if valid else float("nan")
-    checks.append(("以反推 UA 代回 ε-NTU 重現熱量（相對差 ≤ 0.1 %）", valid and abs(q_back - q) / q <= 1e-3, f"Q = {q_back:.1f} W（設計 {q:.0f} W）"))
+    checks.append(("程式自我檢查：反推 UA 代回 ε-NTU 重現熱量（C_r = 0 時為代數恆等式，不是獨立證據；不計入一致性判定）",
+                   valid and abs(q_back - q) / q <= 1e-3, f"Q = {q_back:.1f} W（設計 {q:.0f} W）"))
     return {"heat_w": q, "water_flow_kg_s": m, "water_inlet_c": t_in, "water_outlet_c": t_out, "condensing_c": tc, "cp_j_kgk": cp_j_kgk,
             "delta_t1_k": dt1, "delta_t2_k": dt2, "lmtd_k": lmtd, "lmtd_reported_k": rep, "lmtd_rel_diff": rel,
             "ua_w_k": ua, "ua_reported_basis_w_k": q / rep, "ntu": ntu, "checks": [{"check": c, "passed": bool(ok), "detail": d} for c, ok, d in checks],
-            "consistent": all(ok for _c, ok, _d in checks)}
+            "consistent": all(ok for _c, ok, _d in checks[:2])}
 
 
 def run_ua_study(design: Mapping[str, Any], cp_j_kgk: float, model: Mapping[str, float], exponent_source: str | None = None,
@@ -85,6 +86,9 @@ def run_ua_study(design: Mapping[str, Any], cp_j_kgk: float, model: Mapping[str,
     back = condenser_backcalculation(design, cp_j_kgk)
     flow_ratio = model["condenser_flow_kg_s"] / back["water_flow_kg_s"]
     correction_adopted = bool(exponent_source and water_fraction_source)
+    # 「若採用」量級示意：PR #17 未核對的 φ≈0.22、n≈0.663（不採用，只供判斷流量效應的大小）
+    illustrative = (water_side_corrected_ua(back["ua_w_k"], back["water_flow_kg_s"], model["condenser_flow_kg_s"], 0.22, 0.663)
+                    if back["consistent"] and math.isfinite(back["ua_w_k"]) else float("nan"))
     return {
         "schema_version": "ua-study/1.0",
         "condenser": {
@@ -104,6 +108,10 @@ def run_ua_study(design: Mapping[str, Any], cp_j_kgk: float, model: Mapping[str,
         "flow_correction": {
             "adopted": correction_adopted,
             "formula": "1/UA = (1 − φ)/UA_ref + (φ/UA_ref)·(ṁ_ref/ṁ)^n（只修正水側熱阻）",
+            "illustrative_ua_w_k": illustrative,
+            "illustrative_note": (f"量級示意（未採用）：若以 PR #17（前一版顧問估算）未核對的 φ = 0.22、n = 0.663，反推 UA 在模型水流量下約為 {illustrative:.0f} W/K"
+                                  f"（約 {100 * (illustrative / back['ua_w_k'] - 1):+.0f} %）；係數未核對，所以不改變模型。"
+                                  if math.isfinite(illustrative) else "無法計算量級示意。"),
             "exponent_source": exponent_source, "water_fraction_source": water_fraction_source,
             "reason": "" if correction_adopted else (
                 "未採用：水側 Nu–Re 指數 n 只有 PR #17 引用的未核對經驗式（Re^0.663），Muley & Manglik（1999）等原始論文未取得全文；"

@@ -391,7 +391,7 @@ def verification_report(ctx: ReportContext) -> str:
                     [[r["item"], num(r["historical"]), num(r["model"]), r["unit"], num(r["relative_difference"], 3),
                       r["comparison_type"], r["note"]] for r in c08.results["comparisons"]]), ""]
         L += ["- 壓縮機額定點：兩個額定數據只決定 η_v 與 η_is·η_em 乘積；以同一點重現額定值不構成驗證。",
-              "- 報告 COP 4.15 為理想等熵循環值，不是實機 COP；模型理想值與其差異可能來自物性來源與版本，原始資料待核對。", ""]
+              "- 報告 COP 4.15 依 PR #17（前一版顧問）的判讀為理想等熵循環值（原始報告頁未核對），不是實機 COP；模型理想值與其差異可能來自物性來源與版本，原始資料待核對。", ""]
         L += ["### 不可比較或尚無資料", ""] + [f"- {x}" for x in c08.results["not_comparable"]] + [""]
     L += ["## 6. 尚未驗證項目（需外部資料或人工）", "",
           "- R410A 物性：V01 已與 Arkema 飽和表（REFPROP 9.0，同一 Lemmon 2003 狀態方程式）比較；與獨立實驗物性資料的比較尚未進行。",
@@ -402,7 +402,7 @@ def verification_report(ctx: ReportContext) -> str:
           "1. 取驗證明細的「已知量」，以計算機或試算表獨立重算期望值，與「模型」欄比對。",
           "2. 在 UI 的人工驗證頁或 manual_checks.json 填寫核對者、日期、方法、結論；不要直接修改本報告。",
           "3. 物性值以 ASHRAE Handbook—Fundamentals 冷媒表或 NIST REFPROP 輸出比對 V01 待驗證列，注意參考基準一致。", "",
-          "## 8. 建議閱讀順序", "", *[f"- {x}" for x in interp.READING_ORDER], "",
+          "## 8. 建議閱讀順序", "", *interp.READING_ORDER, "",
           "## 9. CoolProp 物性查詢說明", "", *[f"- {x}" for x in interp.COOLPROP_EXPLANATION], "",
           "## 10. 驗證項目的目的與物理概念", "",
           table(["ID", "驗證目的", "工程物理概念"], [[k, a, b] for k, (a, b) in interp.VERIFICATION_PURPOSE.items()]), ""]
@@ -458,7 +458,7 @@ def results_analysis(ctx: ReportContext) -> str:
                    if {"f", "Te", "Tc"} <= used.keys() else "壓縮機", f"ṁ_r {num(cp_.mass_flow_kg_s, 5)} kg/s；W_r {kw(cp_.refrigerant_power_w, 3)} kW；"
                    f"P_el {kw(cp_.electric_power_w, 3)} kW；排氣 {c(cp_.discharge_temperature_k, 1)} °C", f"η_is {par('eta_is')}、η_v {par('eta_v')}、η_em {par('eta_em')}、k_rev {par('k_rev')}"],
                   [f"蒸發器（UA {par('UA_e', '.0f')} W/K）", f"Q {kw(r['evaporator'].heat_w, 3)} kW；ε {num(r['evaporator'].effectiveness, 4)}；出水 {c(r['evaporator'].secondary_outlet_k, 2)} °C",
-                   "UA 為 PR #17 幾何估算，可能低估"],
+                   "UA 為前一版顧問文件（PR #17）的幾何估算，可能低估"],
                   [f"板式冷凝器（UA {par('UA_c', '.0f')} W/K）", f"Q {kw(r['condenser'].heat_w, 3)} kW；出水 {c(r['condenser'].secondary_outlet_k, 2)} °C", "UA 為設計點反推（校正）"],
                   ["節流", f"x_4 {num(r['expansion'].outlet_quality, 5)}；T_4 {c(r['expansion'].outlet_temperature_k, 3)} °C", "等焓"],
                   ["冰水泵", f"水力 {num(r['pump'].hydraulic_power_w, 4)} W；視在 {num(r['pump'].apparent_power_va, 4)} VA；實功率 {num(r['pump'].real_power_w)}",

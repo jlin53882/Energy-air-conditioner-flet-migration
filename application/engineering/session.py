@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import re
 import threading
 import uuid
@@ -50,6 +51,12 @@ NOT_RUN, VALID, STALE = "not_run", "valid", "stale"
 VALIDITY_LABELS = {NOT_RUN: "尚未計算", VALID: "有效", STALE: "參數已變更，需重新計算"}
 DISPLAY_MODES = ("basic", "full")
 PREFERENCES_NAME = "engineering_ui_preferences"  # 基礎解讀／完整工程（只影響顯示）
+
+
+class ResultSnapshot(dict):
+    """結果快照（案例 ID → 結果）；``params`` 為同一把鎖內取得的全域參數副本（衍生計算需要輸入時使用）。"""
+
+    params: dict[str, Any]
 
 
 class DocumentStore(Protocol):
@@ -623,7 +630,8 @@ class EngineeringSession:
                 self.cache_stats["hits"] += 1
                 return self._cache[key]
             self.cache_stats["misses"] += 1
-            snapshot = dict(self.outcomes)
+            snapshot = ResultSnapshot(self.outcomes)
+            snapshot.params = copy.deepcopy(self.params)  # 與指紋同一把鎖內取得的輸入快照
         value = build(snapshot)
         with self._lock:
             self._cache[key] = value
@@ -647,8 +655,8 @@ class EngineeringSession:
         if persist and self.store is not None:
             try:
                 self.store.write(PREFERENCES_NAME, {"schema_version": "engineering-ui-preferences/1.0", "display_mode": mode})
-            except OSError:  # 偏好寫入失敗不影響計算與顯示
-                pass
+            except OSError as exc:  # 偏好寫入失敗不影響計算與顯示，但要留下紀錄
+                logging.getLogger(__name__).warning("顯示模式偏好未能保存：%s", exc)
 
     def load_preferences(self) -> None:
         """讀取使用者偏好（顯示模式）；沒有或不合法時維持預設「基礎解讀」。
@@ -673,7 +681,7 @@ class EngineeringSession:
         if self.studies_fn is None:
             return None
         fn = self.studies_fn
-        return self.cached("studies", ("C05",), lambda snap: fn(self.params, snap["C05"].results))
+        return self.cached("studies", ("C05",), lambda snap: fn(snap.params, snap["C05"].results))
 
     def interpretation_bundle(self) -> dict[str, Any]:
         """目前有效結果的工程解讀（快取依各案例依賴指紋；結果失效即重算，不呼叫模型）。
@@ -681,15 +689,16 @@ class EngineeringSession:
 回傳：
             dict（c05：{變體: [Interpretation]}、charge、piping、sensitivity、verification、status）。"""
         from . import interpretation as interp
+        from .runner import to_jsonable
         from .verification import matrix_summary
 
         out: dict[str, Any] = {}
         if self.case_validity("C05") == VALID:
-            out["c05"] = self.cached("interp:C05", ("C05",), lambda _s: interp.c05_interpretations(self.case_results("C05")))
+            out["c05"] = self.cached("interp:C05", ("C05",), lambda snap: interp.c05_interpretations(to_jsonable(snap["C05"].results)))
         if self.case_validity("C04") == VALID:
-            out["charge"] = self.cached("interp:C04", ("C04",), lambda _s: interp.interpret_charge(self.case_results("C04")))
+            out["charge"] = self.cached("interp:C04", ("C04",), lambda snap: interp.interpret_charge(to_jsonable(snap["C04"].results)))
         if self.case_validity("C03") == VALID:
-            out["piping"] = self.cached("interp:C03", ("C03",), lambda _s: interp.interpret_piping(self.case_results("C03")))
+            out["piping"] = self.cached("interp:C03", ("C03",), lambda snap: interp.interpret_piping(to_jsonable(snap["C03"].results)))
         out["sensitivity"] = interp.interpret_sensitivity(self.uncertainty if self.uncertainty_valid else None)
         manual_done = sum(1 for r in self.verification if self.manual_status(r).get("status") not in (None, "未核對")
                           and not self.manual_status(r).get("stale"))
@@ -898,7 +907,7 @@ class EngineeringSession:
             dict。"""
         return {"schema_version": SESSION_SCHEMA_VERSION, "case_key": self.case_key, "case_title": self.case_title,
                 "parameters": self.params, "cases": self.cases, "edits": self.edits, "manual_checks": self.manual.to_dict(),
-                "result_digests": self.result_digests(), "ui": {"display_mode": self.display_mode}}
+                "result_digests": self.result_digests()}  # 顯示模式只存在使用者偏好（單一來源），不隨案例保存
 
     @staticmethod
     def store_name(case_key: str) -> str:
@@ -984,9 +993,6 @@ class EngineeringSession:
         self.edits = list(doc.get("edits", []))
         self.manual = ManualCheckBook.from_dict(doc.get("manual_checks"))
         self.saved_result_digests = dict(doc.get("result_digests", {}))
-        mode = (doc.get("ui") or {}).get("display_mode")
-        if mode in DISPLAY_MODES:
-            self.display_mode = mode
         return True
 
     def new_case(self, case_key: str, case_title: str) -> None:

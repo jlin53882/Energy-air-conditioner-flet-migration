@@ -6,6 +6,8 @@ from typing import Any
 
 import flet as ft
 
+from application.engineering.glossary import BUTTONS
+
 from .context import TabContext
 from .presentation import fmt, pct
 from .widgets import PagedTable, button, caption, card
@@ -44,7 +46,7 @@ def uncertainty_section(ctx: TabContext, on_changed: Any) -> list[ft.Control]:
 
     study = s.uncertainty
     valid = s.uncertainty_valid
-    head = [button("執行不確定參數敏感度", start, icon=ft.Icons.PLAY_ARROW_ROUNDED, disabled=s.uncertainty_running),
+    head = [button(BUTTONS["run_uncertainty"], start, icon=ft.Icons.PLAY_ARROW_ROUNDED, disabled=s.uncertainty_running),
             caption("計算中…" if s.uncertainty_running else ("結果有效" if valid else
                     ("參數已變更，需重新計算" if study is not None else "尚未計算")))]
     intro = caption("以工程假設紀錄的範圍上下限逐一代入（一次一個參數），重算讀取該參數的案例（C01、C03、C04、C05 基準變體）。"
@@ -65,6 +67,13 @@ def uncertainty_section(ctx: TabContext, on_changed: Any) -> list[ft.Control]:
                            caption("實驗優先（分數 = 最大相對變化 × 依據權重；權重為工程判斷）："),
                            PagedTable(["優先", "假設", "分數", "建議量測／取得資料"], prio, [40, 130, 70, 560], page_size=10),
                            icon=ft.Icons.LEADERBOARD_OUTLINED))
+    per_output = []
+    for o in study["outputs"]:
+        ids = study.get("top_by_output", {}).get(o["key"], [])
+        kind = "絕對變化 K" if o["key"] in ("Te_C", "Tc_C") else "相對變化"
+        per_output.append([o["label"], kind, "、".join(f"{a}（{rows_by_id[a]['name']}）" if a in rows_by_id else a for a in ids) or "—"])
+    blocks.insert(0, card("各輸出分別排序（前五名，大到小）", caption("冷量、排熱、電功率、COP、壓降與存量分開排序；不同物理量的百分比不混合比較。"),
+                          PagedTable(["輸出", "指標", "前五名"], per_output, [200, 90, 620], page_size=15), icon=ft.Icons.FORMAT_LIST_NUMBERED))
     temps = [[r["assumption_id"], r["name"], fmt(r["abs_change_k"].get("Te_C"), 3), fmt(r["abs_change_k"].get("Tc_C"), 3),
               "；".join(r["failures"]) or "—"] for r in study["rows"]]
     base = study["baseline"]

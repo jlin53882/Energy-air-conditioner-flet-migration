@@ -124,18 +124,19 @@ class SteadyTab(EngineeringTab):
         """A. 主要結果摘要（每個數值旁有說明按鈕）。"""
         v = res.get("values", {})
         tiles: list[ft.Control] = []
-        for key in ("Te_k", "Tc_k", "Q_e_cycle_w", "Q_c_cycle_w", "P_comp_el_w", "W_r_w", "cold_tank_net_w", "hot_tank_net_w"):
+        for key in ("Te_k", "Tc_k", "m_r_kg_s", "Q_e_cycle_w", "Q_c_cycle_w", "P_comp_el_w", "W_r_w", "Q_fcu_w", "cold_tank_net_w", "hot_tank_net_w"):
             if key not in v:
                 continue
             shown, unit = quantity(key, v[key], 4)
-            tiles.append(ft.Row([kpi(label(key), shown, unit), field_info(self.ctx, key)], spacing=0,
+            tiles.append(ft.Row([kpi(label(key), shown, unit), field_info(self.ctx, key)], spacing=0, tight=True,
                                 vertical_alignment=ft.CrossAxisAlignment.START))
         for c in res.get("cops", []):
-            if c.get("boundary") in ("循環", "主機", "系統"):
-                note = "完整邊界（非實測）" if c.get("status") == "complete" else "部分結果：含未知項未計"
-                term = {"循環": "COP_CYCLE", "主機": "COP_UNIT", "系統": "COP_SYSTEM"}[c["boundary"]]
-                tiles.append(ft.Row([kpi(f"{c['boundary']} COP", fmt(c.get("value"), 4), "—", note=note), info_button(self.ctx, term)],
-                                    spacing=0, vertical_alignment=ft.CrossAxisAlignment.START))
+            if c.get("boundary") in ("循環", "主機", "系統", "雙效"):
+                note = {"complete": "完整邊界（非實測）", "partial": "部分結果：含未知項未計"}.get(c.get("status"), "無法定義：缺少必要項（不以 0 填補）")
+                term = {"循環": "COP_CYCLE", "主機": "COP_UNIT", "系統": "COP_SYSTEM", "雙效": "COP_DUAL"}[c["boundary"]]
+                shown = fmt(c.get("value"), 4) if c.get("value") is not None else "無法判定"
+                tiles.append(ft.Row([kpi(f"{c['boundary']} COP", shown, "—", note=note), info_button(self.ctx, term)],
+                                    spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.START))
         state = "數值收斂" if res.get("success") else "數值求解失敗"
         scope = "；超出模型適用範圍" if res.get("applicability") == "outside" else ""
         return card("A. 主要結果摘要", ft.Row(tiles, wrap=True) if tiles else caption("目前資料不足，無法判定。"),

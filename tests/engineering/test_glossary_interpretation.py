@@ -136,8 +136,9 @@ def test_tank_interpretation_states_sign_and_time_scale(results):
 def test_analog_data_is_never_called_measured(results):
     it = I.interpret_cop("C05-WQ", results["C05"]["C05-WQ"])
     assert any("非本機實測" in x for x in it.assumed)
-    for texts in (G.TERMS["ANALOG"].definition, G.TERMS["ANALOG"].misconceptions):
-        assert "實測" not in str(texts) or "不是" in str(texts) or "非" in str(texts)
+    analog = G.TERMS["ANALOG"]
+    assert "實測" not in analog.definition
+    assert "不是實測" in analog.misconceptions
 
 
 def test_sensitivity_is_not_read_as_savings():
@@ -150,7 +151,8 @@ def test_sensitivity_is_not_read_as_savings():
 
 def test_manual_verification_is_never_auto_completed():
     it = I.interpret_verification({"total": 10, "pass": 10, "fail": 0, "pending": 0}, 0)
-    assert it.status != "within" or "人工" in " ".join(it.unconfirmed + it.next_steps + [it.summary])
+    assert "人工核對須由使用者逐項填寫；系統不會自動標為完成。" in it.unconfirmed
+    assert "0 筆" in it.summary
     status = dict(I.model_status({"C01": {"validity": "valid", "status": "success"}}, 0))
     assert "0 筆" in status["人工驗證"] and status["實機驗證"] == "尚未進行"
     assert "不代表通過工程物理驗證" in status["結果有效性"]
@@ -200,7 +202,27 @@ def test_display_mode_persists_and_invalid_mode_rejected(make_session):
     other.store = s.store
     other.load_preferences()
     assert other.display_mode == "full"
-    assert s.to_document()["ui"]["display_mode"] == "full"
+    assert "ui" not in s.to_document()  # 單一來源：使用者偏好，不隨案例保存
+    s.save("case_a")
+    s.set_display_mode("basic")
+    assert s.load("case_a") and s.display_mode == "basic"  # 載入案例不改變目前顯示模式
+
+
+def test_preference_errors_do_not_break_session(make_session):
+    s = make_session()
+
+    class Broken:
+        def read(self, name):
+            raise ValueError("壞掉的 JSON")
+
+        def write(self, name, doc):
+            raise OSError("磁碟已滿")
+
+    s.store = Broken()
+    s.load_preferences()
+    assert s.display_mode == "basic"
+    s.set_display_mode("full")  # 寫入失敗只記錄警告
+    assert s.display_mode == "full"
     with pytest.raises(ValueError):
         s.set_display_mode("expert")
 
@@ -238,7 +260,9 @@ def test_guides_only_mention_buttons_that_exist_in_the_ui():
     tab_titles = {"系統總覽", "設備參數", "設備模型", "管路設計", "冷媒存量", "穩態求解", "計算驗證", "研究分析", "工程建模與驗證"}
     # 其餘「」內容只能是狀態文字（不是按鈕）
     allowed = set(G.BUTTONS.values()) | tab_titles | {"參數已變更，需重新計算", "基礎解讀", "完整工程", "數值收斂", "有效結果 8/8"}
-    assert quoted <= allowed, quoted - allowed
+    ui_labels = {"已存檔案例"}  # 下拉選單標籤，必須真的出現在 UI
+    assert all(f'"{x}"' in ui_src for x in ui_labels)
+    assert quoted <= allowed | ui_labels, quoted - allowed - ui_labels
 
 
 def test_overview_shows_case_guide_status_and_run_button(make_session):
@@ -321,3 +345,25 @@ def test_analysis_studies_section_loads_in_background_once(make_session):
     assert calls == [1] and "不是同一工況" in _texts(ana.root)
     ana.touch()
     assert calls == [1]  # 快取命中
+
+
+def test_tank_tolerance_uses_solver_acceptance(results):
+    item = results["C05"]["C05-WQ"]
+    res = item["result"]
+    tol = res["acceptance_w"]
+    it = I.interpret_tank("C05-WQ", item)
+    near = [k for k in ("cold_tank_net_w", "hot_tank_net_w") if abs(res["values"].get(k, 1e9)) <= tol]
+    assert ("求解驗收容差" in it.summary) == bool(near)
+    assert "50 W" not in it.summary
+
+
+def test_solver_summary_uses_chinese_residual_names(results):
+    it = I.interpret_solver("C05-WQ", results["C05"]["C05-WQ"])
+    assert "蒸發器能量平衡殘差" in it.summary and "冷凝器能量平衡殘差" in it.summary
+    assert G.field_label("R_evap").startswith("蒸發器能量平衡殘差")
+
+
+def test_operation_guide_has_compare_step_and_buttons_exist():
+    steps = dict(G.OPERATION_GUIDE)
+    assert "比較修改前後" in steps and "沒有自動差異比較" in steps["比較修改前後"]
+    assert G.BUTTONS["save_as"] in steps["比較修改前後"]

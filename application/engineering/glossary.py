@@ -66,9 +66,9 @@ class GlossaryEntry:
 
 CATEGORIES = ("冷凍循環", "壓縮機", "熱交換器", "水泵與水側", "FCU 與濕空氣", "管路設計", "冷媒存量", "穩態數值求解", "研究分析", "結果狀態")
 
-_TEXTBOOK_CYCLE = "Çengel & Boles《Thermodynamics》冷凍循環章（教科書；章節待核對）"
-_TEXTBOOK_HX = "Incropera et al.《Fundamentals of Heat and Mass Transfer》熱交換器章（教科書；章節待核對）"
-_TEXTBOOK_FLUID = "White《Fluid Mechanics》管流章（教科書；章節待核對）"
+_TEXTBOOK_CYCLE = "Çengel & Boles《Thermodynamics》冷凍循環章（一般教科書背景，非本次核對的文獻依據；章節未核對）"
+_TEXTBOOK_HX = "Incropera et al.《Fundamentals of Heat and Mass Transfer》熱交換器章（一般教科書背景，非本次核對的文獻依據；章節未核對）"
+_TEXTBOOK_FLUID = "White《Fluid Mechanics》管流章（一般教科書背景，非本次核對的文獻依據；章節未核對）"
 _ASHRAE_PSY = "ASHRAE Handbook—Fundamentals, Psychrometrics（未取得原文）；EnergyPlus Engineering Reference（REF-ENERGYPLUS-COILS）"
 _COOLPROP = "Lemmon（2003）狀態方程式經 CoolProp 計算（REF-LEMMON2003、REF-COOLPROP2014）"
 
@@ -389,7 +389,7 @@ _ENTRIES: tuple[GlossaryEntry, ...] = (
        formula_ids=("PIP.DP_ELEVATION",)),
     _e("DT_SAT", "飽和溫度損失", "saturation temperature penalty", "ΔT_sat", "K", "管路設計",
        "壓降造成的飽和溫度下降（吸氣管壓降 → 吸氣飽和溫度降低）。", "把壓降換成對循環的影響量級。",
-       misconceptions="本階段管路壓降未耦合循環：ΔT_sat 只是量級，不會改變 COP 結果。"),
+       misconceptions="實際系統中吸氣管壓降會降低冷量與 COP；但本模型的管路壓降不回饋循環，所以 ΔT_sat 只提供量級，不改變模型的 COP 結果。"),
     _e("OIL_RETURN", "回油條件", "oil return", "—", "—", "管路設計", "吸氣立管需足夠流速才能把冷凍油帶回壓縮機。", "選管下限。",
        assumption_ids=("A-SUC-OIL",), misconceptions="最低回油流速依管徑與冷媒而定，本階段來源未取得（保留未知）。"),
     _e("PHASE_FLOW", "單相流與兩相流", "single-/two-phase flow", "—", "—", "管路設計",
@@ -490,6 +490,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "Te_k": ("蒸發溫度 Te", "TE"), "Tc_k": ("冷凝溫度 Tc", "TC"), "m_r_kg_s": ("冷媒質量流率 ṁ_r", "MDOT_R"),
     "Q_e_cycle_w": ("蒸發器冷凍能力 Q_e（冷媒側）", "QE"), "Q_c_cycle_w": ("冷凝器排熱量 Q_c（冷媒側）", "QC"),
     "Q_e_hx_w": ("蒸發器水側熱量", "QE"), "Q_c_hx_w": ("冷凝器二次側熱量", "QC"), "W_r_w": ("冷媒側壓縮功率 W_r", "W_R"),
+    "R_evap": ("蒸發器能量平衡殘差 R_evap", "R_EVAP"), "R_cond": ("冷凝器能量平衡殘差 R_cond", "R_COND"),
     "P_comp_el_w": ("壓縮機輸入電功率 P_el", "P_EL"), "Q_fcu_w": ("FCU 有效冷量（乾盤管顯熱）", "Q_SENS"),
     "pressure_ratio": ("壓縮比 PR", "PR"), "T_discharge_k": ("排氣溫度 T2", "T_DIS"), "eta_v": ("容積效率 η_v", "ETA_V"),
     "eta_is": ("等熵效率 η_is", "ETA_IS"), "eta_em": ("機電總效率 η_em", "ETA_EM"),
@@ -588,7 +589,7 @@ PARAMETER_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("P.CYC.COPH", ("COP_CYCLE",)), ("P.CYC.W_", ("W_R",)), ("P.CYC.QC", ("QC",)),
     ("ETA_IS", ("ETA_IS",)), ("ETA_V", ("ETA_V",)), ("ETA_EM", ("ETA_EM",)), ("REV_PER_HZ", ("KREV", "N")), ("P.CMP.FREQ", ("FREQ",)),
     ("P.CMP.F_M", ("FREQ", "APPLICABILITY")), ("P.CMP.VD", ("VD",)), ("P.CMP.RATED", ("ANALOG", "QE", "P_EL")), ("SHELL_VOLUME", ("V_COMP", "UNCOUNTED")),
-    ("P.W.CP", ("CP_W",)), ("P.W.RHO", ("MDOT_W",)), (".FLOW", ("MDOT_W", "VDOT_W", "C_RATE")), ("P.TANK.VOLUME", ("TANK_C",)),
+    ("P.W.CP", ("CP_W",)), ("P.W.RHO", ("VDOT_W", "MDOT_W")), (".FLOW", ("MDOT_W", "VDOT_W", "C_RATE")), ("P.TANK.VOLUME", ("TANK_C",)),
     ("P.TANK.UA", ("TANK_NET",)), ("P.AMB.T", ("TANK_NET", "BC")), (".T_QUASI", ("QUASI", "BC")), ("P.HOT.LOAD", ("TANK_NET", "BC")),
     ("P.FREEZE", ("TE",)), ("P.EVAP.UA", ("UA", "NTU")), ("P.COND.UA", ("UA", "NTU")), ("P.COND.LMTD", ("LMTD", "CALIB")),
     ("P.COND.Q", ("QC", "CALIB")), ("P.OUT.UA", ("UA", "NTU")), ("P.OUT.AIR", ("C_RATE",)), ("P.OUT.Q", ("QC",)), ("FAN_POWER", ("COP_SYSTEM", "COP_UNIT")),
@@ -826,6 +827,8 @@ OPERATION_GUIDE: tuple[tuple[str, str], ...] = (
     ("看結果", "系統總覽 → 穩態求解（A 摘要、B 能量流向、C 解讀；完整工程模式另有 D 求解紀錄）。"),
     ("確認可信度", "計算驗證：先看摘要，再看未通過與待驗證項目；人工核對需自行逐筆記錄。"),
     ("看敏感度", f"研究分析：按「{BUTTONS['run_analysis']}」與「{BUTTONS['run_uncertainty']}」。"),
+    ("比較修改前後", f"修改參數前先按「{BUTTONS['save_as']}」保存基準代號；修改並重新計算後再另存一個代號，"
+                    "在系統總覽以「已存檔案例」載入切換兩個代號對照數值（目前沒有自動差異比較功能）。"),
     ("匯出報告", f"研究分析：按「{BUTTONS['export']}」，產生五份 Markdown 與 PDF 報告。"),
     ("保存", f"系統總覽：按「{BUTTONS['save']}」或「{BUTTONS['save_as']}」；顯示模式、參數與人工核對紀錄一起保存。"),
 )

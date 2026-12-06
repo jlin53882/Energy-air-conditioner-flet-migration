@@ -607,11 +607,11 @@ class EngineeringPhase1Service:
             ScanVariable("eta_v", "容積效率 η_v", "—", comp.eta_v, (0.80, 0.85, 0.90, 1.00), "registry 研究掃描區間 0.8–1.0", cmp("eta_v")),
             ScanVariable("eta_em", "機電效率 η_em", "—", comp.eta_em, (0.70, 0.75, 0.80, 0.90, 0.95), "registry 研究掃描區間 0.7–0.95", cmp("eta_em")),
             ScanVariable("UA_e", "蒸發器 UA", "W/K", base.evaporator_ua_w_k, (1000.0, 1300.0, 2000.0, 2400.0),
-                         "PR #17 顧問意見：幾何估算可能低估約 1.5 倍；掃 ×0.63–×1.5", fld("evaporator_ua_w_k")),
+                         "前一版顧問文件（PR #17）意見：幾何估算可能低估約 1.5 倍；掃 ×0.63–×1.5", fld("evaporator_ua_w_k")),
             ScanVariable("UA_c", "冷凝器 UA", "W/K", base.condenser_ua_w_k, (3030.0, 3410.0, 4170.0, 4550.0), "±20 % 研究掃描", fld("condenser_ua_w_k")),
             ScanVariable("m_cw", "冰水流量", "kg/s", base.chilled_water_flow_kg_s, (0.43, 0.56), "表 8.1.1 冰水泵 40／50 Hz 流量（二手）",
                          fld("chilled_water_flow_kg_s"), range_kind="歷史量測點（二手）"),
-            ScanVariable("m_hw", "熱水流量", "kg/s", base.condenser_flow_kg_s, (0.368, 0.528, 0.687), "PR #17 熱水泵 30–50 Hz 流量假設",
+            ScanVariable("m_hw", "熱水流量", "kg/s", base.condenser_flow_kg_s, (0.368, 0.528, 0.687), "前一版顧問文件（PR #17）熱水泵 30–50 Hz 流量假設",
                          fld("condenser_flow_kg_s")),
             ScanVariable("fcu_UA", "FCU UA", "W/K", base.fcu.ua_w_k, (1000.0, 1250.0, 1750.0, 2000.0), "registry 研究掃描區間", fcu_ua),
             ScanVariable("PF", "冰水泵功率因數（情境）", "—", registry.value("P.PUMP.PF_SCENARIO"), (0.7, 0.8, 0.9, 1.0),
@@ -682,7 +682,7 @@ class EngineeringPhase1Service:
         with trace.group("H1 板式冷凝器設計點 UA 重算", "二手資料內部一致性"):
             ua = F.HX_UA.evaluate(trace, Q=g("P.COND.Q_DESIGN"), F=1.0, LMTD=g("P.COND.LMTD_DESIGN"))
         row("冷凝器設計 UA = Q/LMTD", 3790.0, ua, "W/K", "二手資料內部一致性（非驗證）",
-            "3790 為 PR #17 錨定值；13.78 kW/3.632 K 直接計算的差異來自四捨五入與水量修正說明")
+            "3790 為前一版顧問文件（PR #17）錨定值；13.78 kW/3.632 K 直接計算的差異來自四捨五入與水量修正說明")
         with trace.group("H2 報告理想設計循環重現（Te 5／Tc 60、SH 3、SC 5、η_is = 1）", "與報告二手焓差比較"):
             ideal = run_design_point_cycle(props, VaporCompressionInputs(fluid, g("P.CYC.TE_HIST"), g("P.CYC.TC_HIST"), g("P.CYC.SH_HIST"),
                                                                          g("P.CYC.SC_HIST"), g("P.CMP.ETA_IS_IDEAL"), reference_state=ref), trace)
@@ -690,7 +690,7 @@ class EngineeringPhase1Service:
         row("理想壓縮功 h2 − h1", g("P.CYC.W_HIST"), s["compressor_work_j_kg"], "J/kg", "比較（焓差與基準無關）",
             "報告使用的物性來源與版本未知；差異不代表任一方錯誤")
         row("理想排熱 h2 − h3", g("P.CYC.QC_SPEC_HIST"), s["heat_rejection_j_kg"], "J/kg", "比較", "同上")
-        row("理想熱泵 COP", g("P.CYC.COPH_HIST"), s["cop_cycle_heating"], "—", "比較", "報告 4.15 為理想等熵值，不是實機 COP")
+        row("理想熱泵 COP", g("P.CYC.COPH_HIST"), s["cop_cycle_heating"], "—", "比較", "報告 4.15 依 PR #17（前一版顧問）判讀為理想等熵值（原始報告未核對），不是實機 COP")
         with trace.group("H3 ṁ = 0.072 kg/s 與設計點", "報告未提供同工況冷量 → 不可比較"):
             hist_flow = run_design_point_cycle(props, VaporCompressionInputs(fluid, g("P.CYC.TE_HIST"), g("P.CYC.TC_HIST"), g("P.CYC.SH_HIST"),
                                                                              g("P.CYC.SC_HIST"), g("P.CMP.ETA_IS_IDEAL"),
@@ -720,7 +720,7 @@ class EngineeringPhase1Service:
                                        inlet_rh=g("P.T811.AIR_IN_RH"), outlet_tdb_k=g("P.T811.AIR_OUT_T"), outlet_rh=g("P.T811.AIR_OUT_RH"),
                                        altitude_m=0.0, trace=trace, water_flow_kg_s=g("P.CW.FLOW_60HZ"), water_cp_j_kgk=g("P.W.CP"),
                                        water_in_k=g("P.T811.WATER_IN"), water_out_k=g("P.T811.WATER_OUT"))
-        row("FCU 空氣側全熱", 5060.0, fcu.total_heat_w, "W", "比較（PR #17 二手計算值 5.06 kW）", "濕空氣模型差異")
+        row("FCU 空氣側全熱", 5060.0, fcu.total_heat_w, "W", "比較（前一版顧問文件 PR #17 的二手計算值 5.06 kW）", "濕空氣模型差異")
         row("FCU 水側／空氣側熱量比", None, fcu.water_to_air_ratio, "—", "不可比較（資料不一致）",
             "比值約 2：量測對象、位置或同時性不明；不為吻合調整任何數值")
         with trace.group("H6 冰水泵電力（√3·V·I）", "視在功率重算；實功率未知"):
@@ -735,7 +735,7 @@ class EngineeringPhase1Service:
         outcome.results["comparisons"] = rows
         outcome.results["missing_parameters"] = missing
         outcome.results["not_comparable"] = [
-            "原始歷史報告未取得：所有歷史值皆為 PR #17 文件二手轉錄，頁碼表號待核對",
+            "原始歷史報告未取得：所有歷史值皆為前一版顧問文件（PR #17）二手轉錄，頁碼表號待核對",
             "沒有長期運轉、啟停或控制響應實測資料，無法驗證動態行為",
             "舊模型 COP 1.2–1.7 為假設房間與假設參數下的模擬值，不作為擬合目標",
         ]

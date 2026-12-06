@@ -186,7 +186,7 @@ class VerificationTab(EngineeringTab):
         s = self.session
         rows = sorted([r for r in s.verification if r.rel_error is not None or r.abs_error is not None],
                       key=lambda r: -(r.rel_error if r.rel_error is not None else 0.0))
-        return [card("誤差比較（模型 vs 獨立參考驗算；依相對誤差排序）",
+        return [card("誤差比較（模型 vs 獨立參考驗算〔AI 產生，待人工核對〕；依相對誤差排序）",
                      caption("誤差由驗證矩陣計算（application 層）；此處只排序與呈現。容許值依據見各列。"),
                      PagedTable(["ID", "案例", "核對項目", "期望", "模型", "單位", "絕對誤差", "相對誤差", "容許（abs／rel）", "狀態"],
                                 [[r.verification_id, r.case_id, r.check, fmt(r.expected, 8), fmt(r.model, 8), r.unit or "—", fmt(r.abs_error, 3), fmt(r.rel_error, 3),

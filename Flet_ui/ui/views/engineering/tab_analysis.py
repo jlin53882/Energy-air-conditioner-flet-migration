@@ -51,6 +51,7 @@ class AnalysisTab(EngineeringTab):
         self.tank_series = "from_operating_point"
         self.studies_loading = False
         self.studies_tried: int | None = None
+        self.studies_error = ""
 
     def _set(self, attr: str, value: Any) -> None:
         setattr(self, attr, value)
@@ -92,9 +93,15 @@ class AnalysisTab(EngineeringTab):
         """不確定參數敏感度＋各輸出組的工程解讀。"""
         out = uncertainty_section(self.ctx, self.touch)
         if self.session.uncertainty_valid:
-            items = self.session.interpretation_bundle().get("sensitivity") or []
+            from application.engineering.interpretation import interpret_sensitivity
+
+            items = interpret_sensitivity(self.session.uncertainty)
             out.append(card("敏感度工程解讀（依輸出分組）", interpretation_view(items, full=self.full), icon=ft.Icons.PSYCHOLOGY_ALT_OUTLINED))
         return out
+
+    def _retry_studies(self) -> None:
+        self.studies_tried, self.studies_error = None, ""
+        self.touch()
 
     def _studies(self) -> list[ft.Control]:
         """壓縮機類比效率擬合與 UA 研究（依 C05 有效結果快取；第一次在背景計算）。"""
@@ -102,6 +109,9 @@ class AnalysisTab(EngineeringTab):
         if (n := stale_notice(self.ctx, ("C05",))) is not None:
             return [n]
         cached = s.peek_cached("studies", ("C05",))
+        if cached is None and self.studies_error and self.studies_tried == s.result_version:
+            return [card("壓縮機類比擬合與 UA 研究", caption(f"計算失敗：{self.studies_error}", TOKENS.error),
+                         button("重新計算研究", lambda _e: self._retry_studies(), icon=ft.Icons.REPLAY), icon=ft.Icons.SCIENCE_OUTLINED)]
         if cached is None and (s.studies_fn is None or self.studies_tried == s.result_version):
             return [caption("目前資料不足，無法判定（研究輸入檔不存在或計算未產生結果）。")]
         if cached is None:
@@ -112,11 +122,16 @@ class AnalysisTab(EngineeringTab):
                 def done(outcome: Any) -> None:
                     self.studies_loading = False
                     self.studies_tried = version  # 同一組結果只嘗試一次（避免無結果時重複送出）
+                    self.studies_error = (f"{type(outcome.error).__name__}: {outcome.error}" if outcome.error is not None else "")
                     if outcome.error is not None:
-                        self.ctx.notify(f"研究計算失敗：{type(outcome.error).__name__}: {outcome.error}")
+                        self.ctx.notify(f"研究計算失敗：{self.studies_error}")
                     self.touch()
 
-                self.ctx.runner.submit(s.engineering_studies, done)
+                try:
+                    self.ctx.runner.submit(s.engineering_studies, done)
+                except Exception as exc:  # noqa: BLE001 - 無法送出時復位並顯示原因
+                    self.studies_loading = False
+                    self.studies_tried, self.studies_error = version, f"{type(exc).__name__}: {exc}"
             cached = s.peek_cached("studies", ("C05",))  # 同步執行器（測試、量測）下已完成
         if cached is None:
             return [card("壓縮機類比擬合與 UA 研究", caption("背景計算中（約數秒；同一組 C05 結果只算一次）…"), icon=ft.Icons.SCIENCE_OUTLINED)]
@@ -132,7 +147,7 @@ class AnalysisTab(EngineeringTab):
             ops = [[o["label"], fmt(o["te_c"], 4), fmt(o["tc_c"], 4), "是" if o["inside_envelope"] else "否",
                     fmt(o["predicted"].get("eta_is"), 3), fmt(o["predicted"].get("eta_v"), 3), o["warning"] or "—"] for o in cmp_.get("operating_points", [])]
             blocks.append(card(f"壓縮機效率類比擬合（{cmp_.get('status_label', '類比資料')}）",
-                               caption("以同型 R410A 渦卷壓縮機公開量測（ORNL）擬合 η_is、η_v、η_em 對 Te、Tc 的關係；以「留一組」交叉驗證選模，"
+                               caption("以相似型號 R410A 渦卷壓縮機（Copeland ZP21K5E，非本機型號）公開量測（ORNL）擬合 η_is、η_v、η_em 對 Te、Tc 的關係；以「留一組」交叉驗證（同一 Te 的點為一組）選模，"
                                        "並以另一份 ORNL 報告做外部比對。結果只代表相似設備，不是本機性能，不改變第一階段基準模型。"),
                                PagedTable(["效率", "選定模型", "訓練 RMSE", "交叉驗證 RMSE", "外部 RMSE", "外部偏差"], rows, [70, 90, 90, 110, 90, 90]),
                                PagedTable(["C05 運轉點", "Te °C", "Tc °C", "在資料範圍內", "η_is（擬合）", "η_v（擬合）", "警示"], ops,
@@ -150,6 +165,7 @@ class AnalysisTab(EngineeringTab):
                                caption(f"反推 UA {fmt(back.get('ua_w_k'), 5)} W/K；LMTD {fmt(back.get('lmtd_k'), 5)} K（資料類別 {cond.get('data_category', 'C')}）"),
                                caption("蒸發器：" + str((ua.get("evaporator") or {}).get("reason", ""))),
                                caption("流量修正：" + str((ua.get("flow_correction") or {}).get("reason", ""))),
+                               caption(str((ua.get("flow_correction") or {}).get("illustrative_note", ""))),
                                *[caption("・" + x) for x in ua.get("limitations", [])], icon=ft.Icons.WHATSHOT_OUTLINED))
         return blocks or [caption("目前資料不足，無法判定。")]
 

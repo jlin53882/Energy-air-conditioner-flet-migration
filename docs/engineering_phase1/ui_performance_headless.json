@@ -1,91 +1,131 @@
 {
  "python": "3.13.18",
  "machine": "x86_64",
- "build_session_s": 0.3863,
- "view_init_s": 0.017,
+ "build_session_s": 0.3267,
+ "view_init_s": 0.0233,
  "select_before_run_s": {
-  "overview": 0.0002,
-  "parameters": 0.0298,
-  "equipment": 0.0007,
-  "piping": 0.0006,
-  "charge": 0.0006,
-  "steady": 0.0006,
-  "verification": 0.0181,
-  "analysis": 0.0005
+  "overview": 0.0003,
+  "parameters": 0.0227,
+  "equipment": 0.0014,
+  "piping": 0.0007,
+  "charge": 0.0008,
+  "steady": 0.0007,
+  "verification": 0.015,
+  "analysis": 0.0007
  },
- "full_run_s": 43.5936,
+ "full_run_s": 43.7594,
  "case_elapsed_s": {
-  "C01": 0.0392,
-  "C02": 0.0502,
-  "C03": 0.1922,
-  "C04": 0.0124,
-  "C05": 4.9177,
-  "C06": 0.0113,
-  "C07": 38.275,
-  "C08": 0.0247
+  "C01": 0.0218,
+  "C02": 0.0246,
+  "C03": 0.1232,
+  "C04": 0.0158,
+  "C05": 4.5776,
+  "C06": 0.0147,
+  "C07": 38.8756,
+  "C08": 0.0261
  },
  "figures": {
   "C01_ph": {
-   "first_s": 0.5696,
+   "first_s": 0.4247,
    "cached_s": 0.0
   },
   "C01_ts": {
-   "first_s": 0.3951,
+   "first_s": 0.3294,
    "cached_s": 0.0
   },
   "C03_scan": {
-   "first_s": 0.1292,
+   "first_s": 0.1168,
    "cached_s": 0.0
   },
   "C04_inventory": {
-   "first_s": 0.1325,
+   "first_s": 0.1022,
    "cached_s": 0.0
   },
   "C05_cop": {
-   "first_s": 0.1301,
+   "first_s": 0.1089,
    "cached_s": 0.0
   },
   "C06_tank": {
-   "first_s": 0.1055,
+   "first_s": 0.0954,
    "cached_s": 0.0
   },
   "C07_tornado": {
-   "first_s": 0.1314,
+   "first_s": 0.1273,
    "cached_s": 0.0
   },
   "C07_design": {
-   "first_s": 0.0993,
+   "first_s": 0.0942,
    "cached_s": 0.0
   }
  },
  "select_after_run_first_s": {
-  "overview": 0.0004,
-  "parameters": 0.019,
-  "equipment": 0.0075,
-  "piping": 0.0086,
-  "charge": 0.01,
-  "steady": 0.0955,
-  "verification": 0.0037,
-  "analysis": 0.0073
+  "overview": 0.0007,
+  "parameters": 0.0234,
+  "equipment": 0.0083,
+  "piping": 0.0108,
+  "charge": 0.0084,
+  "steady": 0.0069,
+  "verification": 0.0043,
+  "analysis": 0.0144
  },
  "select_after_run_second_s": {
-  "overview": 0.0002,
+  "overview": 0.0003,
   "parameters": 0.0002,
   "equipment": 0.0002,
   "piping": 0.0002,
-  "charge": 0.0002,
-  "steady": 0.0001,
+  "charge": 0.0003,
+  "steady": 0.0002,
   "verification": 0.0002,
-  "analysis": 0.0001
+  "analysis": 0.0002
+ },
+ "mode_switch": {
+  "per_tab": {
+   "overview": {
+    "to_full_s": 0.1273,
+    "to_basic_s": 0.0126
+   },
+   "parameters": {
+    "to_full_s": 0.0236,
+    "to_basic_s": 0.024
+   },
+   "equipment": {
+    "to_full_s": 0.0072,
+    "to_basic_s": 0.0068
+   },
+   "piping": {
+    "to_full_s": 0.0104,
+    "to_basic_s": 0.0109
+   },
+   "charge": {
+    "to_full_s": 0.0131,
+    "to_basic_s": 0.0095
+   },
+   "steady": {
+    "to_full_s": 0.0154,
+    "to_basic_s": 0.0089
+   },
+   "verification": {
+    "to_full_s": 0.0051,
+    "to_basic_s": 0.0049
+   },
+   "analysis": {
+    "to_full_s": 0.0091,
+    "to_basic_s": 0.0091
+   }
+  },
+  "recomputed": false,
+  "revision_changed": false,
+  "coolprop_calls": 0,
+  "new_cache_misses": 0
  },
  "trace": {
   "case": "C03",
   "steps": 466,
-  "page_30_steps_s": 0.0035,
+  "page_30_steps_s": 0.0038,
   "built_steps": 30,
-  "all_steps_cards_s": 0.0572
+  "all_steps_cards_s": 0.0591
  },
- "formula_variants_first_s": 0.0669,
+ "formula_variants_first_s": 0.0672,
  "formula_variants_cached_s": 0.0,
  "incremental_c03_param": {
   "parameter": "C03.LIQ.D",
@@ -93,7 +133,7 @@
    "C03",
    "C04"
   ],
-  "run_s": 0.1581,
+  "run_s": 0.1502,
   "message": "完成 2 個案例（C03, C04），0.1 s"
  },
  "incremental_evap_ua": {
@@ -104,21 +144,21 @@
    "C06",
    "C07"
   ],
-  "run_s": 43.0852,
-  "message": "完成 4 個案例（C02, C05, C06, C07），42.8 s"
+  "run_s": 41.7013,
+  "message": "完成 4 個案例（C02, C05, C06, C07），41.3 s"
  },
  "select_after_incremental_s": {
-  "overview": 0.0115,
-  "parameters": 0.0204,
-  "equipment": 0.0058,
-  "piping": 0.1402,
-  "charge": 0.1285,
-  "steady": 0.1295,
-  "verification": 0.0045,
-  "analysis": 0.0002
+  "overview": 0.0358,
+  "parameters": 0.0374,
+  "equipment": 0.0113,
+  "piping": 0.2056,
+  "charge": 0.1946,
+  "steady": 0.1709,
+  "verification": 0.0074,
+  "analysis": 0.0006
  },
  "cache_stats": {
-  "hits": 34,
-  "misses": 22
+  "hits": 123,
+  "misses": 28
  }
 }
