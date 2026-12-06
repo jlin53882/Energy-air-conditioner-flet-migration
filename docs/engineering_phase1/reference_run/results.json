@@ -2,8 +2,8 @@
  "schema_version": "engineering-results/1.0",
  "metadata": {
   "run_id": "reference_phase1",
-  "created_utc": "2026-12-06T06:15:07Z",
-  "git_commit": "fa4b5a6e109df337dac822ba1b686a3bf79c9689",
+  "created_utc": "2026-12-06T06:25:01Z",
+  "git_commit": "8e1dc424ff386ae876952cd5b287915c5f25390a",
   "model_version": "engineering-phase1/1.0",
   "python": "3.13.18",
   "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
@@ -17,16 +17,16 @@
    "flet": "1.0.0"
   },
   "property_engine": "CoolProp 8.0.0（HEOS 後端，經 ThermodynamicStateService）",
-  "input_fingerprint": "f62151ff02ac7d056d1cf81d3d26b1a66402dca8d2641000aeb9c5ee91345499",
+  "input_fingerprint": "1a595f8a8576956010ad875fc502be1b84ab1104e641716afc035800dd92ad38",
   "case_fingerprints": {
-   "C01": "57c98ed77318acdb976df351ec5286e5209eccd61eeca4e67502bc05fb293b79",
-   "C02": "0058fc213d26654e2d4dcc475981d9ba25ca19f12b241edd2e648ef780917fba",
-   "C03": "059ed929144a8ab66ebf3783c0cb58a6c80033bceffa544b32670096d0da3d47",
-   "C04": "aced491919aaee6ca16db3bd5fabad6e748ae39d101b176aeb03112755f3972f",
-   "C05": "03bf3feaa507b4905f8440f2f648165f63aa5e0188c313296ddfbfedf9adb59f",
-   "C06": "6d4dd23063edfeaaf6d51d7c675cc2a02ef31c1d8ee22eaa4b399dd36280746e",
-   "C07": "691bf1075e9903e3688454a9ccf6e265613cf21e1f2c5106bb5d1a8f92ca547c",
-   "C08": "a8595ca13c4228174bc9d674fa36df6851c98aeebb0bca567e6ca132a993c58c"
+   "C01": "2d82cb8d3bbee2edb84cca3dad7d8030a3cfdf4760c0e700e736abe2b5053412",
+   "C02": "d1bb8302c3a8b962c972573cfcc79ab2119a3accddaf084564bd9cec73f5e5f6",
+   "C03": "c768433a0e40092f96cb89ee46ff97da789ed2f9095a38b440b6fc11d3e63e7c",
+   "C04": "79434d6e6ac559f832acd922af75f3d4ccd66b84f0fe1b2e0e077e61a243bbc3",
+   "C05": "b4dabeb8e86bf4facab653dc1780c06d7bdcc45dd2ea77803a4e8d7cee786e8f",
+   "C06": "e6d1d01c8a3700743a44b9eb4857ed4285fac886501b53f5be43819bfd5e5f66",
+   "C07": "fc01a355e3f2232bbe7ee8f268c83226324dcc0a29b224e30f804461267cf4c7",
+   "C08": "57a7fea290e855a8a48370a9a9275fe660c1602e811a0b97a1d24e68e54a333e"
   },
   "command": "uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run"
  },
@@ -36,7 +36,7 @@
    "name": "R410A 指定設計點循環",
    "case_kind": "theoretical_demo",
    "status": "success",
-   "input_fingerprint": "57c98ed77318acdb976df351ec5286e5209eccd61eeca4e67502bc05fb293b79",
+   "input_fingerprint": "2d82cb8d3bbee2edb84cca3dad7d8030a3cfdf4760c0e700e736abe2b5053412",
    "warnings": [],
    "error": null,
    "results": {
@@ -550,7 +550,7 @@
    "name": "獨立設備定點驗證",
    "case_kind": "theoretical_demo",
    "status": "success",
-   "input_fingerprint": "0058fc213d26654e2d4dcc475981d9ba25ca19f12b241edd2e648ef780917fba",
+   "input_fingerprint": "d1bb8302c3a8b962c972573cfcc79ab2119a3accddaf084564bd9cec73f5e5f6",
    "warnings": [
     "水側／空氣側熱量比 2.134：差異 > 10 %，原樣揭露（未為吻合調整），需確認量測對象、位置與同時性"
    ],
@@ -1565,7 +1565,7 @@
    "name": "冷媒／水側單相管路與兩相示範",
    "case_kind": "theoretical_demo",
    "status": "success",
-   "input_fingerprint": "059ed929144a8ab66ebf3783c0cb58a6c80033bceffa544b32670096d0da3d47",
+   "input_fingerprint": "c768433a0e40092f96cb89ee46ff97da789ed2f9095a38b440b6fc11d3e63e7c",
    "warnings": [
     "兩相壓降為均相流條件式估算",
     "反向選管無可行解",
@@ -2013,7 +2013,7 @@
    "name": "冷媒存量（單相、兩相、分段換熱器、條件式總量與未知元件）",
    "case_kind": "theoretical_demo",
    "status": "success",
-   "input_fingerprint": "aced491919aaee6ca16db3bd5fabad6e748ae39d101b176aeb03112755f3972f",
+   "input_fingerprint": "79434d6e6ac559f832acd922af75f3d4ccd66b84f0fe1b2e0e077e61a243bbc3",
    "warnings": [
     "存量未計入 CMP-SHELL",
     "存量未計入 REC",
@@ -2453,7 +2453,7 @@
    "name": "設備共同運轉點（冷房理論示範）",
    "case_kind": "theoretical_demo",
    "status": "success",
-   "input_fingerprint": "03bf3feaa507b4905f8440f2f648165f63aa5e0188c313296ddfbfedf9adb59f",
+   "input_fingerprint": "b4dabeb8e86bf4facab653dc1780c06d7bdcc45dd2ea77803a4e8d7cee786e8f",
    "warnings": [
     "主機 COP = 2.1709（分子：Q_e,cycle（蒸發器冷量）；分母：P_comp 壓縮機電功率（含驅動））；未含未知項：P_fan,out 室外風機，僅為部分邊界",
     "主機 COP = 2.1954（分子：Q_e,cycle（蒸發器冷量）；分母：P_comp 壓縮機電功率（含驅動））；未含未知項：P_fan,out 室外風機，僅為部分邊界",
@@ -11094,7 +11094,7 @@
    "name": "簡化水桶時間響應",
    "case_kind": "theoretical_demo",
    "status": "success",
-   "input_fingerprint": "6d4dd23063edfeaaf6d51d7c675cc2a02ef31c1d8ee22eaa4b399dd36280746e",
+   "input_fingerprint": "e6d1d01c8a3700743a44b9eb4857ed4285fac886501b53f5be43819bfd5e5f66",
    "warnings": [
     "t = 2125 s 溫度 0.984 °C 超出模型適用範圍 1.0–60.0 °C，停止"
    ],
@@ -13876,7 +13876,7 @@
    "name": "敏感度分析",
    "case_kind": "theoretical_demo",
    "status": "success",
-   "input_fingerprint": "691bf1075e9903e3688454a9ccf6e265613cf21e1f2c5106bb5d1a8f92ca547c",
+   "input_fingerprint": "fc01a355e3f2232bbe7ee8f268c83226324dcc0a29b224e30f804461267cf4c7",
    "warnings": [],
    "error": null,
    "results": {
@@ -15208,7 +15208,7 @@
    "name": "歷史資料比對及缺值",
    "case_kind": "historical",
    "status": "success",
-   "input_fingerprint": "a8595ca13c4228174bc9d674fa36df6851c98aeebb0bca567e6ca132a993c58c",
+   "input_fingerprint": "57a7fea290e855a8a48370a9a9275fe660c1602e811a0b97a1d24e68e54a333e",
    "warnings": [
     "壓縮機參數僅為單點條件式校正",
     "水側／空氣側熱量比 2.112：差異 > 10 %，原樣揭露（未為吻合調整），需確認量測對象、位置與同時性"
@@ -15269,7 +15269,7 @@
      {
       "item": "容積效率 η_v（由額定冷量校正）",
       "historical": null,
-      "model": 0.7990931362596068,
+      "model": 0.7989351007499789,
       "unit": "—",
       "difference": null,
       "relative_difference": null,
@@ -15279,7 +15279,7 @@
      {
       "item": "η_is·η_em（由額定電功率校正）",
       "historical": null,
-      "model": 0.5683388864138468,
+      "model": 0.5687513647830945,
       "unit": "—",
       "difference": null,
       "relative_difference": null,
@@ -15402,7 +15402,7 @@
     "P.T811.WATER_OUT",
     "P.W.CP"
    ],
-   "dependency_fingerprint": "bd0f6df8073a8bf4fcda341db7f88ce5de707d9587a690b6ae88c63736ef4571"
+   "dependency_fingerprint": "e82528013ccb22d0d4c79cfbb1dc24055d0142612a142e34bb01398d272be6c7"
   }
  }
 }

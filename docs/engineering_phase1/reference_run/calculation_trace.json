@@ -62349,7 +62349,7 @@
     "inputs": [
      {
       "symbol": "T",
-      "value": 280.35,
+      "value": 280.3722,
       "unit": "K",
       "source": "輸入",
       "description": "溫度"
@@ -62365,35 +62365,35 @@
     "outputs": [
      {
       "symbol": "P",
-      "value": 997785.4910117467,
+      "value": 998454.1487781403,
       "unit": "Pa",
       "source": "CoolProp",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 280.35,
+      "value": 280.3722,
       "unit": "K",
       "source": "CoolProp",
       "description": "溫度"
      },
      {
       "symbol": "H",
-      "value": 281138.6410095431,
+      "value": 281144.1805844328,
       "unit": "J/kg",
       "source": "CoolProp",
       "description": "比焓"
      },
      {
       "symbol": "S",
-      "value": 1023.1488862020345,
+      "value": 1023.1065919060361,
       "unit": "J/(kg·K)",
       "source": "CoolProp",
       "description": "比熵"
      },
      {
       "symbol": "D",
-      "value": 38.42136327980564,
+      "value": 38.44800260022236,
       "unit": "kg/m³",
       "source": "CoolProp",
       "description": "密度"
@@ -62439,7 +62439,7 @@
     "inputs": [
      {
       "symbol": "T",
-      "value": 327.55,
+      "value": 327.5944,
       "unit": "K",
       "source": "輸入",
       "description": "溫度"
@@ -62455,35 +62455,35 @@
     "outputs": [
      {
       "symbol": "P",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "CoolProp",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 327.55,
+      "value": 327.5944,
       "unit": "K",
       "source": "CoolProp",
       "description": "溫度"
      },
      {
       "symbol": "H",
-      "value": 153045.46871906394,
+      "value": 153143.91120355917,
       "unit": "J/kg",
       "source": "CoolProp",
       "description": "比焓"
      },
      {
       "symbol": "S",
-      "value": 534.407442407764,
+      "value": 534.6960875061,
       "unit": "J/(kg·K)",
       "source": "CoolProp",
       "description": "比熵"
      },
      {
       "symbol": "D",
-      "value": 870.7868124821587,
+      "value": 870.3950938054747,
       "unit": "kg/m³",
       "source": "CoolProp",
       "description": "密度"
@@ -62529,14 +62529,14 @@
     "inputs": [
      {
       "symbol": "P",
-      "value": 997785.4910117467,
+      "value": 998454.1487781403,
       "unit": "Pa",
       "source": "輸入",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 291.45000000000005,
+      "value": 291.47220000000004,
       "unit": "K",
       "source": "輸入",
       "description": "溫度"
@@ -62545,35 +62545,35 @@
     "outputs": [
      {
       "symbol": "P",
-      "value": 997785.4910117467,
+      "value": 998454.1487781403,
       "unit": "Pa",
       "source": "CoolProp",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 291.45000000000005,
+      "value": 291.47220000000004,
       "unit": "K",
       "source": "CoolProp",
       "description": "溫度"
      },
      {
       "symbol": "H",
-      "value": 293714.4763817398,
+      "value": 293722.16958204587,
       "unit": "J/kg",
       "source": "CoolProp",
       "description": "比焓"
      },
      {
       "symbol": "S",
-      "value": 1067.1559236522296,
+      "value": 1067.11775234745,
       "unit": "J/(kg·K)",
       "source": "CoolProp",
       "description": "比熵"
      },
      {
       "symbol": "D",
-      "value": 35.51965476727365,
+      "value": 35.5436541093776,
       "unit": "kg/m³",
       "source": "CoolProp",
       "description": "密度"
@@ -62619,14 +62619,14 @@
     "inputs": [
      {
       "symbol": "P",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "輸入",
       "description": "絕對壓力"
      },
      {
       "symbol": "S",
-      "value": 1067.1559236522296,
+      "value": 1067.11775234745,
       "unit": "J/(kg·K)",
       "source": "輸入",
       "description": "比熵"
@@ -62635,35 +62635,35 @@
     "outputs": [
      {
       "symbol": "P",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "CoolProp",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 358.162969810866,
+      "value": 358.2139019631311,
       "unit": "K",
       "source": "CoolProp",
       "description": "溫度"
      },
      {
       "symbol": "H",
-      "value": 329660.0158133393,
+      "value": 329676.6192424805,
       "unit": "J/kg",
       "source": "CoolProp",
       "description": "比焓"
      },
      {
       "symbol": "S",
-      "value": 1067.1559236522296,
+      "value": 1067.11775234745,
       "unit": "J/(kg·K)",
       "source": "CoolProp",
       "description": "比熵"
      },
      {
       "symbol": "D",
-      "value": 111.8106605172689,
+      "value": 111.92631769784947,
       "unit": "kg/m³",
       "source": "CoolProp",
       "description": "密度"
@@ -62705,18 +62705,18 @@
     "equation_latex": "h_2 = h_1 + \\frac{- h_1 + h_{2s}}{\\eta_{is}}",
     "equation_text": "h2 = h1 + (-h1 + h2s)/eta_is",
     "rearranged_text": "η_is = (h2s − h1) / (h2 − h1) → h2 = h1 + (h2s − h1)/η_is",
-    "substitution_text": "h2 = 293714.476382 + (329660.015813 − 293714.476382) / 1 = 329660.015813 J/kg",
+    "substitution_text": "h2 = 293722.169582 + (329676.619242 − 293722.169582) / 1 = 329676.619242 J/kg",
     "inputs": [
      {
       "symbol": "h1",
-      "value": 293714.4763817398,
+      "value": 293722.16958204587,
       "unit": "J/kg",
       "source": "",
       "description": "壓縮機吸氣比焓"
      },
      {
       "symbol": "h2s",
-      "value": 329660.0158133393,
+      "value": 329676.6192424805,
       "unit": "J/kg",
       "source": "",
       "description": "等熵排氣比焓"
@@ -62732,7 +62732,7 @@
     "outputs": [
      {
       "symbol": "h2",
-      "value": 329660.0158133393,
+      "value": 329676.6192424805,
       "unit": "J/kg",
       "source": "CYC.H2_ISENTROPIC",
       "description": "實際排氣比焓"
@@ -62763,14 +62763,14 @@
     "inputs": [
      {
       "symbol": "P",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "輸入",
       "description": "絕對壓力"
      },
      {
       "symbol": "H",
-      "value": 329660.0158133393,
+      "value": 329676.6192424805,
       "unit": "J/kg",
       "source": "輸入",
       "description": "比焓"
@@ -62779,35 +62779,35 @@
     "outputs": [
      {
       "symbol": "P",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "CoolProp",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 358.1629698293809,
+      "value": 358.2139019814965,
       "unit": "K",
       "source": "CoolProp",
       "description": "溫度"
      },
      {
       "symbol": "H",
-      "value": 329660.0158133393,
+      "value": 329676.6192424805,
       "unit": "J/kg",
       "source": "CoolProp",
       "description": "比焓"
      },
      {
       "symbol": "S",
-      "value": 1067.1559237681345,
+      "value": 1067.1177524624393,
       "unit": "J/(kg·K)",
       "source": "CoolProp",
       "description": "比熵"
      },
      {
       "symbol": "D",
-      "value": 111.81066050147906,
+      "value": 111.9263176821646,
       "unit": "kg/m³",
       "source": "CoolProp",
       "description": "密度"
@@ -62853,14 +62853,14 @@
     "inputs": [
      {
       "symbol": "P",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "輸入",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 319.25,
+      "value": 319.2944,
       "unit": "K",
       "source": "輸入",
       "description": "溫度"
@@ -62869,35 +62869,35 @@
     "outputs": [
      {
       "symbol": "P",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "CoolProp",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 319.25,
+      "value": 319.2944,
       "unit": "K",
       "source": "CoolProp",
       "description": "溫度"
      },
      {
       "symbol": "H",
-      "value": 134673.15381505995,
+      "value": 134756.7945549393,
       "unit": "J/kg",
       "source": "CoolProp",
       "description": "比焓"
      },
      {
       "symbol": "S",
-      "value": 477.6211983098964,
+      "value": 477.87198372472244,
       "unit": "J/(kg·K)",
       "source": "CoolProp",
       "description": "比熵"
      },
      {
       "symbol": "D",
-      "value": 948.3428669600153,
+      "value": 948.0692733021536,
       "unit": "kg/m³",
       "source": "CoolProp",
       "description": "密度"
@@ -62939,11 +62939,11 @@
     "equation_latex": "h_4 = h_3",
     "equation_text": "h4 = h3",
     "rearranged_text": "",
-    "substitution_text": "h4 = 134673.153815 = 134673.153815 J/kg",
+    "substitution_text": "h4 = 134756.794555 = 134756.794555 J/kg",
     "inputs": [
      {
       "symbol": "h3",
-      "value": 134673.15381505995,
+      "value": 134756.7945549393,
       "unit": "J/kg",
       "source": "",
       "description": "冷凝器出口比焓"
@@ -62952,7 +62952,7 @@
     "outputs": [
      {
       "symbol": "h4",
-      "value": 134673.15381505995,
+      "value": 134756.7945549393,
       "unit": "J/kg",
       "source": "CYC.H4_THROTTLE",
       "description": "膨脹後比焓"
@@ -62983,14 +62983,14 @@
     "inputs": [
      {
       "symbol": "P",
-      "value": 997785.4910117467,
+      "value": 998454.1487781403,
       "unit": "Pa",
       "source": "輸入",
       "description": "絕對壓力"
      },
      {
       "symbol": "H",
-      "value": 134673.15381505995,
+      "value": 134756.7945549393,
       "unit": "J/kg",
       "source": "輸入",
       "description": "比焓"
@@ -62999,42 +62999,42 @@
     "outputs": [
      {
       "symbol": "P",
-      "value": 997785.4910117467,
+      "value": 998454.1487781403,
       "unit": "Pa",
       "source": "CoolProp",
       "description": "絕對壓力"
      },
      {
       "symbol": "T",
-      "value": 280.2763336471822,
+      "value": 280.29855446211184,
       "unit": "K",
       "source": "CoolProp",
       "description": "溫度"
      },
      {
       "symbol": "H",
-      "value": 134673.15381505995,
+      "value": 134756.7945549393,
       "unit": "J/kg",
       "source": "CoolProp",
       "description": "比焓"
      },
      {
       "symbol": "S",
-      "value": 500.6592630529157,
+      "value": 500.9369188368338,
       "unit": "J/(kg·K)",
       "source": "CoolProp",
       "description": "比熵"
      },
      {
       "symbol": "D",
-      "value": 115.0659324966308,
+      "value": 115.0484322306643,
       "unit": "kg/m³",
       "source": "CoolProp",
       "description": "密度"
      },
      {
       "symbol": "Q",
-      "value": 0.3106930996247268,
+      "value": 0.31096665985091754,
       "unit": "1",
       "source": "CoolProp",
       "description": "乾度"
@@ -63069,18 +63069,18 @@
     "equation_latex": "q_e = h_1 - h_4",
     "equation_text": "q_e = h1 - h4",
     "rearranged_text": "",
-    "substitution_text": "q_e = 293714.476382 − 134673.153815 = 159041.322567 J/kg",
+    "substitution_text": "q_e = 293722.169582 − 134756.794555 = 158965.375027 J/kg",
     "inputs": [
      {
       "symbol": "h1",
-      "value": 293714.4763817398,
+      "value": 293722.16958204587,
       "unit": "J/kg",
       "source": "",
       "description": "壓縮機吸氣比焓"
      },
      {
       "symbol": "h4",
-      "value": 134673.15381505995,
+      "value": 134756.7945549393,
       "unit": "J/kg",
       "source": "",
       "description": "膨脹後比焓"
@@ -63089,7 +63089,7 @@
     "outputs": [
      {
       "symbol": "q_e",
-      "value": 159041.32256667982,
+      "value": 158965.37502710658,
       "unit": "J/kg",
       "source": "CYC.QE_SPECIFIC",
       "description": "單位質量冷凍效果"
@@ -63114,18 +63114,18 @@
     "equation_latex": "w_r = - h_1 + h_2",
     "equation_text": "w_r = -h1 + h2",
     "rearranged_text": "",
-    "substitution_text": "w_r = 329660.015813 − 293714.476382 = 35945.5394316 J/kg",
+    "substitution_text": "w_r = 329676.619242 − 293722.169582 = 35954.4496604 J/kg",
     "inputs": [
      {
       "symbol": "h2",
-      "value": 329660.0158133393,
+      "value": 329676.6192424805,
       "unit": "J/kg",
       "source": "",
       "description": "實際排氣比焓"
      },
      {
       "symbol": "h1",
-      "value": 293714.4763817398,
+      "value": 293722.16958204587,
       "unit": "J/kg",
       "source": "",
       "description": "壓縮機吸氣比焓"
@@ -63134,7 +63134,7 @@
     "outputs": [
      {
       "symbol": "w_r",
-      "value": 35945.53943159955,
+      "value": 35954.44966043462,
       "unit": "J/kg",
       "source": "CYC.W_SPECIFIC",
       "description": "單位質量壓縮功（冷媒側）"
@@ -63159,18 +63159,18 @@
     "equation_latex": "q_c = h_2 - h_3",
     "equation_text": "q_c = h2 - h3",
     "rearranged_text": "",
-    "substitution_text": "q_c = 329660.015813 − 134673.153815 = 194986.861998 J/kg",
+    "substitution_text": "q_c = 329676.619242 − 134756.794555 = 194919.824688 J/kg",
     "inputs": [
      {
       "symbol": "h2",
-      "value": 329660.0158133393,
+      "value": 329676.6192424805,
       "unit": "J/kg",
       "source": "",
       "description": "實際排氣比焓"
      },
      {
       "symbol": "h3",
-      "value": 134673.15381505995,
+      "value": 134756.7945549393,
       "unit": "J/kg",
       "source": "",
       "description": "冷凝器出口比焓"
@@ -63179,7 +63179,7 @@
     "outputs": [
      {
       "symbol": "q_c",
-      "value": 194986.86199827938,
+      "value": 194919.8246875412,
       "unit": "J/kg",
       "source": "CYC.QC_SPECIFIC",
       "description": "單位質量排熱"
@@ -63204,7 +63204,7 @@
     "equation_latex": "\\dot m_r = \\frac{\\dot Q}{q}",
     "equation_text": "m_r = Q/q",
     "rearranged_text": "Q = ṁ·q → ṁ = Q/q",
-    "substitution_text": "m_r = 12900 / 159041.322567 = 0.0811109955062 kg/s",
+    "substitution_text": "m_r = 12900 / 158965.375027 = 0.0811497472189 kg/s",
     "inputs": [
      {
       "symbol": "Q",
@@ -63215,7 +63215,7 @@
      },
      {
       "symbol": "q",
-      "value": 159041.32256667982,
+      "value": 158965.37502710658,
       "unit": "J/kg",
       "source": "",
       "description": "單位質量熱量或功"
@@ -63224,7 +63224,7 @@
     "outputs": [
      {
       "symbol": "m_r",
-      "value": 0.08111099550616183,
+      "value": 0.08114974721885385,
       "unit": "kg/s",
       "source": "GEN.MDOT_FROM_RATE",
       "description": "冷媒質量流率"
@@ -63249,18 +63249,18 @@
     "equation_latex": "\\dot Q = \\dot m_r q",
     "equation_text": "Q = m_r*q",
     "rearranged_text": "",
-    "substitution_text": "W_r = 0.0811109955062 × 35945.5394316 = 2915.5784873 W",
+    "substitution_text": "W_r = 0.0811497472189 × 35954.4496604 = 2917.69450134 W",
     "inputs": [
      {
       "symbol": "m_r",
-      "value": 0.08111099550616183,
+      "value": 0.08114974721885385,
       "unit": "kg/s",
       "source": "",
       "description": "冷媒質量流率"
      },
      {
       "symbol": "q",
-      "value": 35945.53943159955,
+      "value": 35954.44966043462,
       "unit": "J/kg",
       "source": "",
       "description": "單位質量熱量或功"
@@ -63269,7 +63269,7 @@
     "outputs": [
      {
       "symbol": "W_r",
-      "value": 2915.578487303034,
+      "value": 2917.694501337275,
       "unit": "W",
       "source": "GEN.RATE_FROM_SPECIFIC",
       "description": "熱流率或功率"
@@ -63294,18 +63294,18 @@
     "equation_latex": "\\dot Q = \\dot m_r q",
     "equation_text": "Q = m_r*q",
     "rearranged_text": "",
-    "substitution_text": "Q_c = 0.0811109955062 × 194986.861998 = 15815.5784873 W",
+    "substitution_text": "Q_c = 0.0811497472189 × 194919.824688 = 15817.6945013 W",
     "inputs": [
      {
       "symbol": "m_r",
-      "value": 0.08111099550616183,
+      "value": 0.08114974721885385,
       "unit": "kg/s",
       "source": "",
       "description": "冷媒質量流率"
      },
      {
       "symbol": "q",
-      "value": 194986.86199827938,
+      "value": 194919.8246875412,
       "unit": "J/kg",
       "source": "",
       "description": "單位質量熱量或功"
@@ -63314,7 +63314,7 @@
     "outputs": [
      {
       "symbol": "Q_c",
-      "value": 15815.578487303035,
+      "value": 15817.694501337275,
       "unit": "W",
       "source": "GEN.RATE_FROM_SPECIFIC",
       "description": "熱流率或功率"
@@ -63339,18 +63339,18 @@
     "equation_latex": "COP = \\frac{q_x}{w_r}",
     "equation_text": "COP = q_x/w_r",
     "rearranged_text": "",
-    "substitution_text": "COP_cycle,c = 159041.322567 / 35945.5394316 = 4.4245078828 1",
+    "substitution_text": "COP_cycle,c = 158965.375027 / 35954.4496604 = 4.42129907504 1",
     "inputs": [
      {
       "symbol": "q_x",
-      "value": 159041.32256667982,
+      "value": 158965.37502710658,
       "unit": "J/kg",
       "source": "",
       "description": "單位質量冷凍效果或排熱"
      },
      {
       "symbol": "w_r",
-      "value": 35945.53943159955,
+      "value": 35954.44966043462,
       "unit": "J/kg",
       "source": "",
       "description": "單位質量壓縮功（冷媒側）"
@@ -63359,7 +63359,7 @@
     "outputs": [
      {
       "symbol": "COP_cycle,c",
-      "value": 4.42450788280193,
+      "value": 4.42129907503596,
       "unit": "1",
       "source": "COP.SPECIFIC",
       "description": "性能係數"
@@ -63384,18 +63384,18 @@
     "equation_latex": "COP = \\frac{q_x}{w_r}",
     "equation_text": "COP = q_x/w_r",
     "rearranged_text": "",
-    "substitution_text": "COP_cycle,h = 194986.861998 / 35945.5394316 = 5.4245078828 1",
+    "substitution_text": "COP_cycle,h = 194919.824688 / 35954.4496604 = 5.42129907504 1",
     "inputs": [
      {
       "symbol": "q_x",
-      "value": 194986.86199827938,
+      "value": 194919.8246875412,
       "unit": "J/kg",
       "source": "",
       "description": "單位質量冷凍效果或排熱"
      },
      {
       "symbol": "w_r",
-      "value": 35945.53943159955,
+      "value": 35954.44966043462,
       "unit": "J/kg",
       "source": "",
       "description": "單位質量壓縮功（冷媒側）"
@@ -63404,7 +63404,7 @@
     "outputs": [
      {
       "symbol": "COP_cycle,h",
-      "value": 5.42450788280193,
+      "value": 5.42129907503596,
       "unit": "1",
       "source": "COP.SPECIFIC",
       "description": "性能係數"
@@ -63429,18 +63429,18 @@
     "equation_latex": "PR = \\frac{P_d}{P_s}",
     "equation_text": "PR = P_d/P_s",
     "rearranged_text": "",
-    "substitution_text": "PR = 3393844.10447 / 997785.491012 = 3.40137648326 1",
+    "substitution_text": "PR = 3397231.02884 / 998454.148778 = 3.40249077336 1",
     "inputs": [
      {
       "symbol": "P_d",
-      "value": 3393844.1044695512,
+      "value": 3397231.0288428706,
       "unit": "Pa",
       "source": "",
       "description": "排氣絕對壓力"
      },
      {
       "symbol": "P_s",
-      "value": 997785.4910117467,
+      "value": 998454.1487781403,
       "unit": "Pa",
       "source": "",
       "description": "吸氣絕對壓力"
@@ -63449,7 +63449,7 @@
     "outputs": [
      {
       "symbol": "PR",
-      "value": 3.401376483264173,
+      "value": 3.402490773362239,
       "unit": "1",
       "source": "CYC.PRESSURE_RATIO",
       "description": "壓縮比"
@@ -63476,11 +63476,11 @@
     "equation_latex": "R = \\dot Q_c - \\dot Q_e - \\dot W",
     "equation_text": "R = Q_c - Q_e - W",
     "rearranged_text": "",
-    "substitution_text": "R = 15815.5784873 − 12900 − 2915.5784873 = 1.36424205266e-12 W",
+    "substitution_text": "R = 15817.6945013 − 12900 − 2917.69450134 = 0 W",
     "inputs": [
      {
       "symbol": "Q_c",
-      "value": 15815.578487303035,
+      "value": 15817.694501337275,
       "unit": "W",
       "source": "",
       "description": "排熱量"
@@ -63494,7 +63494,7 @@
      },
      {
       "symbol": "W",
-      "value": 2915.578487303034,
+      "value": 2917.694501337275,
       "unit": "W",
       "source": "",
       "description": "冷媒側壓縮功率"
@@ -63503,7 +63503,7 @@
     "outputs": [
      {
       "symbol": "R",
-      "value": 1.3642420526593924e-12,
+      "value": 0.0,
       "unit": "W",
       "source": "CYC.ENERGY_RESIDUAL",
       "description": "能量殘差"
@@ -63590,7 +63590,7 @@
     "kind": "check",
     "title": "排氣為過熱蒸氣",
     "parent_id": "C08.S0059",
-    "purpose": "狀態 2 溫度 358.163 K",
+    "purpose": "狀態 2 溫度 358.214 K",
     "formula_id": null,
     "formula_version": null,
     "equation_latex": "",
@@ -63612,7 +63612,7 @@
     "kind": "check",
     "title": "膨脹後為兩相",
     "parent_id": "C08.S0059",
-    "purpose": "狀態 4 乾度 0.3106930996247268",
+    "purpose": "狀態 4 乾度 0.31096665985091754",
     "formula_id": null,
     "formula_version": null,
     "equation_latex": "",
@@ -63656,7 +63656,7 @@
     "kind": "check",
     "title": "冷媒循環能量守恆",
     "parent_id": "C08.S0059",
-    "purpose": "|Q_c − Q_e − W_r| = 1.364e-12 W ≤ 1e-9 × 15815.6 W（純公式關係，浮點容許）",
+    "purpose": "|Q_c − Q_e − W_r| = 0.000e+00 W ≤ 1e-9 × 15817.7 W（純公式關係，浮點容許）",
     "formula_id": null,
     "formula_version": null,
     "equation_latex": "",
@@ -63667,7 +63667,7 @@
     "outputs": [
      {
       "symbol": "R",
-      "value": 1.3642420526593924e-12,
+      "value": 0.0,
       "unit": "W",
       "source": "",
       "description": ""
@@ -63737,18 +63737,18 @@
     "equation_latex": "\\eta_v = \\frac{\\dot m_r}{N V_d \\rho_s}",
     "equation_text": "eta_v = m_r/(N*V_d*rho_s)",
     "rearranged_text": "ṁ = ρ_s·V_d·N·η_v → η_v = ṁ/(ρ_s·V_d·N)",
-    "substitution_text": "eta_v = 0.0811109955062 / (35.5196547673 × 4.9e-05 × 58.32) = 0.79909313626 1",
+    "substitution_text": "eta_v = 0.0811497472189 / (35.5436541094 × 4.9e-05 × 58.32) = 0.79893510075 1",
     "inputs": [
      {
       "symbol": "m_r",
-      "value": 0.08111099550616183,
+      "value": 0.08114974721885385,
       "unit": "kg/s",
       "source": "",
       "description": "冷媒質量流率"
      },
      {
       "symbol": "rho_s",
-      "value": 35.51965476727365,
+      "value": 35.5436541093776,
       "unit": "kg/m³",
       "source": "",
       "description": "吸氣密度"
@@ -63771,7 +63771,7 @@
     "outputs": [
      {
       "symbol": "eta_v",
-      "value": 0.7990931362596068,
+      "value": 0.7989351007499789,
       "unit": "1",
       "source": "CMP.ETAV_CALIBRATION",
       "description": "容積效率"
@@ -63796,11 +63796,11 @@
     "equation_latex": "COP = \\frac{\\dot Q}{P}",
     "equation_text": "COP = Q/P",
     "rearranged_text": "",
-    "substitution_text": "eta_total = 2915.5784873 / 5130 = 0.568338886414 1",
+    "substitution_text": "eta_total = 2917.69450134 / 5130 = 0.568751364783 1",
     "inputs": [
      {
       "symbol": "Q",
-      "value": 2915.578487303034,
+      "value": 2917.694501337275,
       "unit": "W",
       "source": "",
       "description": "熱流率或功率"
@@ -63816,7 +63816,7 @@
     "outputs": [
      {
       "symbol": "eta_total",
-      "value": 0.5683388864138468,
+      "value": 0.5687513647830945,
       "unit": "1",
       "source": "COP.DEFINITION",
       "description": "性能係數"

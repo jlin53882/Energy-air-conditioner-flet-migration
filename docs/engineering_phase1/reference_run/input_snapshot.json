@@ -1,8 +1,8 @@
 {
  "metadata": {
   "run_id": "reference_phase1",
-  "created_utc": "2026-12-06T06:15:07Z",
-  "git_commit": "fa4b5a6e109df337dac822ba1b686a3bf79c9689",
+  "created_utc": "2026-12-06T06:25:01Z",
+  "git_commit": "8e1dc424ff386ae876952cd5b287915c5f25390a",
   "model_version": "engineering-phase1/1.0",
   "python": "3.13.18",
   "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
@@ -16,16 +16,16 @@
    "flet": "1.0.0"
   },
   "property_engine": "CoolProp 8.0.0（HEOS 後端，經 ThermodynamicStateService）",
-  "input_fingerprint": "f62151ff02ac7d056d1cf81d3d26b1a66402dca8d2641000aeb9c5ee91345499",
+  "input_fingerprint": "1a595f8a8576956010ad875fc502be1b84ab1104e641716afc035800dd92ad38",
   "case_fingerprints": {
-   "C01": "57c98ed77318acdb976df351ec5286e5209eccd61eeca4e67502bc05fb293b79",
-   "C02": "0058fc213d26654e2d4dcc475981d9ba25ca19f12b241edd2e648ef780917fba",
-   "C03": "059ed929144a8ab66ebf3783c0cb58a6c80033bceffa544b32670096d0da3d47",
-   "C04": "aced491919aaee6ca16db3bd5fabad6e748ae39d101b176aeb03112755f3972f",
-   "C05": "03bf3feaa507b4905f8440f2f648165f63aa5e0188c313296ddfbfedf9adb59f",
-   "C06": "6d4dd23063edfeaaf6d51d7c675cc2a02ef31c1d8ee22eaa4b399dd36280746e",
-   "C07": "691bf1075e9903e3688454a9ccf6e265613cf21e1f2c5106bb5d1a8f92ca547c",
-   "C08": "a8595ca13c4228174bc9d674fa36df6851c98aeebb0bca567e6ca132a993c58c"
+   "C01": "2d82cb8d3bbee2edb84cca3dad7d8030a3cfdf4760c0e700e736abe2b5053412",
+   "C02": "d1bb8302c3a8b962c972573cfcc79ab2119a3accddaf084564bd9cec73f5e5f6",
+   "C03": "c768433a0e40092f96cb89ee46ff97da789ed2f9095a38b440b6fc11d3e63e7c",
+   "C04": "79434d6e6ac559f832acd922af75f3d4ccd66b84f0fe1b2e0e077e61a243bbc3",
+   "C05": "b4dabeb8e86bf4facab653dc1780c06d7bdcc45dd2ea77803a4e8d7cee786e8f",
+   "C06": "e6d1d01c8a3700743a44b9eb4857ed4285fac886501b53f5be43819bfd5e5f66",
+   "C07": "fc01a355e3f2232bbe7ee8f268c83226324dcc0a29b224e30f804461267cf4c7",
+   "C08": "57a7fea290e855a8a48370a9a9275fe660c1602e811a0b97a1d24e68e54a333e"
   },
   "command": "uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run"
  },
@@ -458,12 +458,12 @@
      "parameter_id": "P.CMP.RATED_TE_ASSUMED",
      "name": "假設額定蒸發溫度",
      "symbol": "Te_rated",
-     "si_value": 280.35,
+     "si_value": 280.3722,
      "si_unit": "K",
      "source_type": "L",
      "source_locator": "假設 A-CMP-RATING｜ORNL AHRI Low-GWP AREP Test Report #11（2013） 表 1「standard test conditions」Te 45 °F（類比推估：本機額定工況未載明）",
-     "raw_value": "7.2",
-     "raw_unit": "°C",
+     "raw_value": "45",
+     "raw_unit": "°F",
      "applicable_condition": "僅供條件式校正",
      "derivation": "",
      "used_in_calibration": false,
@@ -478,12 +478,12 @@
      "parameter_id": "P.CMP.RATED_TC_ASSUMED",
      "name": "假設額定冷凝溫度",
      "symbol": "Tc_rated",
-     "si_value": 327.55,
+     "si_value": 327.5944,
      "si_unit": "K",
      "source_type": "L",
      "source_locator": "假設 A-CMP-RATING｜ORNL AHRI Low-GWP AREP Test Report #11（2013） 表 1「standard test conditions」Tc 130 °F（類比推估：本機額定工況未載明）",
-     "raw_value": "54.4",
-     "raw_unit": "°C",
+     "raw_value": "130",
+     "raw_unit": "°F",
      "applicable_condition": "僅供條件式校正",
      "derivation": "",
      "used_in_calibration": false,
@@ -1735,7 +1735,7 @@
       "possible_error": "< 0.5 %",
       "future_verification": "若需更準確可改為依溫度呼叫物性服務",
       "sensitivity": true,
-      "notes": ""
+      "notes": "數值由 CoolProp 依 IAPWS-95 計算（標為 L：依據為國際規範的狀態方程式；計算本身屬 D 理論計算）。"
      },
      {
       "assumption_id": "A-W-RHO",
@@ -1763,7 +1763,7 @@
       "possible_error": "水桶質量與泵熱約 1 %",
       "future_verification": "依溫度計算密度",
       "sensitivity": false,
-      "notes": ""
+      "notes": "數值由 CoolProp 依 IAPWS-95 計算（標為 L：依據為國際規範的狀態方程式；計算本身屬 D 理論計算）。"
      },
      {
       "assumption_id": "A-CMP-RATING",
@@ -1774,7 +1774,7 @@
       "data_category": "L",
       "status": "partially_confirmed",
       "value": null,
-      "value_text": "Te 45 °F（280.35 K）、Tc 130 °F（327.55 K）、回氣 65 °F（SH 20 °F = 11.1 K）、液溫 115 °F（SC 15 °F = 8.3 K）",
+      "value_text": "Te 45 °F（280.37 K）、Tc 130 °F（327.59 K）、回氣 65 °F（SH 20 °F = 11.1 K）、液溫 115 °F（SC 15 °F = 8.3 K）",
       "range_low": null,
       "range_high": null,
       "range_basis": "",
@@ -1820,7 +1820,7 @@
       "applicable_conditions": "R-410A 渦卷壓縮機、60 Hz、SH 20 °F、SC 15 °F",
       "rationale": "報告列出的等熵效率以排氣溫度反算可重現（(h2s−h1)/(h2−h1)，最大差 0.0062），與本模型冷媒側 η_is 定義一致",
       "condition_difference": "類比設備為 Copeland ZP21K5E-PFV（名目冷量 21,300 Btu/h ≈ 6.2 kW、單相 60 Hz、排氣容積 20.3 cm³/rev），本機壓縮機額定冷量 12.9 kW、排氣容積 49 cm³/rev，型號與效率圖未取得；試驗為量熱計（SH 20 °F、SC 15 °F、壓縮機室 95 °F、外殼未保溫），本模型示範工況過熱度 5 K。",
-      "possible_error": "同一台壓縮機隨壓縮比變化 ±0.11；尺寸與型號差異未量化",
+      "possible_error": "類比壓縮機在表 A1 的 66 個量測工況間為 0.571–0.793（相對 0.719 為 −0.15／+0.07），反映工況變化而非機台差異；尺寸與型號差異未量化",
       "future_verification": "取得本機壓縮機原廠效率圖（AHRI 540 係數或性能表），或實測吸排氣壓力溫度、質量流率與電功率後回歸。",
       "sensitivity": true,
       "notes": "交叉檢查：同型號壓縮機重測（ORNL/TM-2013/414 表 A1，66 點，壓力量測點不同）在 45/130 °F 得 η_is 0.745、η_em 0.901、η_v 0.934；全表範圍 η_is 0.604–0.813、η_em 0.888–0.991、η_v 0.836–1.013。兩份報告差異反映量測配置，示範值仍取 AREP #11，範圍未改。"
@@ -2098,7 +2098,7 @@
       "possible_error": "桶散熱遠小於冷量，對系統影響小",
       "future_verification": "量測桶體尺寸與保溫厚度，或做降溫試驗反算 UA",
       "sensitivity": true,
-      "notes": "NIST 資料用於說明 PU 導熱係數的變化寬度，不是本桶保溫材料的實測值。"
+      "notes": "沒有直接來源：NIST 擬合式只用來設定範圍寬度，不是本桶保溫材料的實測值，也不支持示範值本身。"
      },
      {
       "assumption_id": "A-ROUGH-CU",
