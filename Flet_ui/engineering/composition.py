@@ -1,0 +1,188 @@
+"""第一階段工程模型組合根：建立服務並注入既有 P-h／T-s 繪圖函式。
+
+由 ``scripts/run_engineering_phase1.py`` 與 Flet 工程頁共用，確保兩個入口的計算完全相同。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import platform
+import subprocess
+import sys
+from collections.abc import Callable
+from datetime import datetime, timezone
+from importlib import metadata as importlib_metadata
+from pathlib import Path
+from typing import Any
+
+from application.engineering.cases import CASE_IDS, fingerprint
+from application.engineering.runner import MODEL_VERSION, CaseOutcome, EngineeringPhase1Service
+from application.engineering.verification import build_verification, reference_state_rows
+from domain.engineering.parameters import ParameterRegistry
+from domain.engineering.properties import TracedPropertyProvider
+from domain.psychrometrics.service import PsychrometricService
+from domain.thermodynamics.state_service import ThermodynamicStateService
+from domain.units.converter import CanonicalUnitConverter
+from infrastructure.psychrometrics.legacy_model_adapter import LegacyPsychrometricModelAdapter
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+EXAMPLES_DIR = REPO_ROOT / "examples" / "engineering_phase1"
+DEPENDENCIES = ("CoolProp", "numpy", "scipy", "sympy", "matplotlib", "reportlab", "flet")
+
+
+def build_service() -> EngineeringPhase1Service:
+    """建立 application service。
+
+回傳：
+    EngineeringPhase1Service。"""
+    return EngineeringPhase1Service(ThermodynamicStateService(CanonicalUnitConverter()),
+                                    PsychrometricService(LegacyPsychrometricModelAdapter()))
+
+
+def cycle_diagram(fluid: str, diagram: str, points: list[dict[str, Any]], reference_state: str) -> Any:
+    """以專案既有的熱力圖函式繪製循環（回傳 matplotlib Figure）。
+
+參數：
+    fluid: 流體。
+    diagram: "P-h" 或 "T-s"。
+    points: 狀態點（input_type P-h）。
+    reference_state: 參考基準。
+
+回傳：
+    Figure。"""
+    from Flet_ui.ui_components.unit.thermo_draw.coolprop_utils import generate_thermo_diagram
+    from Flet_ui.ui_components.unit.UnitConverter import UnitConverter
+    from infrastructure.engineering_reports.figures import configure_fonts
+
+    configure_fonts()  # coolprop_utils 匯入時會把字型清單設成不含 Linux CJK 字型的清單
+    return generate_thermo_diagram(fluid=fluid, diagram=diagram, state_points_si=points, unit_converter=UnitConverter(),
+                                   connect_points=True, input_mode="Cycle", ref_state=reference_state, target_P_unit="MPa")
+
+
+def load_inputs(directory: Path = EXAMPLES_DIR) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """讀取全域參數與案例文件。
+
+參數：
+    directory: 案例目錄。
+
+回傳：
+    (全域參數, 案例 ID → 案例文件)。"""
+    params = json.loads((directory / "parameters.json").read_text(encoding="utf-8"))
+    cases = {}
+    for cid in CASE_IDS:
+        path = directory / f"{cid}.json"
+        if path.is_file():
+            cases[cid] = json.loads(path.read_text(encoding="utf-8"))
+    return params, cases
+
+
+def git_commit() -> str:
+    """目前 commit（工作樹有未提交變更時加註 dirty）。
+
+回傳：
+    字串。"""
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "domain", "application", "infrastructure", "examples", "Flet_ui", "scripts"],
+                               cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        return head + ("（工作樹有未提交變更）" if dirty else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "未知（非 git 工作樹）"
+
+
+def run_metadata(run_id: str, params: dict[str, Any], cases: dict[str, Any], command: str, service: EngineeringPhase1Service) -> dict[str, Any]:
+    """執行中繼資料。
+
+參數：
+    run_id: 執行 ID。
+    params: 全域參數。
+    cases: 案例。
+    command: 重現命令。
+    service: 服務。
+
+回傳：
+    dict。"""
+    versions = {}
+    for dist in DEPENDENCIES:
+        try:
+            versions[dist] = importlib_metadata.version(dist)
+        except importlib_metadata.PackageNotFoundError:
+            versions[dist] = "未安裝"
+    return {
+        "run_id": run_id, "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "git_commit": git_commit(),
+        "model_version": MODEL_VERSION, "python": sys.version.split()[0], "platform": platform.platform(),
+        "dependencies": versions, "property_engine": TracedPropertyProvider(service.state_service).engine,
+        "input_fingerprint": fingerprint(params, {k: cases[k] for k in sorted(cases)}),
+        "case_fingerprints": {k: fingerprint(params, v) for k, v in cases.items()}, "command": command,
+    }
+
+
+def run_phase1(params: dict[str, Any], cases: dict[str, Any], *, service: EngineeringPhase1Service | None = None,
+               progress: Callable[[str], None] | None = None, cancelled: Callable[[], bool] | None = None
+               ) -> tuple[EngineeringPhase1Service, dict[str, CaseOutcome], list[Any], ParameterRegistry]:
+    """執行全部案例與驗證矩陣。
+
+參數：
+    params: 全域參數。
+    cases: 案例。
+    service: 服務（None 時建立）。
+    progress: 進度。
+    cancelled: 取消查詢。
+
+回傳：
+    (服務, 案例結果, 驗證列, 全域 registry)。"""
+    service = service or build_service()
+    outcomes = service.run_all(params, cases, progress=progress, cancelled=cancelled)
+    fluid = next((c["settings"]["fluid"] for c in cases.values()), "R410A")
+    rows = build_verification(outcomes, reference_state_rows(service.state_service, fluid))
+    return service, outcomes, rows, ParameterRegistry.from_dict(params)
+
+
+def default_run_id() -> str:
+    """時間戳 run_id。
+
+回傳：
+    字串。"""
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def short_hash(text: str) -> str:
+    """短雜湊。
+
+參數：
+    text: 文字。
+
+回傳：
+    8 字元。"""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
+def build_session(store: Any = None, output_root: Path | None = None) -> Any:
+    """建立 Flet 工程頁用的工作階段（執行與匯出皆與命令列入口相同）。
+
+參數：
+    store: JSON 文件存取（存檔／載入用）。
+    output_root: 匯出根目錄（預設 outputs/engineering_phase1）。
+
+回傳：
+    EngineeringSession。"""
+    from application.engineering.session import EngineeringSession
+    from infrastructure.engineering_reports.writer import write_run
+
+    service = build_service()
+    root = output_root or REPO_ROOT / "outputs" / "engineering_phase1"
+
+    def run(params, cases, progress, cancelled):
+        _svc, outcomes, rows, _reg = run_phase1(params, cases, service=service, progress=progress, cancelled=cancelled)
+        return outcomes, rows
+
+    def export(params, cases, outcomes, rows, manual, progress):
+        run_id = "ui_" + default_run_id()
+        meta = run_metadata(run_id, params, cases, "Flet 工程頁匯出（輸入見 input_snapshot.json）", service)
+        return write_run(output_root=root, run_id=run_id, metadata=meta, input_snapshot={"parameters": params, "cases": cases},
+                         outcomes=outcomes, verification=rows, registry=ParameterRegistry.from_dict(params),
+                         cycle_diagram=cycle_diagram, progress=progress, manual_checks=manual)
+
+    params, cases = load_inputs()
+    return EngineeringSession(params, cases, run, export, store)

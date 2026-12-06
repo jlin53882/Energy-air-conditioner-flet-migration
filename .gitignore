@@ -30,3 +30,6 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 第一階段工程模型執行輸出（參考執行另存於 docs/engineering_phase1/reference_run）
+/outputs/
