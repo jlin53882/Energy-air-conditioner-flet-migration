@@ -11,11 +11,15 @@ dependencies = [
     "flet[all]==1.0.0",
     "matplotlib>=3.10.7",
     "nuitka>=2.8.4",
+    "numpy>=2.0",
     "pytest>=8.4.2",
     "pytest-mock>=3.15.1",
     "python-telegram-bot>=22.5",
+    "reportlab>=4.2,<5",
     "requests>=2.32.5",
     "sccache>=0.10.0",
+    "scipy>=1.14",
+    "sympy>=1.13",
 ]
 
 [tool.pytest.ini_options]

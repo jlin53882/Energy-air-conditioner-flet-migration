@@ -239,6 +239,38 @@ reference state 無關。
                 raise CoolPropStateCalculationError(str(exc)) from exc
             return result
 
+    TRANSPORT_PROPERTIES = ("VISCOSITY", "CONDUCTIVITY", "CPMASS")
+
+    def transport_properties_si(self, fluid: str, known_si: Sequence[tuple[str, float]]) -> dict[str, float]:
+        """以 canonical SI 已知性質查詢輸送性質與定壓比熱（與 reference state 無關）。
+
+在共用 CoolProp 同步鎖內計算；不改變任何 reference-state 設定。兩相狀態的黏度、熱傳導率
+CoolProp 不提供，呼叫端應分別查詢飽和液與飽和氣。
+
+參數：
+    fluid: CoolProp 流體名稱。
+    known_si: 兩組 (性質代碼, SI 數值)。
+
+回傳：
+    ``VISCOSITY``（Pa·s）、``CONDUCTIVITY``（W/(m·K)）、``CPMASS``（J/(kg·K)）。
+
+引發：
+    ValueError：已知性質少於兩組時。
+    RuntimeError：CoolProp 無法計算時。"""
+        known = list(known_si)
+        if len(known) < 2:
+            raise ValueError("請至少提供兩組已知的性質。")
+        fluid = fluid.strip()
+        (prop1, value1), (prop2, value2) = known[:2]
+        try:
+            with self.reference_state.calculation_scope(fluid):
+                return {
+                    code: float(CP.PropsSI(code, prop1, value1, prop2, value2, fluid))
+                    for code in self.TRANSPORT_PROPERTIES
+                }
+        except Exception as exc:
+            raise RuntimeError(f"在計算 '{fluid}' 的輸送性質時發生錯誤: {exc}") from exc
+
     def _calculate_ideal_gas(
         self,
         fluid: str,

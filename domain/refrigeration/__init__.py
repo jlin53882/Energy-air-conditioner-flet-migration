@@ -15,6 +15,7 @@ from .saturation import (
 )
 from .states import ThermodynamicStateProvider
 from .vapor_compression import (
+    CycleRecorder,
     VaporCompressionInputs,
     VaporCompressionResult,
     solve_vapor_compression_cycle,
@@ -23,6 +24,7 @@ from .vapor_compression import (
 __all__ = [
     "CondenserExergyBalance",
     "CondenserExergyResult",
+    "CycleRecorder",
     "SaturationCheckResult",
     "SaturationPropertiesResult",
     "ThermodynamicStateProvider",
