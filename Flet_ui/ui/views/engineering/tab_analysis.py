@@ -1,4 +1,4 @@
-"""08 研究分析：敏感度、設備匹配與性能瓶頸、簡化水桶時間響應、歷史比對、圖表與工程報告匯出（C05–C08）。"""
+"""08 研究分析：敏感度、不確定參數與實驗優先順序、設備匹配與性能瓶頸、簡化水桶時間響應、歷史比對、圖表與工程報告匯出（C05–C08）。"""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ import flet as ft
 from ...theme import TOKENS
 from .context import EngineeringTab
 from .presentation import fmt, pct, quantity
+from .uncertainty_view import uncertainty_section
 from .widgets import FigureSlot, PagedTable, button, caption, card, chips, kpi, stale_notice, text, warnings_block
 
-SECTIONS = (("sensitivity", "敏感度分析"), ("matching", "設備匹配與性能瓶頸"), ("tank", "水桶時間響應"), ("history", "歷史比對"),
+SECTIONS = (("sensitivity", "敏感度分析"), ("uncertainty", "不確定參數與實驗優先"), ("matching", "設備匹配與性能瓶頸"), ("tank", "水桶時間響應"), ("history", "歷史比對"),
             ("report", "圖表與報告匯出"))
 FIGURE_NAMES = ("C01_ph", "C01_ts", "C03_scan", "C04_inventory", "C05_cop", "C06_tank", "C07_tornado", "C07_design")
 
@@ -138,7 +139,7 @@ class AnalysisTab(EngineeringTab):
         if not s.all_valid:
             self.ctx.notify("無法匯出：以下案例未計算或參數已變更：" + ", ".join(c for c in s.cases if s.case_validity(c) != "valid"))
             return
-        self.ctx.notify("匯出中：圖表、四份報告（Markdown + PDF），約 30 秒…")
+        self.ctx.notify("匯出中：圖表、五份報告（Markdown + PDF），約 30 秒…")
         self.ctx.runner.submit(s.export, self._export_done)
 
     def _export_done(self, outcome: Any) -> None:
@@ -166,7 +167,7 @@ class AnalysisTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        body = {"sensitivity": self._sensitivity, "matching": self._matching, "tank": self._tank, "history": self._history,
+        body = {"sensitivity": self._sensitivity, "uncertainty": lambda: uncertainty_section(self.ctx, self.touch), "matching": self._matching, "tank": self._tank, "history": self._history,
                 "report": self._report}[self.section]()
         return [ft.Row([chips(SECTIONS, self.section, lambda v: self._set("section", v)),
                         button("計算 C06–C08", lambda _e: self.ctx.request_run(("C06", "C07", "C08")), icon=ft.Icons.PLAY_ARROW_ROUNDED,

@@ -16,8 +16,9 @@ from importlib import metadata as importlib_metadata
 from pathlib import Path
 from typing import Any
 
-from application.engineering.cases import CASE_IDS, fingerprint
+from application.engineering.cases import CASE_IDS, LITERATURE_KEY, fingerprint
 from application.engineering.runner import MODEL_VERSION, CaseOutcome, EngineeringPhase1Service
+from application.engineering.uncertainty import run_uncertainty_study
 from application.engineering.verification import build_verification, reference_state_rows
 from domain.engineering.parameters import ParameterRegistry
 from domain.engineering.properties import TracedPropertyProvider
@@ -69,6 +70,9 @@ def load_inputs(directory: Path = EXAMPLES_DIR) -> tuple[dict[str, Any], dict[st
 回傳：
     (全域參數, 案例 ID → 案例文件)。"""
     params = json.loads((directory / "parameters.json").read_text(encoding="utf-8"))
+    literature = directory / "literature" / "assumptions.json"
+    if literature.is_file():  # 文獻與工程假設：與參數同一份文件，存檔、匯出、報告共用
+        params[LITERATURE_KEY] = json.loads(literature.read_text(encoding="utf-8"))
     cases = {}
     for cid in CASE_IDS:
         path = directory / f"{cid}.json"
@@ -186,15 +190,19 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
             reference_rows[fluid] = reference_state_rows(service.state_service, fluid)
         return build_verification(outcomes, list(reference_rows[fluid]))
 
-    def export(p, c, outcomes, rows, manual, progress, row_fingerprint):
+    def export(p, c, outcomes, rows, manual, progress, row_fingerprint, uncertainty=None):
         run_id = "ui_" + default_run_id()
         meta = run_metadata(run_id, p, c, "Flet 工程頁匯出（輸入見 input_snapshot.json）", service)
         return write_run(output_root=root, run_id=run_id, metadata=meta, input_snapshot={"parameters": p, "cases": c},
                          outcomes=outcomes, verification=rows, registry=ParameterRegistry.from_dict(p),
-                         cycle_diagram=cycle_diagram, progress=progress, manual_checks=manual, row_fingerprint=row_fingerprint)
+                         cycle_diagram=cycle_diagram, progress=progress, manual_checks=manual, row_fingerprint=row_fingerprint,
+                         literature=p.get(LITERATURE_KEY), uncertainty=uncertainty)
+
+    def uncertainty(p, c, progress, cancelled):
+        return run_uncertainty_study(service.run_cases, p, c, progress=progress, cancelled=cancelled)
 
     def figure(name, outcomes):
         return render_figure(name, outcomes, cycle_diagram)
 
-    return EngineeringSession(params, cases, run, verify, export, store, figure_fn=figure,
+    return EngineeringSession(params, cases, run, verify, export, store, figure_fn=figure, uncertainty_fn=uncertainty,
                               figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=formula_png_bytes)

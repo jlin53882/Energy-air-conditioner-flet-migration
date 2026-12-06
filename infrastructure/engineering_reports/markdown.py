@@ -35,6 +35,9 @@ class ReportContext:
     metadata: Mapping[str, Any]
     figures: Mapping[str, str] = field(default_factory=dict)
     figure_warnings: Sequence[str] = ()
+    literature: Mapping[str, Any] | None = None  # 文獻與工程假設（AssumptionBook 文件）
+    uncertainty: Mapping[str, Any] | None = None  # 不確定參數敏感度結果（未執行時 None）
+    case_inputs: Mapping[str, Any] | None = None  # 案例文件（案例專屬參數；第五份報告比對用）
 
 
 # ------------------------------------------------------------------ 格式化
@@ -248,7 +251,9 @@ def model_specification(ctx: ReportContext) -> str:
     for p in ctx.registry.parameters.values():
         rows.append([p.parameter_id, p.name, num(p.si_value), p.si_unit, p.source_type.value, p.status.value,
                      p.source_locator, p.applicable_condition])
-    L += [table(["ID", "名稱", "SI 值", "單位", "來源", "驗證狀態", "出處", "適用條件"], rows), ""]
+    L += [table(["ID", "名稱", "SI 值", "單位", "來源", "驗證狀態", "出處", "適用條件"], rows), "",
+          "L 文獻推估與 E 研究假設的完整依據（文獻、頁碼／表號、適用條件、與本機差異、可能誤差、未來驗證方法）"
+          "見「05 文獻依據與工程假設」。類比推估只代表相似設備，不是本機實際性能。", ""]
     unknown = ctx.registry.unknown_ids()
     L += ["### 4.1 已知資料缺口（值為未知，模型不補值）", ""]
     L += [f"- {pid}：{ctx.registry.get(pid).name}（{ctx.registry.get(pid).notes or ctx.registry.get(pid).source_locator}）" for pid in unknown]

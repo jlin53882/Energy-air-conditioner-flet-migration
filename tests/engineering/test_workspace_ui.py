@@ -300,7 +300,7 @@ def test_large_trace_and_tables_are_paged(make_session):
 def test_screen_report_and_session_use_the_same_results(make_session):
     captured = {}
 
-    def export_fn(params, cases, outcomes, rows, manual, progress, row_fingerprint):
+    def export_fn(params, cases, outcomes, rows, manual, progress, row_fingerprint, **_kw):
         captured.update(outcomes=outcomes, rows=rows)
         return {"run_dir": "x", "reports": {}, "figures": {}, "warnings": []}
 

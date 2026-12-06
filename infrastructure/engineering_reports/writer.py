@@ -1,4 +1,4 @@
-"""第一階段執行結果寫出：輸入快照、結果、Trace、驗證、CSV、圖表與四份報告（MD + PDF）。
+"""第一階段執行結果寫出：輸入快照、結果、Trace、驗證、CSV、圖表與五份報告（MD + PDF）。
 
 所有檔案寫在 ``<output_root>/<run_id>/`` 之內；run_id 只允許英數、底線與連字號，並檢查解析後路徑
 仍位於輸出根目錄（避免路徑穿越）。寫入採「暫存檔 → 置換」以免中斷時留下半份檔案。
@@ -18,12 +18,15 @@ from typing import Any
 from application.engineering.runner import to_jsonable
 from application.engineering.verification import VERIFICATION_SCHEMA_VERSION, ManualCheckBook, matrix_summary
 
-from .figures import CycleDiagram, build_figures
-from .markdown import DOCUMENTS, ReportContext
+from .figures import CycleDiagram, build_figures, uncertainty_png
+from .literature_report import literature_report
+from .markdown import DOCUMENTS as BASE_DOCUMENTS
+from .markdown import ReportContext
 from .pdf import markdown_to_pdf
 
 RESULT_SCHEMA_VERSION = "engineering-results/1.0"
 _RUN_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+DOCUMENTS = {**BASE_DOCUMENTS, "05_文獻依據與工程假設": ("文獻依據與工程假設", literature_report)}
 
 
 class OutputPathError(ValueError):
@@ -117,7 +120,8 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
               outcomes: Mapping[str, Any], verification: list[Any], registry: Any, cycle_diagram: CycleDiagram | None,
               make_pdf: bool = True, progress: Callable[[str], None] | None = None,
               manual_checks: ManualCheckBook | None = None,
-              row_fingerprint: Callable[[Any], str] | None = None) -> dict[str, Any]:
+              row_fingerprint: Callable[[Any], str] | None = None,
+              literature: Mapping[str, Any] | None = None, uncertainty: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """寫出一次執行的全部成果。
 
 參數：
@@ -133,6 +137,8 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
     progress: 進度回呼。
     manual_checks: 人工核對紀錄。
     row_fingerprint: 驗證列 → 人工核對綁定的指紋（UI 工作階段提供；None 時用整體輸入指紋）。
+    literature: 文獻與工程假設文件（None 時第五份報告註明無資料）。
+    uncertainty: 不確定參數敏感度結果（None 時第五份報告註明未執行）。
 
 回傳：
     寫出摘要（路徑、PDF 統計、警示）。"""
@@ -159,8 +165,21 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
     atomic_write(run_dir / "tank_response.csv", tank_csv(outcomes))
     say("產生圖表")
     figs, fig_warnings = build_figures(outcomes, fig_dir, cycle_diagram)
+    if uncertainty:
+        atomic_write(run_dir / "uncertainty_study.json", dump_json(uncertainty))
+        try:
+            png = uncertainty_png(uncertainty)
+        except Exception as exc:  # noqa: BLE001 - 圖表失敗不可中斷報告，但必須揭露
+            fig_warnings.append(f"不確定參數敏感度圖產生失敗：{type(exc).__name__}: {exc}")
+            png = None
+        if png is not None:
+            (fig_dir / "uncertainty.png").write_bytes(png)
+            figs["uncertainty"] = fig_dir / "uncertainty.png"
+    if literature:
+        atomic_write(run_dir / "literature_assumptions.json", dump_json(literature))
     ctx = ReportContext(outcomes, verification, summary, registry, metadata,
-                        {k: os.path.relpath(p, rep_dir) for k, p in figs.items()}, fig_warnings)
+                        {k: os.path.relpath(p, rep_dir) for k, p in figs.items()}, fig_warnings, literature, uncertainty,
+                        input_snapshot.get("cases"))
     written: dict[str, Any] = {"run_dir": str(run_dir), "figures": {k: str(p) for k, p in figs.items()}, "reports": {},
                                "warnings": list(fig_warnings), "pdf_stats": {}}
     for stem, (title, builder) in DOCUMENTS.items():

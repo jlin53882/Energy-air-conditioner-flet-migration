@@ -100,7 +100,7 @@ class ParameterEditor(ft.Column):
         unknown = sum(1 for p in rows if p["si_value"] is None)
         self.controls = [
             *filters,
-            caption(f"共 {len(rows)} 個參數；未知 {unknown} 個（未知不補值，以橘色標示）。來源：A 實測、B 原廠、C 歷史設計、D 推導、E 研究假設、F 未知。"),
+            caption(f"共 {len(rows)} 個參數；未知 {unknown} 個（未知不補值，以橘色標示）。來源：A 實測、B 原廠、C 歷史設計、L 文獻推估、D 理論推算、E 研究假設、F 未知。"),
             table,
             ft.Divider(height=1),
             text("修改參數（研究情境）", weight=ft.FontWeight.W_600),

@@ -25,6 +25,8 @@ CASE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "C01": (), "C02": (), "C03": ("C01",), "C04": ("C01", "C03"), "C05": (), "C06": ("C05",), "C07": ("C01", "C05"), "C08": (),
 }
 MISSING_UPSTREAM = "missing"
+# 全域參數文件中存放文獻與工程假設（AssumptionBook）的鍵；不影響計算與結果失效判斷，只供檢視、報告與敏感度範圍。
+LITERATURE_KEY = "literature"
 _ALLOWED_CASE_KEYS = {
     "schema_version", "case_id", "name", "case_kind", "model_mode", "settings", "variants", "bindings", "parameters",
     "notes", "source_cycle", "source_piping", "source_operating_point", "base_operating_point", "base_design_point",

@@ -1,11 +1,11 @@
-"""第一階段工程模型：可重現的完整執行入口（C01–C08、驗證矩陣、圖表、四份報告）。
+"""第一階段工程模型：可重現的完整執行入口（C01–C08、驗證矩陣、不確定參數敏感度、圖表、五份報告）。
 
 用法：
     uv run python scripts/run_engineering_phase1.py [--run-id ID] [--output-root outputs/engineering_phase1] [--no-pdf]
                                                     [--reference-copy docs/engineering_phase1/reference_run]
 
 輸出 ``<output-root>/<run-id>/``：input_snapshot.json、results.json、calculation_trace.json、verification_results.json、
-sensitivity.csv、tank_response.csv、figures/、reports/（MD + PDF）。退出碼：0 全部案例成功或部分結果；1 有案例失敗。
+sensitivity.csv、tank_response.csv、uncertainty_study.json、literature_assumptions.json、figures/、reports/（MD + PDF）。退出碼：0 全部案例成功或部分結果；1 有案例失敗。
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ from Flet_ui.engineering.composition import (  # noqa: E402
     run_metadata,
     run_phase1,
 )
+from application.engineering.cases import LITERATURE_KEY  # noqa: E402
+from application.engineering.uncertainty import run_uncertainty_study  # noqa: E402
 from infrastructure.engineering_reports.writer import write_run  # noqa: E402
 
 
@@ -41,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", default=default_run_id())
     parser.add_argument("--output-root", type=Path, default=REPO_ROOT / "outputs" / "engineering_phase1")
     parser.add_argument("--no-pdf", action="store_true")
+    parser.add_argument("--skip-uncertainty", action="store_true", help="不執行不確定參數敏感度（約 30–60 秒）")
     parser.add_argument("--reference-copy", type=Path, default=None, help="另複製一份成果到此目錄（參考執行入庫用）")
     args = parser.parse_args(argv)
     start = time.perf_counter()
@@ -48,10 +51,13 @@ def main(argv: list[str] | None = None) -> int:
     command = "uv run python scripts/run_engineering_phase1.py " + " ".join(argv if argv is not None else sys.argv[1:])
     service, outcomes, rows, registry = run_phase1(params, cases, progress=lambda c: print(f"[案例] {c}", flush=True))
     metadata = run_metadata(args.run_id, params, cases, command.strip(), service)
+    study = None
+    if not args.skip_uncertainty:
+        study = run_uncertainty_study(service.run_cases, params, cases, progress=lambda m: print(f"[不確定參數] {m}", flush=True))
     written = write_run(output_root=args.output_root, run_id=args.run_id, metadata=metadata,
                         input_snapshot={"parameters": params, "cases": cases}, outcomes=outcomes, verification=rows,
                         registry=registry, cycle_diagram=cycle_diagram, make_pdf=not args.no_pdf,
-                        progress=lambda m: print(f"[輸出] {m}", flush=True))
+                        progress=lambda m: print(f"[輸出] {m}", flush=True), literature=params.get(LITERATURE_KEY), uncertainty=study)
     for cid, o in outcomes.items():
         print(f"{cid} {o.status:8s} 步驟 {len(o.trace.steps):5d} 警示 {len(o.warnings):3d} {o.error or ''}")
     passed = sum(1 for r in rows if r.status == "pass")

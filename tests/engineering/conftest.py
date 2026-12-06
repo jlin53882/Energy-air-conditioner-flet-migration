@@ -87,7 +87,7 @@ def make_session(service, inputs, full_run):
             return {k: full_run["outcomes"][k] for k in case_ids}
 
         session = EngineeringSession(params, cases, run, lambda outs, _cases: build_verification(outs, list(reference)),
-                                     export_fn or (lambda *a: {"run_dir": "x", "reports": {}, "figures": {}, "warnings": []}),
+                                     export_fn or (lambda *a, **k: {"run_dir": "x", "reports": {}, "figures": {}, "warnings": []}),
                                      MemoryStore(), figure_fn=figure_fn, figure_deps=figure_deps or {})
         session.run_calls = calls
         return session

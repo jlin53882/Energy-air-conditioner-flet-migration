@@ -23,9 +23,18 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from domain.engineering.assumptions import AssumptionBook, AssumptionError
 from domain.engineering.parameters import CaseKind, Parameter, ParameterRegistry, SourceType
 
-from .cases import CASE_DEPENDENCIES, CASE_IDS, CaseDocument, MISSING_UPSTREAM, dependency_fingerprint, fingerprint
+from .cases import (
+    CASE_DEPENDENCIES,
+    CASE_IDS,
+    LITERATURE_KEY,
+    MISSING_UPSTREAM,
+    CaseDocument,
+    dependency_fingerprint,
+    fingerprint,
+)
 from .verification import MANUAL_STATES, ManualCheckBook, ManualCheckRecord, VerificationRow
 
 SESSION_SCHEMA_VERSION = "engineering-session/1.1"
@@ -54,6 +63,8 @@ RunFn = Callable[[dict[str, Any], dict[str, Any], tuple[str, ...], dict[str, Any
 VerifyFn = Callable[[dict[str, Any], dict[str, Any]], list[VerificationRow]]  # (結果, 案例文件)
 ExportFn = Callable[..., dict[str, Any]]
 FigureFn = Callable[[str, dict[str, Any]], "bytes | None"]
+# (全域參數, 案例, 進度, 取消) → 不確定參數敏感度結果（application.engineering.uncertainty）
+UncertaintyFn = Callable[[dict[str, Any], dict[str, Any], Callable[[str], None], Callable[[], bool]], dict[str, Any]]
 
 
 @dataclass
@@ -92,6 +103,10 @@ class EngineeringSession:
     figure_fn: FigureFn | None = None
     figure_deps: dict[str, tuple[str, ...]] = field(default_factory=dict)
     formula_image_fn: Callable[[str], "bytes | None"] | None = None
+    uncertainty_fn: UncertaintyFn | None = None
+    uncertainty: dict[str, Any] | None = None
+    uncertainty_fp: str = ""
+    uncertainty_running: bool = False
     manual: ManualCheckBook = field(default_factory=ManualCheckBook)
     edits: list[dict[str, Any]] = field(default_factory=list)
     case_key: str = DEFAULT_CASE_KEY
@@ -273,17 +288,139 @@ class EngineeringSession:
             ValueError：理由空白、參數不存在或新值不合法時。"""
         if not reason.strip():
             raise ValueError("修改參數必須填寫理由。")
+        return self._apply_value(parameter_id, value, f"使用者修改：{reason.strip()}", SourceType.ASSUMPTION, reason.strip())
+
+    def _apply_value(self, parameter_id: str, value: float | None, locator: str, source_type: SourceType, reason: str,
+                     **extra: Any) -> list[str]:
+        """寫入參數新值並記錄修改；回傳因此失效的案例。"""
         valid_before = [c for c in self.cases if self.case_validity(c) == VALID]
         container = self._locate(parameter_id)
         original = Parameter.from_dict(container[parameter_id])
         reg = ParameterRegistry(CaseKind.USER_DEFINED, {parameter_id: original})
-        updated = reg.with_value(parameter_id, value, reason=f"使用者修改：{reason.strip()}", source_type=SourceType.ASSUMPTION)
+        updated = reg.with_value(parameter_id, value, reason=locator, source_type=source_type)
         payload = updated.get(parameter_id).to_dict()
         Parameter.from_dict(payload)
         self._write_back(parameter_id, payload)
-        self.edits.append({"parameter_id": parameter_id, "from": original.si_value, "to": value, "reason": reason.strip()})
+        self.edits.append({"parameter_id": parameter_id, "from": original.si_value, "to": value, "reason": reason, **extra})
         self.revision += 1
         return [c for c in valid_before if self.case_validity(c) != VALID]
+
+    # ------------------------------------------------------------ 工程假設（文獻依據）
+    @property
+    def assumption_book(self) -> AssumptionBook:
+        """目前工作案例的文獻與工程假設（存在全域參數文件中，隨存檔／匯出保存）。
+
+回傳：
+            AssumptionBook（沒有資料時為空集合）。"""
+        return AssumptionBook.from_dict(self.params.get(LITERATURE_KEY))
+
+    def parameter_index(self) -> dict[str, dict[str, Any]]:
+        """參數 ID → 參數文件（全域＋各案例）。
+
+回傳：
+            dict。"""
+        index = {p["parameter_id"]: p for p in self.params.get("parameters", [])}
+        for case in self.cases.values():
+            index.update({p["parameter_id"]: p for p in case.get("parameters", [])})
+        return index
+
+    def update_assumption(self, assumption_id: str, reason: str, **changes: Any) -> None:
+        """修改工程假設的文字欄位（查證狀態、未來驗證方法、備註）；不影響計算結果。
+
+參數：
+            assumption_id: 假設 ID。
+            reason: 修改理由（必填）。
+            changes: 欄位 → 新值（只允許查證狀態、未來驗證方法、備註）。
+
+回傳：
+            無。
+
+引發：
+            ValueError：理由空白、欄位不允許或內容不合法時。"""
+        if not reason.strip():
+            raise ValueError("修改工程假設必須填寫理由。")
+        try:
+            book = self.assumption_book.with_text(assumption_id, **changes)
+        except (AssumptionError, ValueError) as exc:
+            raise ValueError(str(exc)) from exc
+        self.params[LITERATURE_KEY] = book.to_dict()
+        self.edits.append({"assumption_id": assumption_id, "changes": {k: str(v) for k, v in changes.items()}, "reason": reason.strip()})
+        self.revision += 1
+
+    def apply_assumption_value(self, assumption_id: str, reason: str) -> list[str]:
+        """把參數恢復為工程假設的數值（來源標為 L 文獻推估或假設紀錄的資料類別），結果依依賴追蹤失效。
+
+參數：
+            assumption_id: 假設 ID。
+            reason: 理由（必填）。
+
+回傳：
+            因此失效的案例。
+
+引發：
+            ValueError：理由空白、假設不存在、沒有數值或對應多個參數時。"""
+        if not reason.strip():
+            raise ValueError("套用工程假設必須填寫理由。")
+        record = self.assumption_book.records.get(assumption_id)
+        if record is None:
+            raise ValueError(f"工程假設 {assumption_id} 不存在")
+        if record.value is None or len(record.parameter_ids) != 1:
+            raise ValueError(f"工程假設 {assumption_id} 沒有單一參數數值可套用")
+        source = SourceType(record.data_category) if record.data_category != "F" else SourceType.ASSUMPTION
+        locator = f"假設 {assumption_id}｜{record.basis_label}｜{record.locator or record.range_basis}（套用理由：{reason.strip()}）"
+        return self._apply_value(record.parameter_ids[0], record.value, locator, source, reason.strip(), assumption_id=assumption_id)
+
+    # ------------------------------------------------------------ 不確定參數敏感度
+    def uncertainty_input_fingerprint(self) -> str:
+        """不確定參數敏感度的輸入指紋：參數值＋案例＋各假設的範圍（文字欄位修改不影響）。
+
+回傳：
+            字串。"""
+        book = self.assumption_book
+        ranges = [[r.assumption_id, list(r.parameter_ids), r.range_low, r.range_high, r.basis.value] for r in book.sensitivity_records()]
+        params = {k: v for k, v in self.params.items() if k != LITERATURE_KEY}
+        return fingerprint(params, {k: self.cases[k] for k in sorted(self.cases)}, ranges)
+
+    @property
+    def uncertainty_valid(self) -> bool:
+        """目前的不確定參數敏感度結果是否對應目前輸入。
+
+回傳：
+            布林。"""
+        return self.uncertainty is not None and self.uncertainty_fp == self.uncertainty_input_fingerprint()
+
+    def run_uncertainty(self, progress: Callable[[str], None] | None = None,
+                        cancelled: Callable[[], bool] | None = None) -> bool:
+        """執行不確定參數敏感度（背景執行緒呼叫；以輸入快照計算，完成時只在同一工作案例下併回）。
+
+參數：
+            progress: 進度回呼。
+            cancelled: 取消查詢。
+
+回傳：
+            是否併回（工作案例已切換時為 False）。
+
+引發：
+            ValueError：未設定計算函式或已在執行時。"""
+        if self.uncertainty_fn is None:
+            raise ValueError("未設定不確定參數敏感度計算")
+        with self._lock:
+            if self.uncertainty_running:
+                raise ValueError("不確定參數敏感度正在計算中")
+            self.uncertainty_running = True
+            workspace, fp = self.workspace_id, self.uncertainty_input_fingerprint()
+            params, cases = copy.deepcopy(self.params), copy.deepcopy(self.cases)
+        try:
+            result = self.uncertainty_fn(params, cases, progress or (lambda _m: None), cancelled or (lambda: False))
+        finally:
+            with self._lock:
+                self.uncertainty_running = False
+        with self._lock:
+            if workspace != self.workspace_id or result.get("cancelled"):
+                return False
+            self.uncertainty, self.uncertainty_fp = result, fp
+            self.result_version += 1
+        return True
 
     def _locate(self, parameter_id: str) -> dict[str, dict[str, Any]]:
         """找到參數所在文件（回傳 ID → 參數 dict 的暫時檢視）。"""
@@ -586,7 +723,8 @@ class EngineeringSession:
             missing = [c for c in self.cases if self.case_validity(c) != VALID]
             raise ValueError(f"以下案例未計算或參數已變更，需重新計算後才能匯出：{', '.join(missing)}")
         return self.export_fn(self.params, self.cases, dict(self.outcomes), list(self.verification), self.manual,
-                              progress or (lambda _m: None), self.row_fingerprint)
+                              progress or (lambda _m: None), self.row_fingerprint,
+                              uncertainty=self.uncertainty if self.uncertainty_valid else None)
 
     def set_manual_check(self, row: VerificationRow, status: str, reviewer: str, date: str, method: str, comment: str) -> None:
         """寫入人工核對紀錄（綁定該列的依賴指紋）。
@@ -739,8 +877,11 @@ class EngineeringSession:
             raise ValueError(f"未知案例：{sorted(unknown)}")
         try:
             ParameterRegistry.from_dict(doc["parameters"])
+            AssumptionBook.from_dict(doc["parameters"].get(LITERATURE_KEY))
             for payload in doc["cases"].values():
                 CaseDocument.from_dict(payload)
+        except AssumptionError as exc:
+            raise ValueError(f"存檔的工程假設不合法：{exc}") from exc
         except (KeyError, TypeError) as exc:
             raise ValueError(f"存檔內容不完整：{type(exc).__name__}: {exc}") from exc
         self._switch_workspace(doc["parameters"], doc["cases"])
@@ -771,6 +912,7 @@ class EngineeringSession:
         with self._lock:
             self.params, self.cases = params, cases
             self.outcomes, self.verification = {}, []
+            self.uncertainty, self.uncertainty_fp = None, ""
             self.workspace_id = uuid.uuid4().hex
             self._token += 1
             if self._active is not None:  # 舊執行標為取消；保留到它回報（commit）為止，避免兩個模型計算同時進行

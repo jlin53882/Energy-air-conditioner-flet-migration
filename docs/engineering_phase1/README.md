@@ -8,6 +8,7 @@
 uv sync --locked                                   # 依 uv.lock 安裝（新增 numpy、scipy、sympy、reportlab<5）
 uv run python scripts/run_engineering_phase1.py    # C01–C08、驗證矩陣、圖表、四份報告（約 1 分鐘）
 uv run python scripts/run_engineering_phase1.py --run-id my_run --no-pdf   # 只產 Markdown
+uv run python scripts/run_engineering_phase1.py --skip-uncertainty     # 略過不確定參數敏感度（約 30 秒）
 uv run pytest -q tests/engineering                 # 工程模型測試（約 1 分鐘，含一次完整執行）
 uv run python run.py                               # Flet 介面 →「工程模型 → 工程建模與驗證」
 uv run python scripts/measure_engineering_ui.py    # 工程頁無頭效能量測（約 2 分鐘）
@@ -28,7 +29,8 @@ PDF 需要系統已安裝的 CJK 字型（依序尋找 WenQuanYi Zen Hei、Noto 
 | `verification_results.json` | V01–V22 驗證列與人工核對狀態（預設「未核對」） |
 | `sensitivity.csv`、`tank_response.csv` | 敏感度點、水桶時間序列 |
 | `figures/` | P-h、T-s、管路掃描、存量分布、COP 邊界、水桶、敏感度 |
-| `reports/` | 四份老師文件（Markdown + PDF） |
+| `uncertainty_study.json`、`literature_assumptions.json` | 不確定參數敏感度結果、執行時使用的工程假設與文獻 |
+| `reports/` | 五份老師文件（Markdown + PDF） |
 
 參考執行（已入庫）：[`reference_run/`](reference_run/)，由 commit `11d5eb5` 以
 `uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run` 產生。
@@ -40,6 +42,7 @@ PDF 需要系統已安裝的 CJK 字型（依序尋找 WenQuanYi Zen Hei、Noto 
 2. [完整工程演算書](reference_run/reports/02_完整工程演算書.pdf)（[MD](reference_run/reports/02_完整工程演算書.md)）
 3. [模型驗證報告](reference_run/reports/03_模型驗證報告.pdf)（[MD](reference_run/reports/03_模型驗證報告.md)）
 4. [模型結果與初步改善分析](reference_run/reports/04_模型結果與初步改善分析.pdf)（[MD](reference_run/reports/04_模型結果與初步改善分析.md)）
+5. [文獻依據與工程假設](reference_run/reports/05_文獻依據與工程假設.pdf)（[MD](reference_run/reports/05_文獻依據與工程假設.md)）：參考文獻、參數來源、假設清單、文獻比較、適用限制、不確定參數敏感度、實驗優先順序
 
 ## 開發文件索引
 
@@ -48,6 +51,7 @@ PDF 需要系統已安裝的 CJK 字型（依序尋找 WenQuanYi Zen Hei、Noto 
 | [audit_and_reuse.md](audit_and_reuse.md) | 主專案與 PR #17 盤點、重用矩陣、缺口 |
 | [model_specification.md](model_specification.md) | 程式架構、模型 A／B、介面、資料契約 |
 | [parameter_sources.md](parameter_sources.md) | 參數來源分類、未知參數、待核對資料 |
+| [literature_review.md](literature_review.md) | 權威文獻查證、類比推估反算、無法取得的來源、參數變更與結果差異 |
 | [verification_matrix.md](verification_matrix.md) | V01–V22 摘要與獨立性說明 |
 | [model_limitations.md](model_limitations.md) | 物理、資料與數值限制 |
 | [implementation_review.md](implementation_review.md) | 三輪審查（自審清單）、問題與修復 |

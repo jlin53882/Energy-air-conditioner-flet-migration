@@ -17,7 +17,7 @@ _CONVERTER = CanonicalUnitConverter()
 
 STATUS_LABELS = {"success": "成功", "partial": "部分結果", "failed": "失敗", "pass": "通過", "fail": "未通過", "pending": "待驗證",
                  "complete": "完整", True: "通過", False: "未通過"}
-SOURCE_LABELS = {"A": "A 實測", "B": "B 原廠", "C": "C 歷史設計", "D": "D 推導", "E": "E 研究假設", "F": "F 未知"}
+SOURCE_LABELS = {"A": "A 實測", "B": "B 原廠", "C": "C 歷史設計", "L": "L 文獻推估", "D": "D 理論推算", "E": "E 研究假設", "F": "F 未知"}
 DISCLAIMER = "理論工程建模與計算驗證，非實機性能認證；示範參數不是實機參數。"
 
 # 溫差（K）而非絕對溫度的欄位名稱片段

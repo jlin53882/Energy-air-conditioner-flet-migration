@@ -5,7 +5,9 @@
 必填參數未知時由 :meth:`ParameterRegistry.require` 回傳具名缺口。
 
 來源分類（不是統計信心水準，也不是可信度排名）：
-A 實測、B 原廠、C 歷史設計、D 理論推算、E 研究假設、F 未知。
+A 實測、B 原廠、C 歷史設計、L 文獻推估、D 理論推算、E 研究假設、F 未知。
+L 文獻推估的完整依據（文獻、定位、適用條件、與本機差異）記錄於 ``domain.engineering.assumptions``；
+類比推估（相似設備資料）也標為 L，但不代表本機實際性能。
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ class SourceType(str, Enum):
     MEASURED = "A"
     MANUFACTURER = "B"
     HISTORICAL_DESIGN = "C"
+    LITERATURE = "L"
     DERIVED = "D"
     ASSUMPTION = "E"
     UNKNOWN = "F"
@@ -34,6 +37,7 @@ SOURCE_LABELS = {
     SourceType.MEASURED: "A 實測",
     SourceType.MANUFACTURER: "B 原廠",
     SourceType.HISTORICAL_DESIGN: "C 歷史設計",
+    SourceType.LITERATURE: "L 文獻推估",
     SourceType.DERIVED: "D 理論推算",
     SourceType.ASSUMPTION: "E 研究假設",
     SourceType.UNKNOWN: "F 未知",

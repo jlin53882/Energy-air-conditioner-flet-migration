@@ -337,3 +337,35 @@ def finite(value: Any) -> bool:
 回傳：
     bool。"""
     return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def uncertainty_png(study: Mapping[str, Any]) -> bytes | None:
+    """不確定參數敏感度：依輸出組別分面的長條圖（相對變化 = |y(上限) − y(下限)| / |y(基準)|）。
+
+參數：
+    study: ``application.engineering.uncertainty.run_uncertainty_study`` 的結果。
+
+回傳：
+    PNG bytes（沒有可畫的資料時 None）。"""
+    groups = [(g["label"], g["ranking"][:8]) for g in study.get("groups", {}).values() if g.get("ranking")]
+    if not groups:
+        return None
+    names = {r["assumption_id"]: f"{r['name']}（{r['assumption_id']}）" for r in study.get("rows", [])}
+    with _MPL_LOCK:
+        configure_fonts()
+        try:
+            heights = [max(len(items), 2) * 0.42 + 0.9 for _l, items in groups]
+            fig, axes = plt.subplots(len(groups), 1, figsize=(8.5, sum(heights)), gridspec_kw={"height_ratios": heights})
+            for ax, (label, items) in zip(axes if len(groups) > 1 else [axes], groups):
+                items = list(reversed(items))
+                values = [100.0 * x["max_rel_change"] for x in items]
+                ax.barh(range(len(items)), values, color=SERIES[0], height=0.6)
+                for i, v in enumerate(values):
+                    ax.text(v, i, f" {v:.1f} %", va="center", fontsize=8, color=TEXT)
+                ax.set_yticks(range(len(items)), [names.get(x["assumption_id"], x["assumption_id"]) for x in items], fontsize=8)
+                ax.set_xlim(0, max(values) * 1.25 if values and max(values) > 0 else 1)
+                _style(ax, f"{label}：組內最大相對變化", "相對變化 [%]（範圍非統計信賴區間）", "")
+            return _png(fig)
+        except BaseException:
+            plt.close("all")
+            raise

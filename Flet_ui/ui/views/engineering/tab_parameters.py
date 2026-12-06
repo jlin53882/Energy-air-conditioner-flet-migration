@@ -1,4 +1,4 @@
-"""02 設備參數：設備規格、參數來源、適用工況、未知參數、假設值與驗證狀態；修改紀錄。"""
+"""02 設備參數：設備規格、參數來源、適用工況、未知參數、工程假設與文獻依據、驗證狀態；修改紀錄。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import Any
 
 import flet as ft
 
+from .assumption_panel import AssumptionPanel
 from .context import EngineeringTab
 from .parameter_editor import ParameterEditor
 from .presentation import SOURCE_LABELS, fmt
@@ -27,6 +28,7 @@ class ParametersTab(EngineeringTab):
         super().__init__(ctx)
         self.group = "all"
         self.editor: ParameterEditor | None = None
+        self.assumptions: AssumptionPanel | None = None
 
     def _on_group(self, value: str) -> None:
         self.group = value
@@ -40,16 +42,25 @@ class ParametersTab(EngineeringTab):
             self.editor = ParameterEditor(self.ctx)
         else:
             self.editor.refresh(update=False)
+        if self.assumptions is None:
+            self.assumptions = AssumptionPanel(self.ctx)
+        else:
+            self.assumptions.refresh(update=False)
         params = s.all_parameters()
         by_source: dict[str, int] = {}
         for p in params:
             by_source[p["source_type"]] = by_source.get(p["source_type"], 0) + 1
         unknown = [p for p in params if p["si_value"] is None]
-        edits = [[e["parameter_id"], fmt(e["from"]), fmt(e["to"]), e["reason"]] for e in s.edits]
+        edits = [[e["parameter_id"], fmt(e["from"]), fmt(e["to"]), e["reason"]] if "parameter_id" in e
+                 else [f"假設 {e.get('assumption_id', '')}", "—", "；".join(f"{k}={v}" for k, v in e.get("changes", {}).items()), e["reason"]]
+                 for e in s.edits]
         return [
             card("參數來源分布", caption("；".join(f"{SOURCE_LABELS.get(k, k)}：{v}" for k, v in sorted(by_source.items()))
                                          + f"；合計 {len(params)} 個。"),
-                 caption("示範與研究假設（E）不是實機參數；未知（F）不補值，相關結果標為部分結果或資料缺口。"), icon=ft.Icons.SOURCE_OUTLINED),
+                 caption("文獻推估（L）含類比推估，只代表相似設備；示範與研究假設（E）不是實機參數；未知（F）不補值，相關結果標為部分結果或資料缺口。"),
+                 icon=ft.Icons.SOURCE_OUTLINED),
+            card("工程假設與文獻依據", self.assumptions,
+                 subtitle="公式驗證與文獻支持不等於實機性能驗證；範圍不是統計信賴區間。", icon=ft.Icons.MENU_BOOK_OUTLINED),
             card(f"未知參數（{len(unknown)}）", PagedTable(["參數 ID", "名稱", "影響（出處／說明）"],
                                                         [[p["parameter_id"], str(p.get("name", "")), str(p.get("source_locator", ""))] for p in unknown],
                                                         [190, 200, 560]), icon=ft.Icons.HELP_OUTLINE),
