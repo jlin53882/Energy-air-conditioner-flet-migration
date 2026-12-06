@@ -376,9 +376,16 @@ def reference_state_rows(state_service: Any, fluid: str) -> list[VerificationRow
                                     {"inputs": str(inputs)}, "", "需與可核對的物性表（ASHRAE Handbook／NIST REFPROP 輸出）比對",
                                     None, p, "Pa", None, 1e-3, "物性表讀值精度", "物理（物性）", PENDING,
                                     reason="本階段未取得可引用的獨立物性表；不以記憶數值充當參考").evaluate())
-    rows.append(VerificationRow("V01", "全域", ITEMS["V01"], "焓差與參考基準無關", "熱力學", {}, "", "以 ASHRAE 與 IIR 各算一次 C01 焓差",
-                                None, None, "J/kg", None, None, "—", "物理", PENDING,
-                                reason="由 tests/engineering 的基準不變性測試覆蓋（測試結果見測試報告）").evaluate())
+    deltas = {}
+    for ref in ("ASHRAE", "IIR"):
+        h_dew = float(state_service.calculate_state_si(fluid, [("T", 278.15), ("Q", 1.0)], ref)["H"])
+        h_bub = float(state_service.calculate_state_si(fluid, [("T", 333.15), ("Q", 0.0)], ref)["H"])
+        deltas[ref] = h_dew - h_bub
+    rows.append(_row("V01", "全域", "焓差與參考基準無關：h_g(5 °C) − h_l(60 °C)，ASHRAE vs IIR", expected=deltas["ASHRAE"],
+                     model=deltas["IIR"], unit="J/kg", formula="參考基準只平移焓的零點", inputs={"T_dew": 278.15, "T_bub": 333.15},
+                     method="兩種基準各算一次焓差", tol_rel=1e-8, tol_basis="CoolProp 基準平移後的數值一致性",
+                     vtype="物理（定義）", independence=CONSISTENCY,
+                     assumptions="同一物性引擎內的基準一致性；不驗證物性絕對值"))
     return rows
 
 
