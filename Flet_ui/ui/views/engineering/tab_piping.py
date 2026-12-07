@@ -6,11 +6,10 @@ from typing import Any
 
 import flet as ft
 
-from application.engineering.glossary import BUTTONS
 
 from .context import EngineeringTab
 from .explain import explanation_card, interpretation_view
-from .parameter_editor import ParameterEditor
+from .parameter_table import ParameterTable
 from .presentation import fmt, quantity
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, stale_notice, warnings_block
 
@@ -39,12 +38,10 @@ class PipingTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        head = [ft.Row([button(BUTTONS["run_c03"], lambda _e: self.ctx.request_run(("C03",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
-                               disabled=s.running)], wrap=True),
-                caption("單相管段：Darcy-Weisbach＋Colebrook／64/Re；兩相管段：均相流（條件式估算）。管長、K 值為示範情境。")]
+        head = [caption("單相管段：Darcy-Weisbach＋Colebrook／64/Re；兩相管段：均相流（條件式估算）。管長、K 值為示範情境。")]
         params = card("C03 管路參數（管徑、長度、粗糙度、局部損失）",
-                      ft.Row([button("隱藏參數" if self.show_params else "顯示並修改管路參數", self._toggle, icon=ft.Icons.TUNE)]),
-                      *([ParameterEditor(self.ctx, ("C03",), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
+                      ft.Row([button("隱藏參數" if self.show_params else "顯示參數表", self._toggle, icon=ft.Icons.TUNE)]),
+                      *([ParameterTable(self.ctx, ("C03",), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
         if (n := stale_notice(self.ctx, ("C03",))) is not None:
             return [*head, n, params]
         r = s.case_results("C03") or {}

@@ -155,7 +155,7 @@ def test_verification_and_report_text_follow_actual_parameters(full_run):
     assert "k_rev = 1 為示範" not in text and f"{k_rev:g}" in text and "η_em 為示範值" not in text
     c01 = full_run["outcomes"]["C01"].results["C01-D"]["label"]
     assert "η_is 0.719" in c01 and "Te 5.00" in c01
-    ctx = ReportContext(full_run["outcomes"], full_run["rows"], {}, full_run["registry"], {}, {}, [])
+    ctx = ReportContext(full_run["outcomes"], full_run["rows"], {}, full_run["registry"], {}, {})
     md = results_analysis(ctx)
     assert "三效率皆示範值" not in md and "UA 1590 W/K" not in md and "文獻推估" in md
     assert "工程適用性" in md and "乾盤管適用範圍外" in md

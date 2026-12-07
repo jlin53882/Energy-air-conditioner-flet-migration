@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import flet as ft
@@ -19,16 +19,27 @@ from ...calculation_runner import CalculationRunner
 from ...theme import TOKENS
 
 
+def _noop(*_args: Any) -> None:
+    """預設回呼（未連接主頁面時什麼也不做）。"""
+
+
 @dataclass
 class TabContext:
-    """分頁共用環境。"""
+    """分頁共用環境。
+
+    ``edit_parameter(pid)``：切到「試算」並選取參數；``open_section(tab, section)``：切到分頁並開啟指定子區段。
+    """
 
     session: EngineeringSession
     runner: CalculationRunner
-    request_run: Callable[..., None]
+    request_run: Callable[..., str]
     notify: Callable[[str], None]
     refresh: Callable[[], None]
     select_tab: Callable[[str], None]
+    edit_parameter: Callable[[str], None] = _noop
+    open_section: Callable[[str, str], None] = _noop
+    # 收合區塊的展開狀態（跨分頁重建保留；鍵以分頁或區塊名稱為前綴，避免衝突）
+    open_sections: set[str] = field(default_factory=set)
 
 
 class EngineeringTab:
@@ -88,7 +99,7 @@ class EngineeringTab:
             # 已卸載且內容被替換的控制項時會拋例外，畫面變成空白）。
             from .explain import guide_card
 
-            guide = guide_card(self.key, full=self.full)
+            guide = guide_card(self.key, full=self.full, open_sections=self.ctx.open_sections)
             self.root = ft.Column(([guide] if guide is not None else []) + self.render(), spacing=TOKENS.spacing_md)
             self._state = key
             self.render_count += 1

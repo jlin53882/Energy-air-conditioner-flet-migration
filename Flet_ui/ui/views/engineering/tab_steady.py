@@ -6,14 +6,14 @@ from typing import Any
 
 import flet as ft
 
-from application.engineering.glossary import BUTTONS, VARIANT_GUIDE
+from application.engineering.glossary import VARIANT_GUIDE
 from application.engineering.interpretation import energy_flow
 
 from ...theme import TOKENS
 from .comparison_view import steady_summary
 from .context import EngineeringTab
 from .explain import field_info, info_button, interpretation_view
-from .parameter_editor import ParameterEditor
+from .parameter_table import ParameterTable
 from .presentation import cop_row, fmt, label, quantity, quantity_rows
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kpi, kv_table, stale_notice, text, warnings_block
 
@@ -62,13 +62,11 @@ class SteadyTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        head = [ft.Row([button(BUTTONS["run_c05"], lambda _e: self.ctx.request_run(("C05",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
-                               disabled=s.running)]),
-                caption("模型 B：以設備模型與邊界條件聯立求 Te、Tc（整體穩態另含水桶溫度）。準穩態與整體穩態分開；COP 依邊界分別計算，"
+        head = [caption("模型 B：以設備模型與邊界條件聯立求 Te、Tc（整體穩態另含水桶溫度）。準穩態與整體穩態分開；COP 依邊界分別計算，"
                         "含未知電力項時只為部分邊界，不以 0 填補。")]
-        params = card("C05 參數", button("隱藏參數" if self.show_params else "顯示並修改運轉點參數", lambda _e: self._set("show_params", not self.show_params),
+        params = card("C05 參數", button("隱藏參數" if self.show_params else "顯示參數表", lambda _e: self._set("show_params", not self.show_params),
                                          icon=ft.Icons.TUNE),
-                      *([ParameterEditor(self.ctx, ("C05",), show_filters=True)] if self.show_params else []), icon=ft.Icons.TUNE)
+                      *([ParameterTable(self.ctx, ("C05",), show_filters=True)] if self.show_params else []), icon=ft.Icons.TUNE)
         if (n := stale_notice(self.ctx, ("C05",))) is not None:
             return [*head, n, steady_summary(self.ctx, self.variant, self.touch), params]
         r = s.case_results("C05") or {}

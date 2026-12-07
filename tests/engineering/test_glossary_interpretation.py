@@ -258,7 +258,7 @@ def test_guides_only_mention_buttons_that_exist_in_the_ui():
         assert f'BUTTONS["{key}"]' in ui_src or f'"{name}"' in ui_src, key
     texts = [g.first + g.next_tab + " ".join(g.extra) for g in G.TAB_GUIDES.values()] + [b for _a, b in G.OPERATION_GUIDE]
     quoted = {m for t in texts for m in re.findall(r"「([^」]+)」", t)}
-    tab_titles = {"系統總覽", "設備參數", "設備模型", "管路設計", "冷媒存量", "穩態求解", "計算驗證", "研究分析", "工程建模與驗證"}
+    tab_titles = {"系統總覽", "試算", "設備參數", "設備模型", "管路設計", "冷媒存量", "穩態求解", "計算驗證", "研究分析", "工程建模與驗證"}
     # 其餘「」內容只能是狀態文字（不是按鈕）
     allowed = set(G.BUTTONS.values()) | tab_titles | {"參數已變更，需重新計算", "基礎解讀", "完整工程", "數值收斂", "有效結果 8/8"}
     ui_labels = {"已存檔案例", "參數與結果比較"}  # 下拉選單與區塊標籤，必須真的出現在 UI
@@ -314,7 +314,7 @@ def test_reports_include_symbol_table_and_interpretations(full_run):
     from application.engineering.verification import matrix_summary
     from infrastructure.engineering_reports.markdown import ReportContext, interpretation_section, model_specification, verification_report
 
-    ctx = ReportContext(full_run["outcomes"], full_run["rows"], matrix_summary(full_run["rows"]), full_run["registry"], {"run_id": "t"}, {}, [])
+    ctx = ReportContext(full_run["outcomes"], full_run["rows"], matrix_summary(full_run["rows"]), full_run["registry"], {"run_id": "t"}, {})
     spec = model_specification(ctx)
     assert "符號、縮寫與名詞對照" in spec and "指定設計點冷凍循環" in spec and "壓縮機等熵效率" in spec
     section = "\n".join(interpretation_section(ctx))

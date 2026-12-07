@@ -23,7 +23,8 @@ from application.engineering.glossary import (
 )
 
 from ...theme import TOKENS
-from .widgets import button, caption, card, chips, safe_update, text
+from .collapsible import Collapsible, collapsible_card
+from .widgets import button, caption, chips, safe_update, text
 
 if TYPE_CHECKING:
     from .context import TabContext
@@ -149,12 +150,13 @@ def field_info(ctx: TabContext, key: str) -> ft.Control:
     return info_button(ctx, entry.term_id if entry else None)
 
 
-def guide_card(tab_key: str, *, full: bool) -> ft.Control | None:
-    """分頁頂端導覽（這頁可以做什麼、第一次先看什麼、最重要的數值、下一步）。
+def guide_card(tab_key: str, *, full: bool, open_sections: set[str] | None = None) -> ft.Control | None:
+    """分頁頂端導覽（基礎模式：「這頁怎麼看」收合區塊；限制揭露「注意」常駐可見）。
 
 參數：
     tab_key: 分頁鍵。
     full: 完整工程模式（完整模式只顯示一行用途，避免占版面）。
+    open_sections: 記住展開狀態的集合（None 時每次都收合）。
 
 回傳：
     控制項或 None。"""
@@ -166,8 +168,11 @@ def guide_card(tab_key: str, *, full: bool) -> ft.Control | None:
     rows = [("這頁可以做什麼", g.purpose), ("第一次使用先看", g.first), ("最重要的數值", g.key_values), ("下一步", g.next_tab)]
     controls: list[ft.Control] = [ft.Row([text(k, weight=ft.FontWeight.W_600, size=TOKENS.caption), ft.Container(caption(v), expand=True)],
                                           vertical_alignment=ft.CrossAxisAlignment.START) for k, v in rows]
-    controls += [caption(f"注意：{x}", color=TOKENS.info) for x in g.extra]
-    return ft.Container(ft.Column(controls, spacing=2), padding=TOKENS.spacing_sm, bgcolor=TOKENS.surface_variant,
+    # 限制揭露（注意）不收合，避免使用者看不到
+    notes: list[ft.Control] = [caption(f"注意：{x}", color=TOKENS.info) for x in g.extra]
+    guide = Collapsible("這頁怎麼看", *controls, section_key=f"guide:{tab_key}",
+                        open_sections=set() if open_sections is None else open_sections)
+    return ft.Container(ft.Column([guide, *notes], spacing=2), padding=TOKENS.spacing_sm, bgcolor=TOKENS.surface_variant,
                         border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
 
 
@@ -270,14 +275,14 @@ class GlossaryBrowser(ft.Column):
 
 def explanation_card(title: str, paragraphs: Sequence[str], *, icon: ft.IconData | None = None, terms: Sequence[str] = (),
                      ctx: TabContext | None = None) -> ft.Control:
-    """原理說明卡（段落＋相關術語說明按鈕）。
+    """原理說明卡（段落＋相關術語說明按鈕；預設收合）。
 
 參數：
     title: 標題。
     paragraphs: 段落。
     icon: 圖示。
     terms: 相關術語 ID。
-    ctx: 分頁共用環境（有 terms 時需要）。
+    ctx: 分頁共用環境（取得展開狀態集合；有 terms 時需要）。
 
 回傳：
     控制項。"""
@@ -285,4 +290,5 @@ def explanation_card(title: str, paragraphs: Sequence[str], *, icon: ft.IconData
     if terms and ctx is not None:
         body.append(ft.Row([caption("相關術語："), *[ft.Row([caption(TERMS[t].zh), info_button(ctx, t)], spacing=0)
                                                   for t in terms if t in TERMS]], wrap=True, spacing=6))
-    return card(title, *body, icon=icon or ft.Icons.LIGHTBULB_OUTLINE)
+    return collapsible_card(title, *body, section_key=f"explain:{title}", open_sections=ctx.open_sections if ctx else set(),
+                            icon=icon or ft.Icons.LIGHTBULB_OUTLINE)

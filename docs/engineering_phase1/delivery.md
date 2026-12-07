@@ -115,7 +115,7 @@ uv run pytest -q
 
 ## 入庫內容
 
-- 程式：`domain/engineering/`、`application/engineering/`、`infrastructure/engineering_reports/`、`Flet_ui/engineering/`、`Flet_ui/ui/views/engineering/`（八分頁元件）、`scripts/run_engineering_phase1.py`、`tests/engineering/`。
+- 程式：`domain/engineering/`、`application/engineering/`、`infrastructure/engineering_reports/`、`Flet_ui/engineering/`、`Flet_ui/ui/views/engineering/`（五個任務區、九個分頁元件）、`scripts/run_engineering_phase1.py`、`tests/engineering/`。
 - 輸入：版本化案例 C01–C08 與全域參數。
 - 文件：本目錄的開發文件。
 - 不入版控（列於 `.gitignore`，另以壓縮檔交付）：參考執行 `reference_run/`（五份老師文件 MD＋PDF、圖表、結果 JSON）與介面截圖 `ui_screenshots/`；參考執行可用上方命令重新產生。
@@ -142,7 +142,7 @@ uv run pytest -q
 本環境只有 Linux 無頭瀏覽器，以下項目**全部未測**，需在 Windows 桌面模式逐項確認：
 
 - [ ] `uv run python run.py` 開啟桌面視窗，側欄只有一個「工程建模與驗證」
-- [ ] 中文字型（系統字型，不隨附）在八分頁、對話框與圖表正確顯示
+- [ ] 中文字型（系統字型，不隨附）在各分頁、對話框與圖表正確顯示
 - [ ] 「計算全部」背景執行時視窗不凍結，可切換分頁；「取消計算」在目前案例後停止
 - [ ] 基礎解讀／完整工程切換不重算，重新開啟程式後保留選擇
 - [ ] 「?」說明對話框開啟、捲動、關閉正常

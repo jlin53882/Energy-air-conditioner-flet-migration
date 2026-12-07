@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from application.engineering.glossary import STATUS_TERMS, TERMS, field_label
@@ -143,6 +144,64 @@ def pct(ratio: Any, digits: int = 3) -> str:
     if not isinstance(ratio, (int, float)) or isinstance(ratio, bool):
         return fmt(None, digits)
     return fmt(ratio * 100.0, digits)
+
+
+def is_absolute_temperature(param: Mapping[str, Any]) -> bool:
+    """參數是否為絕對溫度（SI 單位 K 且符號以 T 開頭；SH、SC、LMTD 等溫差不算）。
+
+參數：
+    param: 參數欄位（含 si_unit、symbol）。
+
+回傳：
+    布林。"""
+    sym = str(param.get("symbol") or "")
+    return param.get("si_unit") == "K" and sym.startswith("T") and not sym.startswith("ΔT")
+
+
+def to_display_value(param: Mapping[str, Any], si_value: Any) -> float | None:
+    """SI 數值 → 顯示值（絕對溫度換算為 °C；其他單位不變）。
+
+參數：
+    param: 參數欄位。
+    si_value: SI 數值（None 或非有限值 → None）。
+
+回傳：
+    顯示值或 None。"""
+    if not isinstance(si_value, (int, float)) or isinstance(si_value, bool) or not math.isfinite(si_value):
+        return None
+    if is_absolute_temperature(param):
+        return _CONVERTER.convert_from_si("T", si_value, "°C")
+    return float(si_value)
+
+
+def to_display(param: Mapping[str, Any]) -> tuple[float | None, str]:
+    """參數的目前值與顯示單位（只有絕對溫度顯示 °C，其餘一律 SI；無因次的「1」不顯示單位）。
+
+參數：
+    param: 參數欄位。
+
+回傳：
+    (顯示值或 None, 單位)。"""
+    unit = "°C" if is_absolute_temperature(param) else str(param.get("si_unit") or "")
+    if unit == "1":
+        unit = ""
+    return to_display_value(param, param.get("si_value")), unit
+
+
+def to_si(param: Mapping[str, Any], value: float | None) -> float | None:
+    """顯示值 → 儲存用 SI 值（絕對溫度 °C → K；None 維持未知）。
+
+參數：
+    param: 參數欄位。
+    value: 輸入的顯示值（None = 未知）。
+
+回傳：
+    SI 數值或 None。"""
+    if value is None:
+        return None
+    if is_absolute_temperature(param):
+        return _CONVERTER.convert_to_si("T", value, "°C")
+    return value
 
 
 def label(key: str) -> str:

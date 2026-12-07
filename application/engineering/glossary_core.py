@@ -12,13 +12,10 @@ from typing import Any
 
 _COOLPROP = "Lemmon（2003）狀態方程式經 CoolProp 計算（REF-LEMMON2003、REF-COOLPROP2014）"
 _CYCLE_BG = "Çengel & Boles《Thermodynamics》冷凍循環章（一般教科書背景，章節未核對）"
-_HX_BG = "Incropera et al.《Fundamentals of Heat and Mass Transfer》熱交換器章（一般教科書背景，章節未核對）"
 _FLUID_BG = "White《Fluid Mechanics》管流章（一般教科書背景，章節未核對）"
 _PSY = "EnergyPlus Engineering Reference 盤管章（REF-ENERGYPLUS-COILS）；ASHRAE Handbook—Fundamentals Psychrometrics（未取得原文）"
 _MODEL = "本模型定義與實作（domain/engineering、application/engineering；docs/engineering_phase1 說明文件），非外部文獻"
 _TP_BG = "兩相流一般教科書背景（均相流模型；章節未核對）"
-
-_NA_DIRECTION = "此項是狀態或方法，不是可調整的數值，沒有「增加／減少」的意義。"
 
 CORE_ENRICH: dict[str, dict[str, Any]] = {
     # ---------------------------------------------------------------- 熱力學

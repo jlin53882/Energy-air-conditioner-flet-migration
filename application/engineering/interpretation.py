@@ -81,9 +81,6 @@ def _kw(w: Any, digits: int = 3) -> str:
     return f"{w / 1000.0:.{digits}g} kW" if _ok(w) else "未知"
 
 
-def _c(k: Any) -> str:
-    return f"{k - 273.15:.2f} °C" if _ok(k) else "未知"
-
 
 def _result(item: Mapping[str, Any] | None) -> Mapping[str, Any]:
     return (item or {}).get("result") or {}

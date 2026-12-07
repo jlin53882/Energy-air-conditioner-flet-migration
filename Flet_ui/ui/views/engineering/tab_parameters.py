@@ -7,20 +7,16 @@ from typing import Any
 import flet as ft
 
 from .assumption_panel import AssumptionPanel
+from .collapsible import collapsible_card
 from .comparison_view import baseline_bar, parameter_table, status_line
 from .context import EngineeringTab
-from .parameter_editor import ParameterEditor
+from .parameter_table import GROUPS, ParameterTable
 from .presentation import SOURCE_LABELS, fmt
 from .widgets import PagedTable, caption, card, chips
 
-# 依參數 ID 前綴分組（搜尋欄同時比對 ID 與名稱）
-GROUPS = (("all", "全部"), ("P.CMP", "壓縮機"), ("P.EVAP", "蒸發器"), ("P.COND", "冷凝器"), ("P.OUT", "室外側"), ("PUMP", "水泵"),
-          ("P.FCU", "FCU"), ("P.T811", "表 8.1.1"), ("P.CW", "冰水"), ("P.HW", "熱水"), ("P.TANK", "水桶"), ("P.CYC", "循環／歷史"),
-          ("C03.", "管路（C03）"), ("C04.", "存量（C04）"))
-
 
 class ParametersTab(EngineeringTab):
-    """設備參數。"""
+    """設備參數（唯讀參數表；修改在「試算」分頁）。"""
 
     key, title, icon = "parameters", "設備參數", ft.Icons.TUNE
     cases = ()
@@ -28,7 +24,7 @@ class ParametersTab(EngineeringTab):
     def __init__(self, ctx: Any) -> None:
         super().__init__(ctx)
         self.group = "all"
-        self.editor: ParameterEditor | None = None
+        self.editor: ParameterTable | None = None
         self.assumptions: AssumptionPanel | None = None
 
     def _on_group(self, value: str) -> None:
@@ -40,7 +36,7 @@ class ParametersTab(EngineeringTab):
     def render(self) -> list[ft.Control]:
         s = self.session
         if self.editor is None:
-            self.editor = ParameterEditor(self.ctx)
+            self.editor = ParameterTable(self.ctx)
         else:
             self.editor.refresh(update=False)
         if self.assumptions is None:
@@ -60,9 +56,10 @@ class ParametersTab(EngineeringTab):
                                          + f"；合計 {len(params)} 個。"),
                  caption("文獻推估（L）含類比推估，只代表相似設備；示範與研究假設（E）不是實機參數；未知（F）不補值，相關結果標為部分結果或資料缺口。"),
                  icon=ft.Icons.SOURCE_OUTLINED),
-            card("參數怎麼看", caption("1. 先看來源等級：A 實測、B 原廠最可靠；E 研究假設與 F 未知是結果不確定性的主要來源。"),
-                 caption("2. 在下方「要修改的參數」選一個參數，會顯示它的用途、數值變大／變小的影響與詳細說明按鈕（？）。"),
-                 caption("3. 範圍欄只在有依據時顯示；沒有來源的範圍不會被補上。"), icon=ft.Icons.SCHOOL_OUTLINED),
+            collapsible_card("參數怎麼看", caption("1. 先看來源等級：A 實測、B 原廠最可靠；E 研究假設與 F 未知是結果不確定性的主要來源。"),
+                             caption("2. 點選表中任一列，會切到「試算」頁修改該參數，並顯示它的用途、數值變大／變小的影響。"),
+                             caption("3. 範圍欄只在有依據時顯示；沒有來源的範圍不會被補上。"),
+                             section_key="explain:parameters", open_sections=self.ctx.open_sections, icon=ft.Icons.SCHOOL_OUTLINED),
             card("工程假設與文獻依據", self.assumptions,
                  subtitle="公式驗證與文獻支持不等於實機性能驗證；範圍不是統計信賴區間。", icon=ft.Icons.MENU_BOOK_OUTLINED),
             card(f"未知參數（{len(unknown)}）", PagedTable(["參數 ID", "名稱", "影響（出處／說明）"],

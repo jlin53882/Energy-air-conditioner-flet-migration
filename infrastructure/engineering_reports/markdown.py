@@ -49,7 +49,6 @@ class ReportContext:
     registry: ParameterRegistry
     metadata: Mapping[str, Any]
     figures: Mapping[str, str] = field(default_factory=dict)
-    figure_warnings: Sequence[str] = ()
     literature: Mapping[str, Any] | None = None  # 文獻與工程假設（AssumptionBook 文件）
     uncertainty: Mapping[str, Any] | None = None  # 不確定參數敏感度結果（未執行時 None）
     case_inputs: Mapping[str, Any] | None = None  # 案例文件（案例專屬參數；第五份報告比對用）

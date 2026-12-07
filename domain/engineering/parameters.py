@@ -1,8 +1,7 @@
 """參數來源管理（Parameter Registry）。
 
 每個參數保存穩定 ID、符號、原始值與單位、canonical SI 值、來源分類、來源定位、適用工況、
-推導依據、驗證狀態與（有依據時才有的）上下限。未知值以 ``None`` 表示，不以 0 代替；
-必填參數未知時由 :meth:`ParameterRegistry.require` 回傳具名缺口。
+推導依據、驗證狀態與（有依據時才有的）上下限。未知值以 ``None`` 表示，不以 0 代替。
 
 來源分類（不是統計信心水準，也不是可信度排名）：
 A 實測、B 原廠、C 歷史設計、L 文獻推估、D 理論推算、E 研究假設、F 未知。
@@ -72,13 +71,6 @@ class CaseKind(str, Enum):
     FUTURE_MEASURED = "future_measured"
 
 
-CASE_KIND_LABELS = {
-    CaseKind.HISTORICAL: "歷史資料案例",
-    CaseKind.THEORETICAL_DEMO: "理論示範案例",
-    CaseKind.USER_DEFINED: "使用者自訂案例",
-    CaseKind.FUTURE_MEASURED: "未來實測案例",
-}
-
 
 class MissingParameterError(ValueError):
     """必填參數未知（具名缺口）。"""
@@ -144,14 +136,6 @@ class Parameter:
                 raise ParameterRangeError(f"參數 {self.parameter_id} = {self.si_value} 高於上限 {self.upper}（{self.bounds_basis}）")
         if self.source_type is SourceType.UNKNOWN and self.si_value is not None:
             raise ValueError(f"參數 {self.parameter_id} 來源標為 F 未知時不可有數值。")
-
-    @property
-    def is_known(self) -> bool:
-        """是否有數值。
-
-回傳：
-            bool。"""
-        return self.si_value is not None
 
     @property
     def source_label(self) -> str:
@@ -259,25 +243,6 @@ class ParameterRegistry:
         self.accessed.add(parameter_id)
         parameter = self.parameters.get(parameter_id)
         return None if parameter is None or parameter.si_value is None else float(parameter.si_value)
-
-    def require(self, parameter_ids: Iterable[str], context: str = "") -> dict[str, float]:
-        """一次取得多個必填參數；任一未知時列出全部缺口。
-
-參數：
-            parameter_ids: ID 清單。
-            context: 計算說明。
-
-回傳：
-            ID → 數值。
-
-引發：
-            MissingParameterError：有缺口時。"""
-        ids = list(parameter_ids)
-        self.accessed.update(ids)
-        missing = [pid for pid in ids if pid not in self.parameters or self.parameters[pid].si_value is None]
-        if missing:
-            raise MissingParameterError(missing, context)
-        return {pid: float(self.parameters[pid].si_value) for pid in ids}  # type: ignore[arg-type]
 
     def source(self, parameter_id: str) -> str:
         """來源說明字串（給 trace 用）。

@@ -24,7 +24,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -313,7 +312,7 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
 
         solutions: list[dict[str, Any]] = []
         for start in settings.starts:
-            x0 = _initial_guess(spec, start, names)
+            x0 = _initial_guess(start, names)
             begin = len(evaluations)
             sol = optimize.root(residual, x0, method="hybr", options={"xtol": settings.xtol})
             method = "scipy.optimize.root(hybr)"
@@ -382,7 +381,7 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
         if spec.condenser_side == "water":
             hot_net = v["Q_c_cycle_w"] + spec.hot_pump_heat_w - (0.0 if math.isnan(v["Q_hot_load_w"]) else v["Q_hot_load_w"]) - v["Q_hot_tank_loss_w"]
             values.update({"hot_tank_net_w": hot_net, "hot_tank_dTdt_K_per_h": hot_net / (spec.tank_mass_kg * spec.water_cp_j_kgk) * 3600.0})
-        notes = _applicability(spec, v, ev)
+        notes = _applicability(spec, v)
         for n in notes:
             trace.note("工程適用性", n, warnings=[n])
         cops = _cops(spec, values, trace, dry_coil_valid=bool(v["fcu_dry_coil_valid"]))
@@ -403,7 +402,7 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
                         applicability="outside" if notes else "within", applicability_notes=tuple(notes))
 
 
-def _applicability(spec: SystemSpec, v: dict[str, float], ev: _Evaluation) -> list[str]:
+def _applicability(spec: SystemSpec, v: dict[str, float]) -> list[str]:
     """工程適用性（與數值收斂分開）。
 
 乾盤管條件：盤管表面最低溫度 ≥ 進風露點時不會結露。未建立表面溫度模型，採保守判斷：
@@ -440,7 +439,7 @@ def _residual_names(spec: SystemSpec) -> list[str]:
     return names
 
 
-def _initial_guess(spec: SystemSpec, start: tuple[float, float, float, float], names: list[str]) -> np.ndarray:
+def _initial_guess(start: tuple[float, float, float, float], names: list[str]) -> np.ndarray:
     """初值：(蒸發 approach K, 冷凝 approach K, 冰水桶 °C, 熱水桶 °C)。"""
     guess = [math.log(start[0]), math.log(start[1])]
     if "T_cold" in names:
@@ -564,6 +563,3 @@ def with_spec(spec: SystemSpec, **changes: Any) -> SystemSpec:
 回傳：
     新 spec。"""
     return replace(spec, **changes)
-
-
-SpecMutator = Callable[[SystemSpec, float], SystemSpec]

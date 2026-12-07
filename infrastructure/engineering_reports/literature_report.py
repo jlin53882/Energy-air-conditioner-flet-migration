@@ -51,7 +51,7 @@ def literature_report(ctx: ReportContext) -> str:
     L += _assumption_list(book)
     L += _comparison(book, params)
     L += _applicability(book)
-    L += _sensitivity(ctx, book)
+    L += _sensitivity(ctx)
     L += _priority(ctx, book)
     L += _compressor_fit(ctx)
     L += _ua_study(ctx)
@@ -225,7 +225,7 @@ def _applicability(book: AssumptionBook) -> list[str]:
             table(["假設", "名稱", "適用條件", "與本機差異", "可能誤差"], rows), ""]
 
 
-def _sensitivity(ctx: ReportContext, book: AssumptionBook) -> list[str]:
+def _sensitivity(ctx: ReportContext) -> list[str]:
     study = ctx.uncertainty
     L = ["## 6. 不確定參數敏感度", ""]
     if not study:

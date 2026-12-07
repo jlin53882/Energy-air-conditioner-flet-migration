@@ -86,7 +86,7 @@ ROUTES = (
     ),
     WorkspaceRoute(
         "engineering_phase1", "工程建模與驗證", "工程模型", "ENGINEERING_OUTLINED",
-        description="雙效熱泵第一階段：系統總覽、設備參數、設備模型、管路、冷媒存量、穩態求解、計算驗證與研究分析八個分頁（理論模型，非實機認證）。",
+        description="雙效熱泵第一階段：依總覽、參數試算、系統細節、驗證、研究與報告五個任務區組織（理論模型，非實機認證）。",
     ),
     WorkspaceRoute(
         "unit_converter", "單位換算", "工具", "SWAP_HORIZ",

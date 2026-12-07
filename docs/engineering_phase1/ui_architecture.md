@@ -14,21 +14,34 @@ Flet_ui/
   ui/navigation.py                    單一路由「工程建模與驗證」
   flet_app.py                         建立頁面（EngineeringWorkspaceView + FletCalculationRunner）
   ui/views/engineering/
-    __init__.py                       匯出 EngineeringWorkspaceView、TAB_CLASSES、TAB_KEYS
-    workspace_view.py   (237 行)      主 View：頁首狀態、進度、取消、分頁列、分頁切換、背景計算協調（沒有工程計算）
-    context.py          ( 99 行)      TabContext（共用 session、runner、request_run、notify、refresh、select）與 EngineeringTab 基底
-    presentation.py     (215 行)      顯示格式：單位換算（重用 CanonicalUnitConverter）、W→kW 與比值→% 的顯示縮放、標籤、扁平化
-    widgets.py          (342 行)      共用元件：PagedTable、FigureSlot、FullResultView、stale_notice、kv_table、chips…
-    parameter_editor.py (141 行)      參數表＋修改表單（多個分頁共用）
-    trace_viewer.py     (158 行)      Calculation Trace 分頁瀏覽（每頁 30 步）
-    tab_overview.py     (207 行)  01 系統總覽：案例管理（新建／存檔／另存／載入／重現比對）、執行、KPI、架構圖、設備狀態
-    tab_parameters.py   ( 59 行)  02 設備參數：來源分布、未知參數、分組篩選、修改與修改紀錄
-    tab_equipment.py    (101 行)  03 設備模型：循環 C01（狀態點、P-h／T-s 圖）與 C02 各設備獨立模型
-    tab_piping.py       ( 85 行)  04 管路設計：C03 管段、兩相剖面、選管、掃描圖
-    tab_charge.py       ( 73 行)  05 冷媒存量：C04 HEM 示範、三種存量情境、分區檢查、分布圖
-    tab_steady.py       ( 97 行)  06 穩態求解：C05 四個變體、邊界、未知數與殘差、能量平衡、COP、求解器紀錄
-    tab_verification.py (190 行)  07 計算驗證：公式目錄與變形、逐步演算、驗證矩陣與人工核對、誤差比較
-    tab_analysis.py     (174 行)  08 研究分析：敏感度、設備匹配、水桶響應、歷史比對、圖表與報告匯出
+    __init__.py                       匯出 EngineeringWorkspaceView、AREAS、TAB_CLASSES、TAB_KEYS
+    workspace_view.py   (392 行)      主 View：頁首狀態、進度、取消、任務區與子分頁導覽、分頁切換、背景計算協調（沒有工程計算）
+    area_nav.py         ( 99 行)      五個任務區（AREAS）、導覽列與子分頁列的控制項、狀態列排版
+    context.py          (121 行)      TabContext（共用 session、runner、request_run、notify、refresh、select_tab、edit_parameter、open_section、open_sections）與分頁基底
+    presentation.py     (296 行)      顯示格式：單位換算（重用 CanonicalUnitConverter）、W→kW 與比值→% 的顯示縮放、標籤、扁平化
+    widgets.py          (341 行)      共用元件：PagedTable、FigureSlot、FullResultView、stale_notice、kv_table、chips…
+    collapsible.py      ( 75 行)      可收合區塊（展開狀態跨分頁重建保留）
+    explain.py          (294 行)      術語與解讀：說明按鈕、術語對話框、導引卡、解讀區塊、術語瀏覽、顯示模式切換
+    parameter_table.py  (109 行)      唯讀參數表（分組、來源篩選）；點選一列切到「參數試算」
+    whatif_rows.py      ( 83 行)      試算列的差異計算與輸入解析（純函式，不含工程公式）
+    comparison_view.py  (199 行)      修改前後比較：基準列、參數差異、結果摘要
+    assumption_panel.py (146 行)      工程假設與文獻依據卡片（在「參數」分頁）
+    uncertainty_view.py ( 86 行)      不確定參數敏感度的顯示（計算由背景 session 完成）
+    guide_view.py       (169 行)      人工驗算指南與人工核對表單（在「計算驗證」分頁）
+    trace_viewer.py     (158 行)      Calculation Trace 瀏覽（每頁 30 步）
+    tab_overview.py     (351 行)  系統總覽：案例管理（新建／存檔／另存／載入／重現比對）、執行、KPI、架構圖、設備狀態、操作導引
+    tab_whatif.py       (339 行)  參數試算：主要修改入口；填新值與理由、預覽前後差異、套用並重算 C05（「參數」分頁的假設卡片另可恢復假設值）
+    tab_parameters.py   ( 74 行)  參數：來源分布、未知參數、分組篩選、工程假設與文獻依據
+    tab_equipment.py    (129 行)  設備模型：循環 C01（狀態點、P-h／T-s 圖）與 C02 各設備獨立模型
+    tab_piping.py       ( 99 行)  管路設計：C03 管段、兩相剖面、選管、掃描圖
+    tab_charge.py       ( 97 行)  冷媒存量：C04 HEM 示範、三種存量情境、分區檢查、分布圖
+    tab_steady.py       (156 行)  穩態求解：C05 四個變體、邊界、未知數與殘差、能量平衡、COP、求解器紀錄
+    tab_verification.py (203 行)  計算驗證：公式目錄與變形、逐步演算、驗證矩陣與人工核對、誤差比較
+    tab_analysis.py     (278 行)  研究分析：敏感度、設備匹配、水桶響應、歷史比對、圖表與報告匯出
+```
+
+導覽分成五個任務區（`area_nav.AREAS`）：總覽、參數試算（試算、參數）、系統細節（設備模型、管路、冷媒存量、穩態求解）、
+驗證、研究與報告。任務區只決定導覽與子分頁列；分頁的建立與切換仍由 `workspace_view.py` 負責。九個分頁依 `TAB_CLASSES` 的順序註冊。
 application/engineering/
     session.py                        共用工程案例（狀態、依賴追蹤、增量執行、執行世代、快取、存取、重現比對）
     catalog.py                        公式目錄與 SymPy 變形（按需、lru_cache）
@@ -36,7 +49,7 @@ application/engineering/
     verification.py                   V01–V22 驗證矩陣與人工核對紀錄（第一階段既有，本頁只呈現）
 ```
 
-原本的單檔 `Flet_ui/ui/views/engineering_view.py` 已刪除。架構測試會檢查：八個分頁各自一個檔案、每檔少於 400 行，UI 套件不匯入
+原本的單檔 `Flet_ui/ui/views/engineering_view.py` 已刪除。架構測試會檢查：九個分頁各自一個檔案、每檔少於 400 行，UI 套件不匯入
 CoolProp、domain 的計算模組（formulas、system、cycle、equipment…）、numpy、scipy、sympy，也沒有物理常數或算式（273.15、4186、9.81、π、log、sqrt 等）
 （`test_architecture_and_independence.py`）。
 
@@ -50,7 +63,7 @@ Flet UI（ui/views/engineering）──呼叫──> EngineeringSession（applic
 
 ## 2. 共用狀態
 
-八個分頁共用**同一個** `EngineeringSession`（同一個工程案例），分頁本身不保存結果的副本。
+九個分頁共用**同一個** `EngineeringSession`（同一個工程案例），分頁本身不保存結果的副本。
 
 | 狀態 | 位置 | 說明 |
 |---|---|---|
@@ -144,7 +157,7 @@ Flet 網頁用戶端會拋出例外，畫面變成空白。已加入回歸測試
 
 新增或改寫的測試：
 - `tests/engineering/test_workspace_ui.py`（20 項）：
-  - 單一側欄入口；八個分頁與子區段都能 render。
+  - 單一側欄入口；九個分頁與子區段都能 render。
   - lazy 建立；切換不重算也不重建；重建時換新的根控制項。
   - 跨分頁失效與預覽。
   - 依賴追蹤：只影響讀到該參數的案例；soundness。
@@ -206,7 +219,7 @@ Flet 網頁用戶端會拋出例外，畫面變成空白。已加入回歸測試
 - **寬表格**：網頁版的滑鼠滾輪不會水平捲動，所以表格都有常駐水平捲軸，需拖曳捲軸查看右側欄位。
 - **取消**：只能在案例之間取消。C07 單一案例約 38 s，執行中無法中斷。
 - **只測過網頁模式**：桌面（Flet 原生視窗）沒有在本環境實測；驗收清單見 delivery.md。
-- **沒有自動「修改前後比較」**：操作導引說明以「另存為代號」後載入切換的手動方式對照。
+- **修改前後比較**：自動基準為套用修改前擷取的結果，也可手動「設為比較基準」。比較只描述數值差異；多參數同時改變時不歸因於單一參數。
 - **瀏覽器量測不含繪製時間**：見 §5 說明。
 - **自動化限制**：Flet 網頁版的文字欄位與下拉選單沒有可用的無障礙標籤。走查腳本以「套用修改」按鈕為基準，用相對座標點擊欄位，
   版面改變時需要調整。

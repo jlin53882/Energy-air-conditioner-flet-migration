@@ -52,7 +52,6 @@ class TracedPropertyProvider:
         )
         self._cache: dict[tuple, Mapping[str, float | str]] = {}
         self._transport_cache: dict[tuple, Mapping[str, float]] = {}
-        self.query_count = 0
 
     def with_trace(self, trace: CalculationTrace | None) -> TracedPropertyProvider:
         """回傳寫入另一份 trace、但共用查詢快取的物性服務（求解器試探點用）。
@@ -91,7 +90,6 @@ class TracedPropertyProvider:
         if not cached:
             self._cache[key] = self.provider.calculate_state_si(fluid, known_si, reference_state)
         state = self._cache[key]
-        self.query_count += 1
         self._record(fluid, known_si, reference_state, state, cached)
         return state
 

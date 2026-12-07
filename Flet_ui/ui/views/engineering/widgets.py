@@ -121,7 +121,8 @@ class PagedTable(ft.Column):
 
     def _line(self, cells: Sequence[str], *, bold: bool = False, color: str | None = None) -> ft.Row:
         """一列。"""
-        return ft.Row([ft.Container(text(c, size=TOKENS.caption, weight=ft.FontWeight.W_600 if bold else None, color=color), width=w)
+        return ft.Row([ft.Container(text(c, size=TOKENS.caption, weight=ft.FontWeight.W_600 if bold else None, color=color,
+                                         selectable=self.on_select is None), width=w)
                        for c, w in zip(cells, self.widths)], spacing=6, vertical_alignment=ft.CrossAxisAlignment.START)
 
     def _render(self) -> None:
@@ -261,7 +262,6 @@ class FigureSlot(ft.Container):
             無。"""
         super().__init__(width=width, padding=TOKENS.spacing_xs)
         self.ctx, self.name, self.img_width = ctx, name, width
-        self.loading = False
         self.load()
 
     def load(self) -> None:
@@ -277,7 +277,6 @@ class FigureSlot(ft.Container):
         if session.figure_cached(self.name):
             self._show(session.figure(self.name))
             return
-        self.loading = True
         self.content = ft.Row([ft.ProgressRing(width=16, height=16, stroke_width=2), caption(f"產生圖表 {self.name}…")])
         self.ctx.runner.submit(lambda: session.figure(self.name), self._done)
 
@@ -287,7 +286,6 @@ class FigureSlot(ft.Container):
 
     def _done(self, outcome: Any) -> None:
         """背景完成。"""
-        self.loading = False
         if outcome.error is not None:
             self.content = text(f"圖表 {self.name} 產生失敗：{type(outcome.error).__name__}: {outcome.error}", size=TOKENS.caption,
                                 color=TOKENS.error)

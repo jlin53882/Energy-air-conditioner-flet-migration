@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import io
-import math
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -327,16 +326,6 @@ def formula_png_bytes(latex: str, fontsize: int = 15) -> bytes | None:
         finally:
             plt.close(fig)
 
-
-def finite(value: Any) -> bool:
-    """數值有限。
-
-參數：
-    value: 值。
-
-回傳：
-    bool。"""
-    return isinstance(value, (int, float)) and math.isfinite(value)
 
 
 def uncertainty_png(study: Mapping[str, Any]) -> bytes | None:

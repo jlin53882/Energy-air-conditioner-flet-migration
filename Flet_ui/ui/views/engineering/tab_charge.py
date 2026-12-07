@@ -6,11 +6,10 @@ from typing import Any
 
 import flet as ft
 
-from application.engineering.glossary import BUTTONS
 
 from .context import EngineeringTab
 from .explain import explanation_card, interpretation_view
-from .parameter_editor import ParameterEditor
+from .parameter_table import ParameterTable
 from .presentation import fmt, quantity
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kv_table, stale_notice
 
@@ -40,12 +39,10 @@ class ChargeTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        head = [ft.Row([button(BUTTONS["run_c04"], lambda _e: self.ctx.request_run(("C04",)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
-                               disabled=s.running)]),
-                caption("存量 = Σ ρ×V；兩相區以均相密度、乾度沿容積線性變化（情境假設）。冷媒質量流率與存量為不同物理量。")]
-        params = card("C04 容積與存量參數", button("隱藏參數" if self.show_params else "顯示並修改存量參數",
+        head = [caption("存量 = Σ ρ×V；兩相區以均相密度、乾度沿容積線性變化（情境假設）。冷媒質量流率與存量為不同物理量。")]
+        params = card("C04 容積與存量參數", button("隱藏參數" if self.show_params else "顯示參數表",
                                                  lambda _e: self._set("show_params", not self.show_params), icon=ft.Icons.TUNE),
-                      *([ParameterEditor(self.ctx, ("C04",), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
+                      *([ParameterTable(self.ctx, ("C04",), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
         if (n := stale_notice(self.ctx, ("C04",))) is not None:
             return [*head, n, params]
         r = s.case_results("C04") or {}

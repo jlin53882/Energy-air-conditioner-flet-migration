@@ -76,6 +76,6 @@ def test_engineering_ui_contains_no_physical_constants_or_engineering_formulas()
 
 def test_engineering_ui_is_split_into_components():
     sizes = {p.name: len(p.read_text(encoding="utf-8").splitlines()) for p in UI_PACKAGE.glob("*.py")}
-    assert {f"tab_{n}.py" for n in ("overview", "parameters", "equipment", "piping", "charge", "steady", "verification", "analysis")} <= set(sizes)
+    assert {f"tab_{n}.py" for n in ("overview", "whatif", "parameters", "equipment", "piping", "charge", "steady", "verification", "analysis")} <= set(sizes)
     assert max(sizes.values()) < 400, sizes  # 不得集中在單一大型 View
     assert not (ROOT / "Flet_ui" / "ui" / "views" / "engineering_view.py").exists()

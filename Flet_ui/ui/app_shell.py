@@ -248,6 +248,7 @@ class AppShell(ft.Column):
         ]
         self.breadcrumb_section.value = route.section
         self.breadcrumb_label.value = route.label
+        self.page_header.visible = not getattr(active_view, "owns_header", False)  # 自帶頁首的頁面不重複顯示
         self._on_resize(None)
         try:
             self.update()

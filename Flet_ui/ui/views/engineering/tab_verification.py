@@ -18,6 +18,7 @@ from .explain import info_button, interpretation_view
 from .guide_view import GuidePanel
 from .presentation import STATUS_LABELS, fmt
 from .trace_viewer import TraceViewer
+from .collapsible import collapsible_card
 from .widgets import PagedTable, button, caption, card, chips, safe_update, text
 
 SECTIONS = (("guide", "核心人工驗算指南"), ("formulas", "公式目錄與變形"), ("trace", "逐步演算"), ("matrix", "驗證矩陣與人工核對"), ("errors", "誤差比較"))
@@ -171,13 +172,14 @@ class VerificationTab(EngineeringTab):
         summary = matrix_summary(s.verification)
         by_class = [[k, str(v["pass"]), str(v["fail"]), str(v["pending"])] for k, v in summary["by_class"].items()]
         interp = s.interpretation_bundle().get("verification")
-        guide = card("怎麼讀驗證結果", *[caption(x) for x in READING_ORDER],
-                     PagedTable(["驗證類別", "通過", "未通過", "待驗證"], by_class, [200, 70, 70, 70]),
-                     interpretation_view([interp] if interp else [], full=self.full),
-                     ft.Row([caption("說明："), info_button(self.ctx, "MANUAL"), info_button(self.ctx, "FIELD_VERIFY")], spacing=2),
-                     icon=ft.Icons.MENU_BOOK_OUTLINED)
+        reading = collapsible_card("怎麼讀驗證結果", *[caption(x) for x in READING_ORDER],
+                                   ft.Row([caption("說明："), info_button(self.ctx, "MANUAL"), info_button(self.ctx, "FIELD_VERIFY")], spacing=2),
+                                   section_key="explain:verification-reading", open_sections=self.ctx.open_sections,
+                                   icon=ft.Icons.MENU_BOOK_OUTLINED)
+        guide = card("驗證摘要", PagedTable(["驗證類別", "通過", "未通過", "待驗證"], by_class, [200, 70, 70, 70]),
+                     interpretation_view([interp] if interp else [], full=self.full), icon=ft.Icons.FACT_CHECK_OUTLINED)
         coolprop = card("CoolProp 物性查詢在做什麼", *[text(x) for x in COOLPROP_EXPLANATION], icon=ft.Icons.SCIENCE_OUTLINED)
-        return [guide, coolprop, card(f"驗證矩陣 V01–V22（{len(rows)}／{len(s.verification)} 列；點選列可核對）",
+        return [reading, guide, coolprop, card(f"驗證矩陣 V01–V22（{len(rows)}／{len(s.verification)} 列；點選列可核對）",
                      chips(STATUS_FILTERS, self.status_filter, lambda v: self._set("status_filter", v)),
                      chips(case_opts, self.case_filter, lambda v: self._set("case_filter", v)),
                      PagedTable(["ID", "案例", "核對項目", "期望（獨立）", "模型", "單位", "狀態", "獨立性", "人工核對"], table_rows,

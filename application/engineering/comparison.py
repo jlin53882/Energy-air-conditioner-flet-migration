@@ -321,7 +321,7 @@ def parameter_rows(base: Baseline, current: Mapping[str, Mapping[str, Any]], val
     return rows
 
 
-def _comparability(key: str, b: Mapping[str, Any], a: Mapping[str, Any]) -> tuple[str, str]:
+def _comparability(b: Mapping[str, Any], a: Mapping[str, Any]) -> tuple[str, str]:
     """(等級, 說明)：direct／conditional／limited／blocked。"""
     bc, ac = b.get("context") or {}, a.get("context") or {}
     if b.get("case") == "C05":
@@ -380,7 +380,7 @@ def result_rows(base: Baseline, current: Mapping[str, Mapping[str, Any]], latest
         elif a is None:
             row.update(level="missing", reason="目前結果中沒有此項")
         else:
-            level, reason = _comparability(key, b, a)
+            level, reason = _comparability(b, a)
             if ref.get("kind") == "state":
                 changed = (b.get("text") != a.get("text"))
                 row.update(level=level if level != "direct" else "direct", reason=(f"由「{b.get('text')}」變為「{a.get('text')}」" if changed

@@ -1,4 +1,4 @@
-"""01 系統總覽：工程案例管理、系統架構圖、執行模型、設備狀態與重要結果。"""
+"""系統總覽（區「總覽」）：結果優先——運轉情境 KPI、結果可信度、架構圖、建議下一步，其餘資訊預設收合。"""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from ...theme import TOKENS, style_dropdown, style_text_field
 from .context import EngineeringTab
 from .presentation import fmt, quantity, status_label
 from .explain import GlossaryBrowser, info_button
+from .collapsible import collapsible_card
 from .widgets import PagedTable, button, caption, card, kpi, text
 
 # 設備 → (顯示名稱, 模型, 主要結果所在案例, C05 結果欄位)
@@ -71,14 +72,17 @@ class OverviewTab(EngineeringTab):
             self.ctx.notify(f"建立失敗：{exc}")
         self.ctx.refresh()
 
-    def _case_management(self) -> ft.Control:
+    def _case_management(self) -> list[ft.Control]:
+        """工程案例管理（收合區塊內容）。
+
+回傳：
+            控制項清單。"""
         s = self.session
         saved = s.saved_cases()
         self.load_key.options = [ft.dropdown.Option(k) for k in saved]
         repro = s.reproduction_check() if s.saved_result_digests else {}
         repro_line = ("存檔重現比對：" + "、".join(f"{c} {v}" for c, v in repro.items())) if repro else "（此案例沒有存檔時的結果摘要可比對）"
-        return card(
-            "工程案例管理",
+        return [
             text(f"目前案例：{s.case_title}（代號 {s.case_key}）", weight=ft.FontWeight.W_600),
             caption(f"輸入指紋 {s.fingerprint[:12]}…；參數修改 {len(s.edits)} 筆；人工核對紀錄 {len(s.manual.records)} 筆。{repro_line}"),
             ft.Row([self.new_key, self.new_title,
@@ -86,8 +90,8 @@ class OverviewTab(EngineeringTab):
                     button(BUTTONS["save"], lambda e: self._save(e, as_new=False), icon=ft.Icons.SAVE_OUTLINED),
                     button(BUTTONS["save_as"], lambda e: self._save(e, as_new=True), icon=ft.Icons.SAVE_AS_OUTLINED)], wrap=True),
             ft.Row([self.load_key, button("載入", self._load, icon=ft.Icons.FOLDER_OPEN_OUTLINED, disabled=not saved)], wrap=True),
-            caption("八個分頁共用此案例；切換分頁不會遺失輸入或結果。載入或新建會切換案例，進行中的舊案例計算結果會被丟棄。"),
-            icon=ft.Icons.WORK_OUTLINE)
+            caption("所有分頁共用此案例；切換分頁不會遺失輸入或結果。載入或新建會切換案例，進行中的舊案例計算結果會被丟棄。"),
+        ]
 
     # ------------------------------------------------------------ 架構圖
     def _box(self, title: str, case_id: str, lines: list[str]) -> ft.Control:
@@ -104,11 +108,7 @@ class OverviewTab(EngineeringTab):
         return ft.Container(ft.Icon(icon, color=TOKENS.text_muted, size=20), padding=ft.Padding.symmetric(horizontal=2))
 
     def _diagram(self) -> ft.Control:
-        s = self.session
-        res = s.case_results("C05") if s.case_validity("C05") == VALID else None
-        variants = list(res) if res else []
-        if variants and self.variant not in variants:
-            self.variant = variants[0]
+        res, _variants = self._c05()
         v = (res or {}).get(self.variant, {}).get("result", {}).get("values", {}) if res else {}
 
         def q(key: str) -> str:
@@ -131,10 +131,7 @@ class OverviewTab(EngineeringTab):
             self._box("冷凝器二次側", "C05", [f"進 {q('T_cond_in_k')}", f"出 {q('T_cond_out_k')}"]), self._arrow(ft.Icons.SYNC_ALT),
             self._box("熱水桶／室外空氣", "C05", [f"淨熱 {q('hot_tank_net_w')}"]),
         ], wrap=True, spacing=2)
-        options = [ft.dropdown.Option(k) for k in variants]
-        picker = style_dropdown(ft.Dropdown(label="運轉點", value=self.variant if variants else None, width=160, options=options,
-                                            on_select=self._on_variant, disabled=not variants))
-        return card("系統架構圖（R410A 雙效熱泵）", ft.Row([picker, caption("數值取自 C05 共同運轉點有效結果；框線顏色表示結果狀態。")], wrap=True),
+        return card("系統架構圖（R410A 雙效熱泵）", caption("數值取自所選運轉情境的 C05 有效結果；框線顏色表示結果狀態。"),
                     text("冷媒迴路", weight=ft.FontWeight.W_600), refrigerant, text("冰水／熱水迴路", weight=ft.FontWeight.W_600), water,
                     icon=ft.Icons.ACCOUNT_TREE_OUTLINED)
 
@@ -142,40 +139,109 @@ class OverviewTab(EngineeringTab):
         self.variant = e.control.value
         self.touch()
 
-    # ------------------------------------------------------------ 執行與狀態
-    def _run_card(self) -> ft.Control:
-        s = self.session
-        rows, colors = [], []
-        for cid in s.cases:
-            o = s.outcomes.get(cid)
-            validity = s.case_validity(cid)
-            rows.append([cid, CASE_TITLES.get(cid, ""), VALIDITY_LABELS[validity],
-                         status_label(o.status) if o is not None else "—", str(len(o.trace.steps)) if o else "—",
-                         str(len(o.warnings)) if o else "—", f"{o.elapsed_s:.2f} s" if o else "—", (o.error or "") if o else ""])
-            colors.append(TOKENS.error if (o is not None and o.status == "failed") else (TOKENS.warning if validity == "stale" else None))
-        plan = s.plan()
-        return card("執行模型", ft.Row([
-            button(BUTTONS["run_all"], lambda _e: self.ctx.request_run(None), icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True,
-                   disabled=s.running or not plan),
-            button(BUTTONS["force_all"], lambda _e: self.ctx.request_run(tuple(s.cases), force=True), icon=ft.Icons.REPLAY,
-                   disabled=s.running)], wrap=True),
-            caption(f"需計算：{', '.join(plan) if plan else '無（全部有效）'}。修改參數後只重算受影響的案例與其下游。"),
-            PagedTable(["案例", "內容", "結果狀態", "模型狀態", "演算步驟", "警示", "執行時間", "錯誤"], rows,
-                       [45, 150, 170, 80, 70, 50, 80, 300], row_colors=colors),
-            icon=ft.Icons.PLAY_CIRCLE_OUTLINE)
+    # ------------------------------------------------------------ 結果優先：運轉情境與 KPI
+    def _c05(self) -> tuple[dict[str, Any] | None, list[str]]:
+        """C05 有效結果與運轉情境清單（目前情境不存在時改選第一個）。
 
-    def _equipment(self) -> ft.Control:
+回傳：
+            (C05 結果或 None, 情境清單)。"""
         s = self.session
-        rows = []
-        for _key, name, model, cid, _field in EQUIPMENT:
-            o = s.outcomes.get(cid)
-            warn = [w for w in (o.warnings if o else [])][:1]
-            rows.append([name, model, cid, VALIDITY_LABELS[s.case_validity(cid)], status_label(o.status) if o else "—",
-                         warn[0] if warn else "—"])
-        return card("設備狀態", PagedTable(["設備", "模型", "案例", "結果狀態", "模型狀態", "代表警示"], rows, [120, 220, 45, 170, 80, 380]),
-                    icon=ft.Icons.PRECISION_MANUFACTURING_OUTLINED)
+        res = s.case_results("C05") if s.case_validity("C05") == VALID else None
+        variants = list(res) if res else []
+        if variants and self.variant not in variants:
+            self.variant = variants[0]
+        return res, variants
 
-    def _key_results(self) -> ft.Control:
+    def _warnings(self) -> list[str]:
+        """有效結果中的警示（去除重複）。
+
+回傳：
+            清單。"""
+        s = self.session
+        return sorted({w for c in s.cases if (o := s.valid_outcome(c)) for w in o.warnings})
+
+    def _header(self, variants: list[str]) -> ft.Control:
+        """步驟 1：運轉情境下拉＋計算進度與警示數。
+
+參數：
+            variants: 可選的運轉情境。
+
+回傳：
+            控制項。"""
+        s = self.session
+        valid = sum(1 for c in s.cases if s.case_validity(c) == VALID)
+        picker = style_dropdown(ft.Dropdown(label="運轉情境", value=self.variant if variants else None, width=180,
+                                            options=[ft.dropdown.Option(k) for k in variants], on_select=self._on_variant,
+                                            disabled=not variants))
+        return ft.Row([picker, text(f"已計算 {valid}/{len(s.cases)}・警示 {len(self._warnings())} 則", weight=ft.FontWeight.W_600)],
+                      wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=TOKENS.spacing_md)
+
+    def _hero(self, res: dict[str, Any] | None) -> ft.Control:
+        """步驟 2：所選運轉情境的 KPI（冷凍能力、冷凝排熱、壓縮機電功率、主機 COP、系統 COP）；無有效結果時為空狀態。
+
+參數：
+            res: C05 有效結果或 None。
+
+回傳：
+            控制項。"""
+        if not res or self.variant not in res:
+            return card("運轉結果", text("C05 目前沒有有效結果（尚未計算，或參數已變更）。失效結果不顯示；按下方按鈕計算待更新案例。"),
+                        button(BUTTONS["run_all"], lambda _e: self.ctx.request_run(None), icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True),
+                        icon=ft.Icons.INSIGHTS)
+        r = res[self.variant]["result"]
+        v = r.get("values", {})
+        scope = "超出模型適用範圍（探索情境）" if r.get("applicability") == "outside" else ""
+
+        def tile(label: str, key: str) -> ft.Control:
+            if key not in v:
+                return kpi(label, "—", note=scope)  # 未知不補 0
+            shown, unit = quantity(key, v[key], 4)
+            return kpi(label, shown, unit, note=scope)
+
+        cops = {c["boundary"]: c for c in r.get("cops", [])}
+        tiles: list[ft.Control] = [tile("冷凍能力", "Q_e_cycle_w"), tile("冷凝排熱", "Q_c_cycle_w"), tile("壓縮機電功率", "P_comp_el_w")]
+        for b in ("主機", "系統"):
+            c = cops.get(b)
+            if c:
+                note = "邊界完整（非實測）" if c["status"] == "complete" else "部分邊界（含未知項未計）"
+                if b == "系統":
+                    note += "；分子僅乾盤管顯熱"
+                tiles.append(kpi(f"{b} COP", fmt(c["value"], 4), "—", note="；".join(x for x in (note, scope) if x)))
+            else:
+                tiles.append(kpi(f"{b} COP", "—", note="未計算"))
+        return card("運轉結果（所選運轉情境）", ft.Row(tiles, wrap=True, spacing=TOKENS.spacing_sm), icon=ft.Icons.INSIGHTS)
+
+    def _next_steps(self) -> ft.Control:
+        """步驟 5：建議下一步（切到對應分頁）。
+
+回傳：
+            控制項。"""
+        ctx = self.ctx
+        return card("建議下一步", ft.Row([
+            button("調整參數看影響", lambda _e: ctx.select_tab("whatif"), icon=ft.Icons.TUNE),
+            button("查看穩態詳細結果", lambda _e: ctx.select_tab("steady"), icon=ft.Icons.HUB_OUTLINED),
+            button("開始人工核對", lambda _e: ctx.select_tab("verification"), icon=ft.Icons.TASK_ALT),
+        ], wrap=True), icon=ft.Icons.ARROW_FORWARD)
+
+    # ------------------------------------------------------------ 收合區塊內容（預設收合）
+    def _fold(self, key: str, title: str, *controls: ft.Control, icon: ft.IconData | None = None) -> ft.Control:
+        """預設收合的區塊（展開狀態跨重建保留）。
+
+參數：
+            key: 區塊鍵。
+            title: 標題。
+            controls: 內容。
+            icon: 圖示。
+
+回傳：
+            控制項。"""
+        return collapsible_card(title, *controls, section_key=f"overview:{key}", open_sections=self.ctx.open_sections, icon=icon)
+
+    def _other_results(self) -> list[ft.Control]:
+        """C01、C04 與驗證矩陣的 KPI。
+
+回傳：
+            控制項清單。"""
         s = self.session
         tiles: list[ft.Control] = []
         c01 = s.case_results("C01") if s.case_validity("C01") == VALID else None
@@ -183,18 +249,6 @@ class OverviewTab(EngineeringTab):
             sm = c01["C01-D"]["summary"]
             tiles.append(kpi("C01-D 循環 COP（冷）", fmt(sm["cop_cycle_cooling"], 4), "—", note="指定設計點（模型 A）"))
             tiles.append(kpi("C01-D 冷凍能力", *quantity("refrigeration_capacity_w", sm["refrigeration_capacity_w"], 4)))
-        c05 = s.case_results("C05") if s.case_validity("C05") == VALID else None
-        if c05 and "C05-WQ" in c05:
-            res05 = c05["C05-WQ"]["result"]
-            cops = {c["boundary"]: c for c in res05["cops"]}
-            scope = "；超出模型適用範圍（探索情境）" if res05.get("applicability") == "outside" else ""
-            for b in ("主機", "系統"):
-                c = cops.get(b)
-                if c:
-                    note = "邊界完整（非實測）" if c["status"] == "complete" else "部分邊界（含未知項未計）"
-                    if b == "系統":
-                        note += "；分子僅乾盤管顯熱"
-                    tiles.append(kpi(f"C05-WQ {b} COP", fmt(c["value"], 4), "—", note=note + scope))
         c04 = s.case_results("C04") if s.case_validity("C04") == VALID else None
         if c04:
             demo = c04["inventory_complete_demo"]
@@ -206,39 +260,92 @@ class OverviewTab(EngineeringTab):
 
             m = matrix_summary(s.verification)
             tiles.append(kpi("驗證矩陣通過", f"{m['pass']}/{m['total']}", "列", note=f"未通過 {m['fail']}、待驗證 {m['pending']}"))
-        warn = sorted({w for c in s.cases if (o := s.valid_outcome(c)) for w in o.warnings})
-        return card("重要結果總覽", ft.Row(tiles, wrap=True) if tiles else caption("尚無有效結果；請先計算。"),
-                    caption(f"有效結果中的警示 {len(warn)} 則（詳見各分頁）。"), icon=ft.Icons.INSIGHTS)
+        return [ft.Row(tiles, wrap=True) if tiles else caption("尚無有效結果；請先計算。")]
 
-    # ------------------------------------------------------------ 說明與導覽
+    def _run_detail(self) -> list[ft.Control]:
+        """案例執行明細（只列出狀態；計算請用導覽列的主按鈕）。
+
+回傳：
+            控制項清單。"""
+        s = self.session
+        rows, colors = [], []
+        for cid in s.cases:
+            o = s.outcomes.get(cid)
+            validity = s.case_validity(cid)
+            rows.append([cid, CASE_TITLES.get(cid, ""), VALIDITY_LABELS[validity],
+                         status_label(o.status) if o is not None else "—", str(len(o.trace.steps)) if o else "—",
+                         str(len(o.warnings)) if o else "—", f"{o.elapsed_s:.2f} s" if o else "—", (o.error or "") if o else ""])
+            colors.append(TOKENS.error if (o is not None and o.status == "failed") else (TOKENS.warning if validity == "stale" else None))
+        plan = s.plan()
+        return [caption(f"需計算：{', '.join(plan) if plan else '無（全部有效）'}。修改參數後只重算受影響的案例與其下游。"),
+                PagedTable(["案例", "內容", "結果狀態", "模型狀態", "演算步驟", "警示", "執行時間", "錯誤"], rows,
+                           [45, 150, 170, 80, 70, 50, 80, 300], row_colors=colors)]
+
+    def _equipment(self) -> list[ft.Control]:
+        """設備狀態。
+
+回傳：
+            控制項清單。"""
+        s = self.session
+        rows = []
+        for _key, name, model, cid, _field in EQUIPMENT:
+            o = s.outcomes.get(cid)
+            warn = [w for w in (o.warnings if o else [])][:1]
+            rows.append([name, model, cid, VALIDITY_LABELS[s.case_validity(cid)], status_label(o.status) if o else "—",
+                         warn[0] if warn else "—"])
+        return [PagedTable(["設備", "模型", "案例", "結果狀態", "模型狀態", "代表警示"], rows, [120, 220, 45, 170, 80, 380])]
+
     def _status_panel(self) -> ft.Control:
-        """模型狀態：計算狀態、結果有效性、數值求解、工程適用性、資料完整性、人工驗證、實機驗證分開列出。"""
+        """步驟 3：這份結果能用到什麼程度（計算狀態、有效性、數值求解、適用性、資料完整性、人工驗證、實機驗證分開列出）。
+
+回傳：
+            控制項。"""
         rows = self.session.interpretation_bundle()["status"]
-        return card("模型狀態（分開判讀）", *[ft.Row([ft.Container(text(k, weight=ft.FontWeight.W_600), width=110),
-                                              ft.Container(caption(v), expand=True)]) for k, v in rows],
+        return card("這份結果能用到什麼程度", *[ft.Row([ft.Container(text(k, weight=ft.FontWeight.W_600), width=110),
+                                                  ft.Container(caption(v), expand=True)]) for k, v in rows],
                     caption("「有效結果 8/8」只代表八個案例都已依目前參數算完，不等於工程物理驗證，也不等於實機驗證。"),
                     icon=ft.Icons.RULE)
 
-    def _case_guide(self) -> ft.Control:
-        """案例說明（保留原始 ID，加中文名稱與用途；C05 四個變體）。"""
+    def _case_guide(self) -> list[ft.Control]:
+        """案例說明（保留原始 ID，加中文名稱與用途；C05 四個變體）。
+
+回傳：
+            控制項清單。"""
         rows = [[cid, name, purpose] for cid, (name, purpose) in CASE_GUIDE.items()]
         rows += [[vid, name, purpose] for vid, (name, purpose) in VARIANT_GUIDE.items()]
-        return card("案例說明", PagedTable(["案例", "中文名稱", "用途"], rows, [70, 150, 640], page_size=20),
-                    ft.Row([caption("準穩態與整體穩態的差別"), info_button(self.ctx, "QUASI"), info_button(self.ctx, "STEADY")], spacing=2),
-                    icon=ft.Icons.LIST_ALT)
+        return [PagedTable(["案例", "中文名稱", "用途"], rows, [70, 150, 640], page_size=20),
+                ft.Row([caption("準穩態與整體穩態的差別"), info_button(self.ctx, "QUASI"), info_button(self.ctx, "STEADY")], spacing=2)]
 
-    def _operation_guide(self) -> ft.Control:
-        """操作導引（按鈕名稱與實際按鈕一致）。"""
+    def _operation_guide(self) -> list[ft.Control]:
+        """操作導引（按鈕名稱與實際按鈕一致）。
+
+回傳：
+            控制項清單。"""
         rows = [[f"{i + 1}. {step}", how] for i, (step, how) in enumerate(OPERATION_GUIDE)]
-        return card("操作導引", PagedTable(["步驟", "怎麼做"], rows, [130, 730], page_size=20), icon=ft.Icons.MAP_OUTLINED)
+        return [PagedTable(["步驟", "怎麼做"], rows, [130, 730], page_size=20)]
 
-    def _glossary(self) -> ft.Control:
-        return card("工程術語表", caption("每個術語含物理意義、用途、增減影響、常見誤解；完整工程模式另含公式、適用條件、合理範圍與文獻。"),
-                    GlossaryBrowser(self.ctx), icon=ft.Icons.MENU_BOOK_OUTLINED)
+    def _glossary(self) -> list[ft.Control]:
+        """工程術語表。
 
+回傳：
+            控制項清單。"""
+        return [caption("每個術語含物理意義、用途、增減影響、常見誤解；完整工程模式另含公式、適用條件、合理範圍與文獻。"),
+                GlossaryBrowser(self.ctx)]
+
+    # ------------------------------------------------------------ 組合（基礎與完整模式同一順序）
     def render(self) -> list[ft.Control]:
-        if self.full:
-            return [self._case_management(), self._run_card(), self._status_panel(), self._key_results(), self._diagram(),
-                    self._equipment(), self._case_guide(), self._glossary()]
-        return [self._run_card(), self._status_panel(), self._key_results(), self._diagram(), self._case_guide(),
-                self._operation_guide(), self._glossary(), self._equipment(), self._case_management()]
+        res, variants = self._c05()
+        return [
+            self._header(variants),
+            self._hero(res),
+            self._status_panel(),
+            self._diagram(),
+            self._next_steps(),
+            self._fold("other", "其他重要結果（C01、C04、驗證矩陣）", *self._other_results(), icon=ft.Icons.INSIGHTS),
+            self._fold("runs", "案例執行明細", *self._run_detail(), icon=ft.Icons.PLAY_CIRCLE_OUTLINE),
+            self._fold("equipment", "設備狀態", *self._equipment(), icon=ft.Icons.PRECISION_MANUFACTURING_OUTLINED),
+            self._fold("cases", "案例說明", *self._case_guide(), icon=ft.Icons.LIST_ALT),
+            self._fold("operation", "操作導引", *self._operation_guide(), icon=ft.Icons.MAP_OUTLINED),
+            self._fold("glossary", "工程術語表", *self._glossary(), icon=ft.Icons.MENU_BOOK_OUTLINED),
+            self._fold("management", "工程案例管理", *self._case_management(), icon=ft.Icons.WORK_OUTLINE),
+        ]

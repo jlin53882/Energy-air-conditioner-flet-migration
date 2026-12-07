@@ -56,10 +56,10 @@ def test_sidebar_has_single_phase1_entry_and_keeps_existing_routes():
     assert not any("動態" in r.label or "第二階段" in r.label for r in ROUTES)  # 第二階段不預先建立空白頁
 
 
-def test_eight_tabs_in_spec_order():
+def test_nine_tabs_in_spec_order():
     from Flet_ui.ui.views.engineering import TAB_CLASSES
 
-    assert [c.title for c in TAB_CLASSES] == ["系統總覽", "設備參數", "設備模型", "管路設計", "冷媒存量", "穩態求解", "計算驗證", "研究分析"]
+    assert [c.title for c in TAB_CLASSES] == ["系統總覽", "試算", "設備參數", "設備模型", "管路設計", "冷媒存量", "穩態求解", "計算驗證", "研究分析"]
 
 
 def test_lazy_tabs_only_first_built_on_entry(make_session):
@@ -73,7 +73,7 @@ def test_every_tab_and_subsection_renders_with_results(make_session):
     view = _view(s)
     view.request_run(None)
     assert s.all_valid and "完成 8 個案例" in view.message.value
-    for key in ("overview", "parameters", "equipment", "piping", "charge", "steady", "verification", "analysis"):
+    for key in ("overview", "whatif", "parameters", "equipment", "piping", "charge", "steady", "verification", "analysis"):
         view.select(key)
         tab = view.tabs[key]
         assert tab.root.controls, key
@@ -425,3 +425,344 @@ def test_verification_reference_rows_follow_the_case_fluid(monkeypatch):
     assert session.verify_fn({}, r410a) == ["R410A"]
     assert session.verify_fn({}, r410a) == ["R410A"] and calls == ["R410A"]  # 同冷媒只算一次
     assert session.verify_fn({}, r32) == ["R32"] and calls == ["R410A", "R32"]
+
+
+# ------------------------------------------------------------------ 任務區導覽、主按鈕與收合區塊
+def test_areas_cover_every_tab_exactly_once():
+    from Flet_ui.ui.views.engineering import AREAS, TAB_KEYS
+
+    members = [t for _area, _label, tabs in AREAS for t in tabs]
+    assert sorted(members) == sorted(TAB_KEYS) and len(members) == len(set(members))
+
+
+def test_select_switches_area_and_area_button_returns_to_last_page(make_session):
+    view = _view(make_session())
+    view.select("steady")
+    view.select("overview")
+    view.select_area("system")  # 回到系統細節區上次看的分頁
+    assert view.current == "steady" and view.tab_bar.visible  # 區內多頁：顯示子分頁列
+    view.select_area("verify")
+    assert view.current == "verification" and not view.tab_bar.visible  # 區內只有一頁
+
+
+def test_main_button_text_and_state_follow_the_plan(make_session):
+    from application.engineering.glossary import BUTTONS
+
+    s = make_session()
+    view = _view(s)
+    plan = s.plan()
+    assert view.run_button.content == f"{BUTTONS['run_all']}（{len(plan)}）" and not view.run_button.disabled
+    view.request_run(None)
+    assert view.run_button.content == "結果為最新" and view.run_button.disabled
+
+
+def test_main_button_hidden_and_cancel_shown_while_running(make_session):
+    class DeferredRunner(ImmediateRunner):
+        def __init__(self):
+            super().__init__()
+            self.pending = []
+
+        def submit(self, work, on_done):
+            self.pending.append((work, on_done))
+
+    s = make_session()
+    view = _view(s, DeferredRunner())
+    view.request_run(None)
+    assert s.running and not view.run_button.visible and view.cancel_button.visible
+    assert not view.more_menu.visible
+
+
+def test_perform_calculation_runs_pending_cases_like_the_main_button(make_session):
+    s = make_session()
+    view = _view(s)
+    view.perform_calculation(None)
+    assert s.all_valid and s.run_calls
+
+
+def test_workspace_owns_its_header():
+    from Flet_ui.ui.views.engineering import EngineeringWorkspaceView
+
+    assert EngineeringWorkspaceView.owns_header is True
+
+
+def test_collapsible_defaults_closed_and_keeps_state_across_rebuilds():
+    import flet as ft
+
+    from Flet_ui.ui.views.engineering.collapsible import Collapsible
+
+    open_sections: set[str] = set()
+    c = Collapsible("說明", ft.Text("內容"), section_key="demo", open_sections=open_sections)
+    assert c._body.visible is False and "demo" not in open_sections
+    c._toggle(None)
+    assert c._body.visible and "demo" in open_sections
+    rebuilt = Collapsible("說明", ft.Text("內容"), section_key="demo", open_sections=open_sections)
+    assert rebuilt._body.visible  # 重建後保留展開狀態
+    rebuilt._toggle(None)
+    assert not rebuilt._body.visible and "demo" not in open_sections
+
+
+def test_overview_is_result_first_and_collapses_secondary_sections(make_session):
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    view.select("overview")
+    root = view.tabs["overview"].root
+    assert "運轉結果（所選運轉情境）" in _texts(root) and "這份結果能用到什麼程度" in _texts(root)
+    assert "調整參數看影響" in _texts(root) and "開始人工核對" in _texts(root)
+    secondary = [c for c in root.controls if getattr(c, "content", None) is not None and hasattr(c.content, "section_key")]
+    assert secondary and all(not c.content._body.visible for c in secondary)  # 其他區塊預設收合
+
+
+def test_wrapping_rows_have_no_expanding_children(make_session):
+    """Flet 的自動換行 Row 內放 expand 子控制項會整塊畫成灰色錯誤框；控制項樹測試抓不到畫面，改檢查結構。"""
+    import flet as ft
+
+    view = _view(make_session())
+    view.request_run(None)
+    bad = []
+
+    def walk(c, path):
+        if isinstance(c, ft.Row) and c.wrap:
+            bad.extend(f"{path}>{type(x).__name__}" for x in c.controls if getattr(x, "expand", None))
+        content = getattr(c, "content", None)
+        if content is not None and not isinstance(content, str):
+            walk(content, f"{path}>{type(content).__name__}")
+        for child in getattr(c, "controls", None) or []:
+            walk(child, f"{path}>{type(child).__name__}")
+
+    for key in view_keys():
+        view.select(key)
+        walk(view, key)
+    assert bad == []
+
+
+def view_keys():
+    from Flet_ui.ui.views.engineering import TAB_KEYS
+
+    return TAB_KEYS
+
+
+# ------------------------------------------------------------------ 參數試算
+def _whatif(view, pid: str = "P.CYC.SH_DEMO", value: str = "6.0", reason: str = "情境試算"):
+    view.select("whatif")
+    tab = view.tabs["whatif"]
+    tab.select_parameter(pid)
+    tab.draft_value, tab.draft_reason = value, reason
+    return tab
+
+
+def test_whatif_apply_changes_once_and_marks_research_assumption(make_session):
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    tab = _whatif(view)
+    before = len(s.edits)
+    tab._apply_only(None)
+    assert len(s.edits) == before + 1 and s.edits[-1]["parameter_id"] == "P.CYC.SH_DEMO"
+    row = next(p for p in s.all_parameters() if p["parameter_id"] == "P.CYC.SH_DEMO")
+    assert row["si_value"] == 6.0 and row["source_type"] == "E"  # 來源改為研究假設
+    assert tab.feedback_ok and "已套用" in tab.feedback and "沒有有效結果受影響" not in tab.feedback
+
+
+def test_whatif_apply_and_run_requests_only_c05(make_session):
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    requested = []
+    view.ctx.request_run = lambda ids, **_kw: requested.append(tuple(ids))  # 只記錄要求，不實際計算
+    tab = _whatif(view)
+    tab._apply_run(None)
+    assert requested == [("C05",)] and len(s.edits) == 1
+
+
+def test_whatif_empty_reason_and_bad_number_are_not_applied_and_shown_in_place(make_session):
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    tab = _whatif(view, reason="   ")
+    tab._apply_run(None)
+    assert s.edits == [] and not tab.feedback_ok and "修改失敗" in _texts(tab.root)
+    tab = _whatif(view, value="abc")
+    tab._apply_run(None)
+    assert s.edits == [] and "修改失敗" in _texts(tab.root)
+    tab = _whatif(view, value="nan")
+    tab._apply_only(None)
+    assert s.edits == [] and not tab.feedback_ok
+
+
+def test_whatif_diff_shows_pending_instead_of_old_values_when_stale(make_session):
+    from Flet_ui.ui.views.engineering.whatif_rows import PENDING, diff_rows
+
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    s.set_parameter("P.EVAP.UA", 1700.0, "研究情境")  # C05 失效
+    cmp = s.comparison()
+    summary = cmp.summary_rows("C05-WQ")
+    assert cmp.status == "pending" and any(r["level"] == "pending" for r in summary)
+    for r, row in zip(summary, diff_rows(cmp, "C05-WQ")):
+        if r["level"] == "pending":
+            assert row[2] == PENDING
+    view.select("whatif")
+    assert PENDING in _texts(view.tabs["whatif"].root)
+
+
+def test_parameter_table_click_jumps_to_whatif_and_selects(make_session):
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    view.select("parameters")
+    params = view.tabs["parameters"]
+    first = params.editor.rows()[0]["parameter_id"]
+    params.editor.table.on_select(0)  # 等同點選第一列
+    assert view.current == "whatif" and view.tabs["whatif"].selected == first
+    assert "點選一列到『試算』修改" in _texts(view.tabs["parameters"].root)
+
+
+def test_kelvin_parameters_show_celsius_only_for_absolute_temperature(inputs):
+    from Flet_ui.ui.views.engineering.presentation import is_absolute_temperature, to_display, to_display_value, to_si
+
+    rows = list(inputs[0]["parameters"]) + [p for case in inputs[1].values() for p in case.get("parameters", [])]
+    kelvin = [p for p in rows if p.get("si_unit") == "K"]
+    assert kelvin
+    for p in kelvin:
+        sym = p["symbol"]
+        assert is_absolute_temperature(p) == sym.startswith("T"), sym
+        if sym.startswith(("SH", "SC", "LMTD")):
+            assert to_display(p)[1] == "K", sym
+    t = next(p for p in kelvin if p["symbol"].startswith("T"))
+    assert to_si(t, 5.0) == pytest.approx(278.15)
+    value, unit = to_display({**t, "si_value": 278.15})
+    assert value == pytest.approx(5.0) and unit == "°C"
+    assert to_display_value(t, 278.15) == pytest.approx(5.0)  # 範圍端點同樣換算
+    delta = next(p for p in kelvin if p["symbol"].startswith("SH"))
+    assert to_si(delta, 5.0) == 5.0 and to_display({**delta, "si_value": 5.0}) == (5.0, "K")
+    assert to_si(t, None) is None  # 空白 = 未知
+
+
+def test_whatif_full_comparison_button_opens_analysis_compare_section(make_session):
+    from application.engineering.glossary import BUTTONS
+
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    _whatif(view)
+    assert BUTTONS["compare_full"] in _texts(view.tabs["whatif"].root)
+    view.ctx.open_section("analysis", "compare")  # 與「完整比較與解讀」按鈕相同的呼叫
+    assert view.current == "analysis" and view.tabs["analysis"].section == "compare"
+    assert view.tabs["analysis"].root.controls
+
+
+def test_whatif_blank_value_is_rejected_unless_unknown_is_ticked(make_session):
+    """忘了填新值就按套用，不可把參數靜靜改成未知。"""
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    tab = view.tab("whatif")
+    tab.select_parameter("P.CYC.SH_DEMO")
+    view.select("whatif")
+    tab.draft_value, tab.draft_reason = "", "情境試算"
+    tab._apply(run=True)
+    assert s.edits == [] and not tab.feedback_ok and "請輸入新值" in tab.feedback
+    tab.draft_unknown, tab.draft_reason = True, "情境試算"
+    tab._apply(run=False)
+    assert tab.feedback_ok and tab._find("P.CYC.SH_DEMO")["si_value"] is None and not tab.draft_unknown
+
+
+# ------------------------------------------------------------------ Codex 審查發現的回歸測試
+def _whatif_case(make_session, pid="P.CYC.SH_DEMO"):
+    s = make_session()
+    view = _view(s)
+    view.request_run(None)
+    tab = view.tab("whatif")
+    tab.select_parameter(pid)
+    view.select("whatif")
+    return s, view, tab
+
+
+@pytest.mark.parametrize("switch", ["new", "load"])
+def test_whatif_draft_is_cleared_when_the_case_changes(make_session, switch):
+    """案例 A 的選取與草稿不可套用到案例 B。"""
+    s, view, tab = _whatif_case(make_session)
+    s.save("other", "另一案例")
+    tab.draft_value, tab.draft_reason, tab.feedback = "9", "A 的理由", "A 的訊息"
+    view.select("overview")
+    s.new_case("fresh", "新案例") if switch == "new" else s.load("other")
+    view.select("whatif")
+    assert (tab.selected, tab.draft_value, tab.draft_reason, tab.feedback) == (None, "", "", "")
+    tab._apply(run=False)
+    assert s.edits == []
+
+
+def test_collapsible_titles_do_not_swallow_clicks(make_session):
+    import flet as ft
+
+    view = _view(make_session())
+    titles = []
+
+    def walk(c):
+        if isinstance(c, (ft.TextButton, ft.Button)):
+            content = getattr(c, "content", None)
+            stack = [content]
+            while stack:
+                x = stack.pop()
+                if isinstance(x, ft.Text):
+                    titles.append(x)
+                elif x is not None and not isinstance(x, str):
+                    stack += list(getattr(x, "controls", None) or []) + [getattr(x, "content", None)]
+        content = getattr(c, "content", None)
+        if content is not None and not isinstance(content, str):
+            walk(content)
+        for child in getattr(c, "controls", None) or []:
+            walk(child)
+
+    walk(view)
+    assert titles and not [t.value for t in titles if t.selectable]
+
+
+def test_whatif_diff_rows_show_units(make_session):
+    from Flet_ui.ui.views.engineering.whatif_rows import diff_rows
+
+    s, view, tab = _whatif_case(make_session, "P.EVAP.UA")
+    tab.draft_value, tab.draft_reason = "1700", "情境試算"
+    tab._apply(run=True)
+    cmp = s.comparison()
+    labels = [row[0] for row in diff_rows(cmp, "C05-WQ")]
+    with_unit = [r for r in cmp.summary_rows("C05-WQ") if r.get("unit") not in (None, "", "—", "1")]
+    assert with_unit
+    for r in with_unit:
+        assert f"{r['label']}（{r['unit']}）" in labels
+
+
+def test_whatif_feedback_does_not_claim_a_run_that_did_not_start(make_session):
+    s, view, tab = _whatif_case(make_session)
+    job = s.begin_run(("C05",), force=True)  # 已有計算進行中
+    tab.draft_value, tab.draft_reason = "6", "情境試算"
+    tab._apply(run=True)
+    assert "已送出重算" not in tab.feedback and "尚未重算 C05" in tab.feedback
+    s.commit(job, None, RuntimeError("結束"))
+
+
+def test_whatif_feedback_when_c05_needs_no_rerun(make_session):
+    s, view, tab = _whatif_case(make_session)
+    unaffected = next(p["parameter_id"] for p in s.all_parameters()
+                      if p["si_value"] is not None and "C05" not in s.affected_by(p["parameter_id"]))
+    tab.select_parameter(unaffected)
+    view.select("whatif")
+    tab.draft_value, tab.draft_reason = "1.5", "情境試算"
+    tab._apply(run=True)
+    assert tab.feedback_ok, tab.feedback
+    assert "已送出重算" not in tab.feedback and "C05 不需重算" in tab.feedback
+
+
+def test_whatif_feedback_when_background_submit_fails(make_session):
+    s, view, tab = _whatif_case(make_session)
+
+    def broken(_work, _on_done):
+        raise RuntimeError("無法建立背景工作")
+
+    view.runner.submit = broken
+    tab.draft_value, tab.draft_reason = "6", "情境試算"
+    tab._apply(run=True)
+    assert "已送出重算" not in tab.feedback and "無法送出" in tab.feedback and not tab.feedback_ok
+    assert not s.running and len(s.edits) == 1

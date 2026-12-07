@@ -338,14 +338,3 @@ class CalculationTrace:
         trace._counter = len(trace.steps)
         trace.suppressed_steps = int(payload.get("suppressed_steps", 0))
         return trace
-
-
-def maybe_trace(trace: CalculationTrace | None) -> CalculationTrace:
-    """呼叫端沒有提供 trace 時建立一份丟棄用的 trace，讓計算路徑完全相同。
-
-參數：
-    trace: 呼叫端的 trace 或 None。
-
-回傳：
-    CalculationTrace。"""
-    return trace if trace is not None else CalculationTrace("untraced", detail=DetailLevel.SUMMARY)

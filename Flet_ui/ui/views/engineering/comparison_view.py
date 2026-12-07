@@ -15,9 +15,6 @@ from .explain import interpretation_view
 from .presentation import fmt
 from .widgets import PagedTable, button, caption, card, text
 
-_LEVEL_COLOR = {"direct": "text_secondary", "conditional": "text_secondary", "limited": "warning", "blocked": "warning",
-                "pending": "warning", "missing": "text_secondary", "unknown": "text_secondary"}
-
 
 def _pct(x: Any) -> str:
     return "不適用" if x is None else f"{x:+.2f} %"

@@ -8,7 +8,7 @@ import flet as ft
 
 from .context import EngineeringTab
 from .explain import explanation_card
-from .parameter_editor import ParameterEditor
+from .parameter_table import ParameterTable
 from .presentation import fmt, quantity, quantity_rows
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kv_table, stale_notice, warnings_block
 
@@ -119,13 +119,11 @@ class EquipmentTab(EngineeringTab):
         principle = explanation_card(f"{dict(DEVICES)[self.device]}原理", paragraphs, terms=terms, ctx=self.ctx, icon=ft.Icons.SCHOOL_OUTLINED)
         if s.case_validity(case_id) == "valid" and self.full:
             full = [FullResultView(s.case_results(case_id), f" {case_id} 完整結果")]
-        params: list[ft.Control] = [ParameterEditor(self.ctx, (case_id,), show_filters=False)] if self.show_params else []
+        params: list[ft.Control] = [ParameterTable(self.ctx, (case_id,), show_filters=False)] if self.show_params else []
         return [
-            ft.Row([chips(DEVICES, self.device, lambda v: self._set("device", v)),
-                    button(f"計算 {case_id}", lambda _e: self.ctx.request_run((case_id,)), icon=ft.Icons.PLAY_ARROW_ROUNDED,
-                           disabled=s.running)], wrap=True),
+            chips(DEVICES, self.device, lambda v: self._set("device", v)),
             caption("每個設備為獨立模型；循環為指定設計點（模型 A），不代表設備已匹配。共同運轉點見「穩態求解」。"),
             principle, *body, *full,
-            card(f"{case_id} 參數", button("隱藏參數" if self.show_params else "顯示並修改本頁參數", lambda _e: self._set("show_params", not self.show_params),
+            card(f"{case_id} 參數", button("隱藏參數" if self.show_params else "顯示參數表", lambda _e: self._set("show_params", not self.show_params),
                                           icon=ft.Icons.TUNE), *params, icon=ft.Icons.TUNE),
         ]

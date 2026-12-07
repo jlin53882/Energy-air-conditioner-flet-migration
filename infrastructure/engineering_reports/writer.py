@@ -205,7 +205,7 @@ def write_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], in
     if literature:
         atomic_write(run_dir / "literature_assumptions.json", dump_json(literature))
     ctx = ReportContext(outcomes, verification, summary, registry, metadata,
-                        {k: os.path.relpath(p, rep_dir) for k, p in figs.items()}, fig_warnings, literature, uncertainty,
+                        {k: os.path.relpath(p, rep_dir) for k, p in figs.items()}, literature, uncertainty,
                         input_snapshot.get("cases"), studies, lambda r: book.status_for(r, row_fp(r)))
     written: dict[str, Any] = {"run_dir": str(run_dir), "figures": {k: str(p) for k, p in figs.items()}, "reports": {},
                                "warnings": list(fig_warnings), "pdf_stats": {}}

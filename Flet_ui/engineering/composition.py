@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import platform
 import subprocess
@@ -196,16 +195,6 @@ def default_run_id() -> str:
     字串。"""
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
-
-def short_hash(text: str) -> str:
-    """短雜湊。
-
-參數：
-    text: 文字。
-
-回傳：
-    8 字元。"""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
 def build_session(store: Any = None, output_root: Path | None = None) -> Any:
