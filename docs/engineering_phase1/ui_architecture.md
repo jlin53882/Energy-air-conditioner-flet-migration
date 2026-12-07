@@ -38,16 +38,15 @@ Flet_ui/
     tab_steady.py       (156 行)  穩態求解：C05 四個變體、邊界、未知數與殘差、能量平衡、COP、求解器紀錄
     tab_verification.py (203 行)  計算驗證：公式目錄與變形、逐步演算、驗證矩陣與人工核對、誤差比較
     tab_analysis.py     (278 行)  研究分析：敏感度、設備匹配、水桶響應、歷史比對、圖表與報告匯出
-```
-
-導覽分成五個任務區（`area_nav.AREAS`）：總覽、參數試算（試算、參數）、系統細節（設備模型、管路、冷媒存量、穩態求解）、
-驗證、研究與報告。任務區只決定導覽與子分頁列；分頁的建立與切換仍由 `workspace_view.py` 負責。九個分頁依 `TAB_CLASSES` 的順序註冊。
 application/engineering/
     session.py                        共用工程案例（狀態、依賴追蹤、增量執行、執行世代、快取、存取、重現比對）
     catalog.py                        公式目錄與 SymPy 變形（按需、lru_cache）
     runner.py / cases.py              run_cases（增量）、CASE_DEPENDENCIES、依賴指紋
     verification.py                   V01–V22 驗證矩陣與人工核對紀錄（第一階段既有，本頁只呈現）
 ```
+
+導覽分成五個任務區（`area_nav.AREAS`）：總覽、參數試算（試算、參數）、系統細節（設備模型、管路、冷媒存量、穩態求解）、
+驗證、研究與報告。任務區只決定導覽與子分頁列；分頁的建立與切換仍由 `workspace_view.py` 負責。九個分頁依 `TAB_CLASSES` 的順序註冊。
 
 原本的單檔 `Flet_ui/ui/views/engineering_view.py` 已刪除。架構測試會檢查：九個分頁各自一個檔案、每檔少於 400 行，UI 套件不匯入
 CoolProp、domain 的計算模組（formulas、system、cycle、equipment…）、numpy、scipy、sympy，也沒有物理常數或算式（273.15、4186、9.81、π、log、sqrt 等）
