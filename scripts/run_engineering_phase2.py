@@ -9,13 +9,14 @@
 timeseries/、figures/、reports/（五份文件 MD＋PDF）、manifest.json。輸出目錄不進版控。
 
 ``--limit-duration`` 把每個情境縮短（煙霧測試用）：結果與報告會標示不是完整情境。
-退出碼：0＝所有被選案例都跑完且驗證矩陣沒有未通過；1＝其他。
+退出碼：0＝所有被選案例都跑完且驗證矩陣沒有未通過；1＝有案例沒跑完或驗證未通過；2＝命令列參數不合法（沒有產生任何輸出）。
 """
 
 from __future__ import annotations
 
 import argparse
 import platform
+import re
 import shlex
 import sys
 import time
@@ -62,13 +63,17 @@ def main(argv: list[str] | None = None) -> int:
     started = time.perf_counter()
     if args.limit_duration is not None and not args.limit_duration > 0:
         parser.error("--limit-duration 必須大於 0")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", args.run_id):
+        parser.error(f"--run-id 只允許英數、底線、連字號（最多 80 字）：{args.run_id!r}")
+    if args.cases.strip() and not [c for c in args.cases.split(",") if c.strip()]:
+        parser.error("--cases 有給但沒有任何案例 ID")
     target = args.output_root / args.run_id
     if target.exists() and any(target.iterdir()):
         # 舊檔留在目錄裡會被列入新的產物清冊：不覆寫、不混用，請換 run-id 或先移走舊目錄
         parser.error(f"輸出目錄已存在且不是空的：{target}（請換 --run-id）")
     # 重現命令不記錄輸出位置（不影響結果，且絕對路徑可能含使用者名稱）
     recorded = ["--run-id", args.run_id] + (["--cases", args.cases] if args.cases else []) + (
-        ["--limit-duration", f"{args.limit_duration:g}"] if args.limit_duration is not None else []) + [
+        ["--limit-duration", repr(args.limit_duration)] if args.limit_duration is not None else []) + [
         flag for flag, on in (("--skip-sweeps", args.skip_sweeps), ("--skip-phase1", args.skip_phase1), ("--no-pdf", args.no_pdf)) if on]
     command = "uv run python scripts/run_engineering_phase2.py " + shlex.join(recorded)
     parameters, case_document, phase1_cases = load_phase2_inputs()

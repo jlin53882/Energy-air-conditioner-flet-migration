@@ -60,7 +60,7 @@ def study_document(study: StudyOutcome, metadata: Mapping[str, Any]) -> dict[str
             "sensitivity_ranking": sensitivity_ranking(base, o.sweeps) if (base is not None and o.sweeps) else [],
         }
     return {"schema_version": RESULT_SCHEMA_VERSION, "metadata": dict(metadata), "limited_duration_s": study.limited_duration_s,
-            "cases": cases, "runs": {vid: run.summary() for vid, run in study.runs.items()}}
+            "cancelled": study.cancelled, "cases": cases, "runs": {vid: run.summary() for vid, run in study.runs.items()}}
 
 
 def write_dynamic_run(*, output_root: Path, run_id: str, metadata: Mapping[str, Any], parameters: Mapping[str, Any],

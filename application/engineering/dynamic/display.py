@@ -390,7 +390,7 @@ def comparison_rows(cmp: Comparison) -> list[list[str]]:
     rows = []
     for r in cmp.rows:
         rel = r.get("relative")
-        rows.append([r["label"], fmt(r["base"], 5), fmt(r["other"], 5), fmt(r["delta"], 4), r["unit"],
+        rows.append([r["label"], r.get("base_text") or fmt(r["base"], 5), r.get("other_text") or fmt(r["other"], 5), fmt(r["delta"], 4), r["unit"],
                      "—（不可比）" if not cmp.comparable else "—" if rel is None else f"{rel * 100:+.2f} %", r.get("note", "")])
     return rows
 

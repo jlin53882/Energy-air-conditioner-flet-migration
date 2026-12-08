@@ -57,6 +57,8 @@ def _header(ctx: DynamicReportContext, title: str) -> list[str]:
     m = ctx.metadata
     limited = ctx.study.limited_duration_s
     out = [f"# {title}", "", f"> {DISCLAIMER}", ""]
+    if ctx.study.cancelled:
+        out += ["> **這次研究被取消**：沒跑到的情境與掃描點不在這份文件內，各案例的完成狀態見內文。", ""]
     if limited is not None:
         out += [f"> **這份文件來自縮短的執行**：每個情境的模擬時間被限制在 {limited:g} 秒以內，數值不代表完整情境。", ""]
     out += [table(["項目", "值"], [
@@ -300,7 +302,8 @@ def performance_study(ctx: DynamicReportContext) -> str:
                 verdict = "可直接比較" if cmp.comparable else "**不可直接比較**：" + "；".join(cmp.reasons)
                 out += [f"**{cmp.other_id} 對 {cmp.base_id}** — {verdict}", "",
                         table(["指標", "單位", "基準", "方案", "差值", "相對差", "備註"],
-                              [[r["label"], r["unit"], num(r["base"], 6), num(r["other"], 6), num(r["delta"], 4),
+                              [[r["label"], r["unit"], r.get("base_text") or num(r["base"], 6), r.get("other_text") or num(r["other"], 6),
+                                num(r["delta"], 4) if r["delta"] is not None else "—",
                                 "—（不可比）" if not cmp.comparable else "—" if r["relative"] is None else f"{r['relative']:+.2%}",
                                 r["note"]] for r in cmp.rows]), ""]
                 for text in cmp.disclosures:
@@ -377,13 +380,14 @@ def _candidate_row(ctx: DynamicReportContext, item: tuple[str, str, str, str, st
 def _convergence_text(rows: Any) -> str:
     """時間步長與能量平衡一節的結論：依 DV12 各列的實際結果寫，不是固定文字。"""
     group = [r for r in rows if r.verification_id == "DV12"]
-    detail = "；".join(f"{r.check}：模型 {num(r.model, 6)}、期望 {num(r.expected, 6)} {r.unit}（{VER_STATUS[r.status]}）" for r in group)
+    detail = "；".join(f"{r.check}：模型 {num(r.model, 8)}、期望 {num(r.expected, 8)}{'' if r.unit == '1' else ' ' + r.unit}，"
+                       f"相對誤差 {num(r.rel_error, 3)}（{VER_STATUS[r.status]}）" for r in group)
     if group and all(r.status == "pass" for r in group):
         head = "預設步長 30 s。DV12 以不同步長各跑同一段連續運轉，並檢查含啟停事件的長時間執行的能量平衡，各列都在事前定義的容許值內。"
     else:
         head = "預設步長 30 s。**DV12 有未通過或待驗證的列（或這次沒有 DV12 結果）：時間步收斂與能量平衡在這次執行中沒有成立，不可引用。**"
     return (f"{head}{' ' + detail + '。' if detail else ''}啟停與模型限制事件的時間解析度就是時間步長（事件只發生在步與步之間）；"
-            "模型限制以步初運轉點判斷，超限的運轉點不被接受，所以結果不隨步長改變。")
+            "模型限制以步初運轉點判斷，超限的運轉點不被接受。")
 
 
 # ====================================================================== 5 文獻、假設與第三階段
@@ -433,13 +437,18 @@ def literature_and_plan(ctx: DynamicReportContext) -> str:
             *[f"- {x}" for x in cat.MEASUREMENT_NOTES], ""]
     if ranking:
         ordered: list[str] = []
+        unranked: list[str] = []
         for r in ranking:
             for m in cat.MEASUREMENTS:
-                if r["target"][6:] in m[4] and m[0] not in ordered:
-                    ordered.append(m[0])
+                if r["target"][6:] in m[4] and m[0] not in ordered and m[0] not in unranked:
+                    (ordered if r["rank"] is not None else unranked).append(m[0])
         out += ["### 6.1 量測優先順序（依模型敏感度）", "",
                 "依 D12 的排序，先量對結果影響最大的量；這個順序隨基準情境而變，只是安排實驗的參考：", "",
-                *[f"{i}. {name}" for i, name in enumerate(ordered, 1)], "",
+                *[f"{i}. {name}" for i, name in enumerate(ordered, 1)], ""]
+        if unranked:
+            out += ["下列量測對應的參數，掃描到區間端點時系統會跨過模型限制（或無法算完），敏感度無法用一個數字表示。"
+                    "它們決定系統能不能運轉，**優先度不低於上面已排序的項目**：", "", *[f"- {name}" for name in unranked], ""]
+        out += [
                 "不論排序，壓縮機實功率、風機實功率與泵功率因數都要先量：沒有它們，系統 COP 的邊界就不完整。", ""]
     out += ["### 6.2 量測資料交換格式", "",
             "第三階段的量測資料請用下列欄位名稱與 SI 單位（與動態時間序列相同），未量測的欄位留空，不要填 0：", "",

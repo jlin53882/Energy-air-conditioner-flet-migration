@@ -46,6 +46,7 @@ SERVICE_TARGET_FIELDS = (("room_thermostat", "室溫恆溫器"), ("room_setpoint
 # 水桶期末儲能差超過基準有效能量的這個比例時，整段耗電與 COP 不可直接比較（事前定義）
 STORAGE_FAIRNESS_FRACTION = 0.05
 J_PER_KWH = 3.6e6
+COP_STATUS_LABELS = {"complete": "邊界完整", "partial": "部分邊界", "undefined": "未定義"}
 
 
 @dataclass
@@ -232,10 +233,12 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     mb, mo = base.metrics, other.metrics
     rows: list[dict[str, Any]] = []
 
-    def row(label: str, unit: str, a: float | None, b: float | None, note: str = "") -> None:
+    def row(label: str, unit: str, a: float | None, b: float | None, note: str = "", missing: tuple[str, str] = ("", "")) -> None:
+        # missing：值為 None 時要顯示的文字（基準, 方案），例如「未定義」「未達」；空字串表示未知
         delta = None if a is None or b is None else b - a
         rows.append({"label": label, "unit": unit, "base": a, "other": b, "delta": delta,
-                     "relative": None if delta is None or not a else delta / a, "note": note})
+                     "relative": None if delta is None or not a else delta / a, "note": note,
+                     "base_text": missing[0] if a is None else "", "other_text": missing[1] if b is None else ""})
 
     row("已知電能合計", "kWh", _kwh(base.known_electric_j), _kwh(other.known_electric_j),
         "不含未知功率項：" + ("、".join(POWER_TERMS[k] for k in mb.unknown_power_s) or "無"))
@@ -245,16 +248,18 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     row("室外排熱（非有效熱）", "kWh", mb.kwh("Q_outdoor_reject_w"), mo.kwh("Q_outdoor_reject_w"))
     for boundary in ("循環", "主機", "系統冷房", "系統供熱", "雙效"):
         a, b = mb.cop[boundary], mo.cop[boundary]
-        row(f"{boundary}整段 COP", "1", a.value, b.value, "；".join(s for s in (
-            "" if a.status == b.status == "complete" else f"基準 {a.status}／方案 {b.status}",)))
+        row(f"{boundary}整段 COP", "1", a.value, b.value,
+            "" if a.status == b.status == "complete" else f"基準 {COP_STATUS_LABELS[a.status]}／方案 {COP_STATUS_LABELS[b.status]}",
+            tuple("未定義" if x.status == "undefined" else "" for x in (a, b)))
     row("啟動次數", "次", float(mb.starts), float(mo.starts))
     row("運轉占比", "1", mb.run_fraction, mo.run_fraction)
     row("已知電功率峰值", "W", mb.peak_known_power_w, mo.peak_known_power_w, "依時間步解析度，不是啟動浪湧")
     for key, label in (("time_to_setpoint_s", "達室溫設定時間"), ("unmet_k_h", "未滿足度時"), ("room_final_k", "期末室溫"),
                        ("room_rh_mean", "平均相對濕度")):
         if key in mb.service or key in mo.service:
+            unreached = "未達" if key in ("time_to_setpoint_s", "unmet_k_h") else ""
             row(label, {"time_to_setpoint_s": "s", "unmet_k_h": "K·h", "room_final_k": "K", "room_rh_mean": "1"}[key],
-                mb.service.get(key), mo.service.get(key))
+                mb.service.get(key), mo.service.get(key), missing=(unreached, unreached))
     disclosures = []
     for key, label in (("cold_tank", "冰水桶"), ("hot_tank", "熱水桶"), ("room", "房間")):
         a, b = mb.storage_change_j.get(key), mo.storage_change_j.get(key)

@@ -318,7 +318,8 @@ class DynamicWorkspaceView(ft.Column):
             self.alert("請先選擇案例。")
             return
         self._submit(f"案例研究 {'、'.join(select)}", lambda: self.session.run_cases(select, reserved=True),
-                     lambda study: ("案例研究已取消（沒跑到的情境不在結果內；先前完整的研究保留）：" if study.cancelled else "案例研究完成：")
+                     lambda study: (("案例研究已取消（沒跑到的情境不在結果內" + ("；畫面保留先前完整的研究）：" if self.session.study is not study else "）："))
+                                    if study.cancelled else "案例研究完成：")
                      + "、".join(f"{o.case.case_id} {display.CASE_STATUS.get(o.status, o.status)}" for o in study.cases),
                      cancellable=True)
 

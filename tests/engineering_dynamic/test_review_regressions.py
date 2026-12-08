@@ -347,3 +347,24 @@ def test_field_edit_that_breaks_a_paired_setting_is_rejected_and_fields_stay(mak
     control = view.session.draft["control"]
     assert control["cold_on_k"] == pytest.approx(12 + C) and control["cold_off_k"] == pytest.approx(11 + C)
     assert view.session.validate_draft() is None
+
+
+# ---- 第 3 輪複核 ----
+
+def test_unsolvable_start_is_a_blocked_start_when_limits_are_on(dyn):
+    """有設定模型限制時，啟動當下冷媒側無解視同啟動不成立：模擬照常跑完，不計啟動、不計運轉。"""
+    run = dyn.run(doc(**{**NO_SOLUTION, "limits": True}))
+    assert run.result.termination == "completed"
+    m = run.metrics
+    assert m.starts == 0 and m.run_fraction == 0.0 and m.limit_events > 0
+    assert any(e.code == "limit_blocked" and "無解" in e.message for e in run.result.events)
+    assert not any(e.code == "start" for e in run.result.events)
+
+
+def test_undefined_cop_and_unreached_setpoint_are_shown_in_words(dyn):
+    cmp = compare(dyn.run(doc(room=False, control={"room_thermostat": False})), dyn.run(doc(**{**NO_SOLUTION, "limits": True})))
+    cop = next(r for r in cmp.rows if "COP" in r["label"])
+    assert cop["other"] is None and cop["other_text"] == "未定義"
+    assert "undefined" not in cop["note"] and "partial" not in cop["note"]
+    shown = next(row for row in display.comparison_rows(cmp) if "COP" in row[0])
+    assert "未定義" in shown

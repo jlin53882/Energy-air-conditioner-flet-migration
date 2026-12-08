@@ -230,6 +230,13 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
             used_guess = guess if u.compressor_on else None
             ev1 = evaluate(scn.plant, state, u, scn.boundary(t), props, fast, used_guess)
             nfev += ev1.nfev
+        if not ev1.ok and sup is not None and u.compressor_on:
+            # 啟動當下冷媒側就無解（運轉點在模型可解範圍之外）：有設定模型限制時視同啟動不成立，改以停機重算
+            blocked = sup.block_unsolvable_start(t, ev1.message)
+            if blocked is not None:
+                u, used_guess = blocked, None
+                ev1 = evaluate(scn.plant, state, u, scn.boundary(t), props, fast, None)
+                nfev += ev1.nfev
         if not ev1.ok:
             termination, message = SOLVER_FAILED, f"t = {t:g} s：{ev1.message}"
             if accepted is not None:  # 上一步積分到這個時間點，但這個時間點沒有資料列：能量退回最後一列

@@ -298,6 +298,22 @@ class Supervisor:
             self._stop(t, "limit_stop", f"{reason}：停機（模型適用範圍條件，非設備保護規格）")
         return self._outputs(self._held.fcu_on, self._held.hot_load_on)
 
+    def block_unsolvable_start(self, t: float, message: str) -> Controls | None:
+        """啟動當下的運轉點無解時撤回這次啟動（只在有設定任一模型限制、且確實是這個時間點啟動時）。
+
+運轉中途無解不在此處理：那是求解失敗，模擬就此終止。"""
+        c = self.config
+        limited = any(x is not None for x in (c.limit_discharge_k, c.limit_condensing_k, c.limit_freeze_k))
+        if not (limited and self.on and self._started_at == t and self._held is not None):
+            return None
+        self.on = False
+        self.frequency_hz = 0.0
+        self.starts -= 1
+        index, self.plate_evap_ok, self.evap_return_k = self._start_undo
+        del self.events[index:]
+        self._event(t, "limit_blocked", f"啟動條件下冷媒側無解（運轉點超出模型可解範圍）：不啟動。{message}")
+        return self._outputs(self._held.fcu_on, self._held.hot_load_on)
+
     def _outputs(self, fcu_on: bool, hot_load_on: bool) -> Controls:
         c = self.config
         hot_needed = hot_load_on or (self.on and self.mode is not RefMode.COOL_AIR)
