@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from application.engineering.dynamic import verification
-from application.engineering.dynamic.build import DYNAMIC_MODEL_VERSION
+from application.engineering.dynamic.build import DYNAMIC_MODEL_VERSION, ScenarioError
 from application.engineering.dynamic.session import STORE_NAME, DynamicSession, SessionBusy
 from application.engineering.dynamic.study import run_study
 from infrastructure.storage.json_document_store import JsonDocumentStore
@@ -79,7 +79,7 @@ def test_invalid_draft_cannot_be_saved_and_releases_slot(session):
     assert session.validate_draft()
     with pytest.raises(ValueError, match="草稿"):
         session.save_as("bad")
-    with pytest.raises(Exception):  # noqa: B017, PT011 - 任何建立失敗都必須釋放計算槽
+    with pytest.raises(ScenarioError, match="步長"):  # 建立失敗也必須釋放計算槽
         session.run_draft()
     assert session.busy is None
 
@@ -99,7 +99,9 @@ def test_slot_is_exclusive_and_cancel_keeps_valid_time(session):
     worker = threading.Thread(target=lambda: result.setdefault("run", session.run_draft(progress)))
     worker.start()
     assert reached.wait(60)
-    if session.busy is not None:
+    # 取消旗標已設、背景工作還沒結束之前計算槽一定被佔用；若工作已在這一瞬間結束，join 之後的斷言仍會檢查槽已釋放
+    busy_seen = session.busy is not None
+    if busy_seen:
         with pytest.raises(SessionBusy):
             session.begin("另一個工作")
     worker.join(60)
@@ -184,7 +186,8 @@ def test_cli_writes_reproducible_outputs(tmp_path, monkeypatch):
     ts = json.loads((root / "timeseries" / "D02-BASE.json").read_text(encoding="utf-8"))
     assert ts["input_fingerprint"] == manifest["scenario_fingerprints"]["D02-BASE"] and ts["columns"]
     lines = (root / "timeseries" / "D02-BASE.csv").read_text(encoding="utf-8").splitlines()
-    assert "time_s" in lines[0] or any("time_s" in line for line in lines[:6])
+    assert lines[0].split(",")[0] == "time_s" and lines[1].split(",")[0] == "s"  # 第一列欄位鍵、第二列單位
+    assert len(lines[2].split(",")) == len(lines[0].split(","))
     results = json.loads((root / "results.json").read_text(encoding="utf-8"))
     assert results["limited_duration_s"] == 240 and results["cases"]["D04"]["status"] == "completed"
     report = (root / "reports" / "04_performance_improvement_study.md").read_text(encoding="utf-8")
@@ -197,4 +200,6 @@ def test_study_cancel_stops_between_scenarios(dyn, cases):
     seen: list[str] = []
     out = run_study(dyn, cases, select=["D05"], limit_duration_s=120, skip_sweeps=True,
                     progress=lambda name, _d, _t: seen.append(name), cancelled=lambda: len(seen) >= 2)
-    assert len(out.runs) < 3
+    assert out.cancelled and len(out.runs) < 3
+    assert out.case("D05").status != "completed"  # 沒跑到的變體不會被當成完成
+    assert all(run.result.termination in ("completed", "cancelled") for run in out.runs.values())

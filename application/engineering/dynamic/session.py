@@ -242,11 +242,13 @@ class DynamicSession:
             def report(name: str, done: int, total: int) -> None:
                 self.progress = (f"情境 {name}" if name else "整理結果", float(done), float(total))
 
-            self.study = run_study(self.service, self.cases, select=select, phase1=self.phase1_refs,
-                                   limit_duration_s=limit_duration_s, skip_sweeps=skip_sweeps, progress=report, cancelled=self.cancelled)
-            for run in self.study.runs.values():
+            study = run_study(self.service, self.cases, select=select, phase1=self.phase1_refs,
+                              limit_duration_s=limit_duration_s, skip_sweeps=skip_sweeps, progress=report, cancelled=self.cancelled)
+            for run in study.runs.values():
                 self.runs[run.fingerprint] = run
-            return self.study
+            if not study.cancelled or self.study is None:  # 被取消的研究不覆蓋先前完整的研究
+                self.study = study
+            return study
         finally:
             self.end()
 
@@ -362,7 +364,7 @@ class DynamicSession:
             saved = {s["name"]: SavedScenario(s["name"], s["doc"], s["fingerprint"], s["model_version"], s["saved_utc"],
                                               s.get("summary")) for s in doc.get("scenarios", [])}
             manual = ManualCheckBook.from_dict(doc.get("manual_checks"))
-        except (ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             # 存檔壞掉時不覆寫、不猜測：整份不採用，保留預設草稿並回報；這次工作階段不再寫入，原檔留給使用者處理
             self.load_error = f"動態研究存檔無法讀取，已改用預設情境；這次不會存檔，原檔未變更：{exc}"
             self.store = None

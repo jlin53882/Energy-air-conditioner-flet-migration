@@ -65,7 +65,7 @@ class Field:
 
 SCENARIO_FIELDS = (
     Field("duration_s", "模擬時間", "min", "minutes", hint="必須是步長的整數倍"),
-    Field("dt_s", "時間步長", "s", hint="預設 30 s；收斂性見驗證 DV08"),
+    Field("dt_s", "時間步長", "s", hint="預設 30 s；收斂性見驗證 DV12"),
     Field("method", "積分法", "", "choice", (("heun", "Heun（二階，預設）"), ("euler", "顯式 Euler（一階，對照用）"))),
     Field("fcu_model", "FCU 模型", "", "choice", (("wet", "部分乾／部分濕盤管"), ("dry", "乾盤管（只含顯熱）"))),
     Field("room", "啟用房間熱濕模型", "", "bool", hint="關閉時 FCU 進風固定為示範條件"),
@@ -267,6 +267,23 @@ def applicability_rows(run: ScenarioRun) -> list[list[str]]:
     return [[note, fmt(seconds / 60, 4), "min"] for note, seconds in sorted(run.result.notes.items(), key=lambda kv: -kv[1])]
 
 
+CASE_STATUS = {"completed": "全部跑完", "partial": "部分跑完", "failed": "沒有跑完的情境", "not_run": "未執行"}
+TERMINATION_SHORT = {"completed": "完成", "cancelled": "已取消（部分）", "solver_failed": "求解失敗（部分）",
+                     "model_out_of_range": "超出範圍（部分）"}
+
+
+def not_applicable_line(item: Mapping[str, Any]) -> str:
+    """案例定義中「不適用項目」的一行文字。"""
+    return f"{item.get('item', '')}：{item.get('reason', '')}" if item.get("reason") else str(item.get("item", ""))
+
+
+def consistency_rows(lines: Sequence[Mapping[str, Any]]) -> list[list[str]]:
+    """D01 與第一階段穩態結果的一致性表。"""
+    return [[str(x["variant_id"]), str(x["reference"]), str(x["label"]), fmt(x["phase1"], 9), fmt(x["dynamic"], 9), str(x["unit"]),
+             "—" if x["relative_difference"] is None else f"{x['relative_difference']:.2e}", "通過" if x["passed"] else "未通過"]
+            for x in lines]
+
+
 def status_line(run: ScenarioRun) -> tuple[str, bool]:
     """(狀態說明, 是否完整跑完)。部分結果時明示有效時間範圍。"""
     r = run.result
@@ -369,12 +386,12 @@ def charts(run: ScenarioRun, limit: int = CHART_POINTS) -> list[Chart]:
 
 # ---------------------------------------------------------------------- 比較
 def comparison_rows(cmp: Comparison) -> list[list[str]]:
-    """比較表：項目、基準、方案、差、相對差、附註。不可直接比較時相對差不解讀為改善。"""
+    """比較表：項目、基準、方案、差、相對差、附註。不可直接比較時不列相對差（避免被單獨引用為改善幅度）。"""
     rows = []
     for r in cmp.rows:
         rel = r.get("relative")
         rows.append([r["label"], fmt(r["base"], 5), fmt(r["other"], 5), fmt(r["delta"], 4), r["unit"],
-                     "—" if rel is None else f"{rel * 100:+.2f} %", r.get("note", "")])
+                     "—（不可比）" if not cmp.comparable else "—" if rel is None else f"{rel * 100:+.2f} %", r.get("note", "")])
     return rows
 
 
@@ -391,6 +408,6 @@ def sensitivity_rows(ranking: Sequence[Mapping[str, Any]]) -> list[list[str]]:
     for r in ranking:
         span = r["spans"]["cop_system_cooling"]
         lo, hi = r["values"][0], r["values"][-1]
-        rows.append([str(r.get("rank", "")), r["name"], f"{lo:g}–{hi:g} {r['unit']}", r["basis"],
+        rows.append(["—" if r.get("rank") is None else str(r["rank"]), r["name"], f"{lo:g}–{hi:g} {r['unit']}", r["basis"],
                      "無法排序" if span["relative"] is None else f"{span['relative'] * 100:.2f} %", "；".join(r["failures"])])
     return rows

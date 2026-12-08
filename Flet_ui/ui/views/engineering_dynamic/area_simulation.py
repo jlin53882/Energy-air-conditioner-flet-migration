@@ -6,7 +6,7 @@ from typing import Any
 
 import flet as ft
 
-from application.engineering.dynamic import display
+from application.engineering.dynamic import animation, display
 
 from ...theme import TOKENS, style_dropdown
 from ..engineering.collapsible import collapsible_card
@@ -68,6 +68,10 @@ class SimulationArea:
                         caption(f"輸入指紋 {run.fingerprint[:16]}…　模型 {run.model_version}　整段 COP 是能量比（ΣQ·Δt ÷ ΣP·Δt），不是瞬時 COP 的平均。"),
                         actions=[button("匯出這個情境", lambda _e: v.export_run(), icon=ft.Icons.DOWNLOAD_OUTLINED, disabled=v.running)],
                         icon=ft.Icons.INSIGHTS_OUTLINED))
+        if animation.frame_count(run) == 0:  # 第一個時間點就失敗：沒有任何可顯示的時間點
+            out.append(card("沒有可顯示的時間點", caption("這次執行在第一個時間點就中止，沒有時間序列。請依上方的原因調整設定後重新執行。"),
+                            icon=ft.Icons.REPORT_PROBLEM_OUTLINED))
+            return out
         self.player = ResultPlayer(run, v.start_loop, lambda: bool(v.visible) and v.current == self.key)
         out.append(card("系統示意圖與結果動畫", self.player, subtitle="示意圖元件沿用 PR17；數值全部來自本頁的 DYN2.QS 結果。",
                         icon=ft.Icons.ANIMATION))

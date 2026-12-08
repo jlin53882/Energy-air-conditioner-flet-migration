@@ -48,6 +48,7 @@ class DynamicWorkspaceView(ft.Column):
         self.areas: dict[str, Any] = {}
         self.current = "simulation"
         self.running = False
+        self.cancellable = False  # 目前的背景工作是否接受取消（模擬與案例研究可以；驗證、單步演算、匯出不行）
         self.last_export: dict[str, str] = {}
         self._polling = False
         self.status = text("", size=TOKENS.caption, color=TOKENS.text_secondary)
@@ -113,14 +114,18 @@ class DynamicWorkspaceView(ft.Column):
         self.status.color = TOKENS.success if complete else TOKENS.warning
         self.run_button.disabled = self.running
         self.reset_button.disabled = self.running
-        self.cancel_button.visible = self.running
+        self.cancel_button.visible = self.running and self.cancellable
         self.nav.controls = [ft.Container(
             content=text(title, selectable=False, weight=ft.FontWeight.W_700 if key == self.current else ft.FontWeight.W_400,
                          color=TOKENS.primary if key == self.current else TOKENS.text_secondary),
             padding=ft.Padding.symmetric(horizontal=TOKENS.spacing_sm, vertical=6),
             border=ft.Border.only(bottom=ft.BorderSide(2, TOKENS.primary if key == self.current else ft.Colors.TRANSPARENT)),
             on_click=lambda _e, k=key: self.select_area(k), ink=True) for key, title in AREAS]
-        self.body.controls = self.area(self.current).render()
+        try:
+            self.body.controls = self.area(self.current).render()
+        except Exception as exc:  # noqa: BLE001 - 任務區畫不出來不可以讓整頁（與計算槽）卡住
+            self.body.controls = [text(f"這個任務區目前無法顯示：{type(exc).__name__}: {exc}", color=TOKENS.error),
+                                  caption("其他任務區與「重置草稿」仍可使用。")]
         self.progress_text.visible = bool(self.progress_text.value)
         self.message.visible = bool(self.message.value)
         if update:
@@ -164,6 +169,8 @@ class DynamicWorkspaceView(ft.Column):
 
     def load_saved(self, name: str) -> None:
         """載入已儲存的情境為草稿。"""
+        if self.running:
+            return
         self.session.load_saved(name)
         self.session.save_draft()
         self.notify(f"已把「{name}」載入為草稿；快照本身不變。")
@@ -175,13 +182,15 @@ class DynamicWorkspaceView(ft.Column):
             return
         self.session.reset_draft()
         self.session.save_draft()
-        self.area("report").set_trace(None, "")
+        self.area("report").set_trace(None, "", "")
         self.alert("")
         self.notify("草稿已重置為來源設定，結果已清除。已儲存的情境不受影響。")
         self.refresh()
 
     def save_as(self, name: str, *, overwrite: bool) -> None:
         """另存或覆寫快照。"""
+        if self.running:
+            return
         try:
             snap = self.session.save_as(name, overwrite=overwrite)
         except ValueError as exc:
@@ -193,41 +202,60 @@ class DynamicWorkspaceView(ft.Column):
 
     def delete_saved(self, name: str) -> None:
         """刪除快照。"""
+        if self.running:
+            return
         self.session.delete(name)
         self.notify(f"已刪除情境「{name}」。")
         self.refresh()
 
     def set_baseline(self, name: str | None) -> None:
         """設定或取消比較基準。"""
+        if self.running:
+            return
         self.session.set_baseline(name)
         self.refresh()
 
     # ------------------------------------------------------------------ 背景工作
-    def _submit(self, label: str, work: Callable[[], Any], done: Callable[[Any], str]) -> None:
+    def _submit(self, label: str, work: Callable[[], Any], done: Callable[[Any], str], *, cancellable: bool = False) -> None:
+        # 上一件工作的完成回呼還沒回到事件迴圈時不接受新工作（Ctrl+Enter 不經按鈕，按鈕停用擋不住）
+        if self.running:
+            return
         # 在事件迴圈就先佔用計算槽：背景工作還沒開始時按「取消」也有效，而且不會同時排進兩件工作
         try:
             self.session.begin(label)
         except SessionBusy as exc:
             self.notify(str(exc))
             return
-        self.running = True
+        self.running, self.cancellable = True, cancellable
         self.alert("")
         self.progress.visible, self.progress.value = True, None
         self.progress_text.value, self.progress_text.visible = f"{label}：準備中…", True
-        self.refresh()
-        self._poll()
 
-        def finished(outcome: Any) -> None:
+        def settle() -> None:
             self.running = False
             self.progress.visible = False
             self.progress_text.value = ""
-            if outcome.error is not None:
-                self.alert(f"{label}失敗：{outcome.error}")
-            else:
-                self.notify(done(outcome.value))
+
+        def finished(outcome: Any) -> None:
+            settle()
+            try:
+                if outcome.error is not None:
+                    self.alert(f"{label}失敗：{outcome.error}")
+                else:
+                    self.notify(done(outcome.value))
+            except Exception as exc:  # noqa: BLE001 - 回呼出錯也要把畫面還原成可操作
+                self.alert(f"{label}完成後整理結果失敗：{type(exc).__name__}: {exc}")
             self.refresh()
 
-        self.runner.submit(work, finished)
+        try:
+            self.refresh()
+            self._poll()
+            self.runner.submit(work, finished)
+        except Exception as exc:  # noqa: BLE001 - 工作沒送出去就必須把計算槽還回去，否則之後什麼都不能做
+            self.session.end()
+            settle()
+            self.alert(f"{label}無法開始：{type(exc).__name__}: {exc}")
+            self.refresh()
 
     def _poll(self) -> None:
         """進度輪詢：顯示模擬時間（不是真實時間）。"""
@@ -265,11 +293,13 @@ class DynamicWorkspaceView(ft.Column):
         if problem:
             self.alert(f"草稿無法執行：{problem}")
             return
-        self._submit("動態模擬", lambda: self.session.run_draft(reserved=True), lambda run: display.status_line(run)[0])
+        self._submit("動態模擬", lambda: self.session.run_draft(reserved=True), lambda run: display.status_line(run)[0],
+                     cancellable=True)
 
     def run_saved(self, name: str) -> None:
         """執行已儲存的情境。"""
-        self._submit(f"執行「{name}」", lambda: self.session.run_saved(name, reserved=True), lambda run: f"「{name}」" + display.status_line(run)[0])
+        self._submit(f"執行「{name}」", lambda: self.session.run_saved(name, reserved=True), lambda run: f"「{name}」" + display.status_line(run)[0],
+                     cancellable=True)
 
     def run_cases(self, select: list[str]) -> None:
         """執行案例研究。"""
@@ -277,7 +307,9 @@ class DynamicWorkspaceView(ft.Column):
             self.alert("請先選擇案例。")
             return
         self._submit(f"案例研究 {'、'.join(select)}", lambda: self.session.run_cases(select, reserved=True),
-                     lambda study: "案例研究完成：" + "、".join(f"{o.case.case_id} {o.status}" for o in study.cases))
+                     lambda study: ("案例研究已取消（沒跑到的情境不在結果內；先前完整的研究保留）：" if study.cancelled else "案例研究完成：")
+                     + "、".join(f"{o.case.case_id} {display.CASE_STATUS.get(o.status, o.status)}" for o in study.cases),
+                     cancellable=True)
 
     def run_verification(self) -> None:
         """重算驗證矩陣。"""
@@ -298,13 +330,16 @@ class DynamicWorkspaceView(ft.Column):
 
         def done(trace: Any) -> str:
             info = f"{run.run_id} 第 {index} 步（t = {display.clock(run.result.columns['time_s'][index])}）"
-            self.area("report").set_trace(trace, info)
+            self.area("report").set_trace(trace, info, run.fingerprint)
             return f"已重算 {info} 的完整演算。"
 
         self._submit("單步演算", lambda: self.session.hold(lambda: self.session.service.replay(run, index)[0]), done)
 
     def cancel(self, _e: Any = None) -> None:
         """要求取消（下一個時間步生效）。"""
+        if not (self.running and self.cancellable):
+            self.notify("目前的工作不能中途取消（驗證矩陣、單步演算與匯出需要跑完）。" if self.running else "目前沒有執行中的工作。")
+            return
         self.session.cancel()
         self.notify("已要求取消：下一個時間步停止，已算完的部分會保留並標示有效時間範圍。")
 

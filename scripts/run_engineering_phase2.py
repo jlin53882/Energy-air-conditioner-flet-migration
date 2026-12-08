@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+import shlex
 import sys
 import time
 import tracemalloc
@@ -59,11 +60,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-pdf", action="store_true")
     args = parser.parse_args(argv)
     started = time.perf_counter()
-    command = ("uv run python scripts/run_engineering_phase2.py " + " ".join(argv if argv is not None else sys.argv[1:])).strip()
+    if args.limit_duration is not None and not args.limit_duration > 0:
+        parser.error("--limit-duration 必須大於 0")
+    target = args.output_root / args.run_id
+    if target.exists() and any(target.iterdir()):
+        # 舊檔留在目錄裡會被列入新的產物清冊：不覆寫、不混用，請換 run-id 或先移走舊目錄
+        parser.error(f"輸出目錄已存在且不是空的：{target}（請換 --run-id）")
+    # 重現命令不記錄輸出位置（不影響結果，且絕對路徑可能含使用者名稱）
+    recorded = ["--run-id", args.run_id] + (["--cases", args.cases] if args.cases else []) + (
+        ["--limit-duration", f"{args.limit_duration:g}"] if args.limit_duration is not None else []) + [
+        flag for flag, on in (("--skip-sweeps", args.skip_sweeps), ("--skip-phase1", args.skip_phase1), ("--no-pdf", args.no_pdf)) if on]
+    command = "uv run python scripts/run_engineering_phase2.py " + shlex.join(recorded)
     parameters, case_document, phase1_cases = load_phase2_inputs()
-    service, phase1 = build_dynamic_service(parameters)
     cases = load_case_definitions(case_document)
     select = [c.strip() for c in args.cases.split(",") if c.strip()] or None
+    unknown = sorted(set(select or ()) - {c.case_id for c in cases})
+    if unknown:
+        parser.error(f"沒有這些案例：{', '.join(unknown)}（可用：{', '.join(c.case_id for c in cases)}）")
+    service, phase1 = build_dynamic_service(parameters)
     refs = phase1_reference_points(phase1, phase1_cases, {r for c in cases for r in c.phase1_reference.values()})
 
     def progress(name: str, done: int, total: int) -> None:

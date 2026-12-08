@@ -35,8 +35,10 @@ class ImprovementArea:
             stale = s.is_stale(name)
             summary = snap.summary or {}
             cop = next((c for c in summary.get("metrics", {}).get("cops", []) if c["boundary"] == "系統冷房"), None)
+            partial = "" if summary.get("termination", "completed") == "completed" else (
+                f"部分結果（只到 {display.clock(summary.get('valid_duration_s') or 0.0)}）　")
             info = "尚未執行就存檔（沒有摘要）" if not summary else (
-                f"存檔時的摘要：已知電能 {display.fmt(display.kwh(summary.get('known_electric_j')), 4)} kWh"
+                f"存檔時的摘要：{partial}已知電能 {display.fmt(display.kwh(summary.get('known_electric_j')), 4)} kWh"
                 + (f"、系統冷房整段 COP {display.fmt(cop['value'])}（{display.COP_STATUS.get(cop['status'], cop['status'])}）" if cop else ""))
             tags = (["比較基準"] if name == s.baseline_name else []) + (["舊快照：模型或參數已變更，摘要不代表目前結果"] if stale else [])
             rows.append(ft.Container(
@@ -94,18 +96,20 @@ class ImprovementArea:
         study = s.study
         for o in ([] if study is None else study.cases):
             base = study.runs.get(o.case.baseline) if o.case.baseline else None
-            body.append(text(f"{o.case.case_id}　{o.case.title}（{o.status}）", weight=ft.FontWeight.W_600))
+            body.append(text(f"{o.case.case_id}　{o.case.title}（{display.CASE_STATUS.get(o.status, o.status)}）", weight=ft.FontWeight.W_600))
             body.append(caption(o.case.purpose))
             body += [banner(f"{vid} 執行失敗：{err}", "error") for vid, err in o.errors.items()]
-            body += [caption(f"不適用：{item}") for item in o.case.not_applicable]
-            body += [caption(f"一致性：{line}") for line in o.consistency]
-            rows = [[r.run_id + ("（探索）" if r.run_id in o.case.exploratory else ""), r.result.termination,
+            body += [caption(f"不適用：{display.not_applicable_line(item)}") for item in o.case.not_applicable]
+            if o.consistency:
+                body.append(table(["情境", "第一階段", "項目", "第一階段值", "動態模型值", "單位", "相對差", "判定"],
+                                  display.consistency_rows(o.consistency), [90, 90, 150, 130, 130, 60, 100, 60]))
+            rows = [[r.run_id + ("（探索）" if r.run_id in o.case.exploratory else ""), display.TERMINATION_SHORT.get(r.result.termination, r.result.termination),
                      display.fmt(display.kwh(r.known_electric_j), 5), display.fmt(r.metrics.kwh("Q_cool_useful_w"), 5),
                      display.fmt(r.metrics.kwh("Q_heat_useful_w"), 5), display.fmt(r.metrics.cop["系統冷房"].value, 4),
                      display.COP_STATUS.get(r.metrics.cop["系統冷房"].status, ""), str(r.metrics.starts), display.fmt(r.metrics.run_fraction, 3)]
-                    for r in o.runs]
+                    for r in o.runs.values()]
             body.append(table(["情境", "結束狀態", "已知電能 kWh", "有效冷量 kWh", "有效熱量 kWh", "系統冷房 COP", "邊界", "啟動", "運轉占比"],
-                              rows, [170, 90, 110, 110, 110, 110, 80, 60, 80]))
+                              rows, [170, 110, 110, 110, 110, 110, 80, 60, 80]))
             for cmp in o.comparisons:
                 verdict, ok = display.comparison_verdict(cmp)
                 body.append(banner(verdict, "success" if ok else "warning"))
@@ -114,6 +118,8 @@ class ImprovementArea:
                 body.append(table(["排序", "參數", "掃描區間", "區間依據", "COP 相對變動", "無法排序的原因"],
                                   display.sensitivity_rows(sensitivity_ranking(base, o.sweeps)), [50, 240, 170, 240, 110, 240]))
                 body.append(caption("這是模型對參數的敏感度（一次只改一個參數），不是量測不確定度，也不是機率區間。"))
+        if study is not None and study.cancelled:
+            body.append(banner("這次研究被取消：沒跑到的情境與掃描點不在結果內。", "warning"))
         if study is not None and study.limited_duration_s is not None:
             body.append(banner(f"這次研究把每個情境縮短為 {study.limited_duration_s:g} s，不是完整情境。", "warning"))
         return card("D01–D12 案例研究", *body, icon=ft.Icons.SCIENCE_OUTLINED)

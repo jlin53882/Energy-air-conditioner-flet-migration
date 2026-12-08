@@ -29,7 +29,9 @@ class ReportArea:
         self.selected: int | None = None
         self.trace: Any = None
         self.trace_info = ""
+        self.trace_fingerprint = ""  # 這份演算屬於哪一次執行：草稿改動並重跑後就不再顯示
         self.trace_page = 0
+        self.matrix_page = 0  # 驗證矩陣目前頁碼（選列或存檔後重畫時保留）
         self.step_index = style_text_field(ft.TextField(label="時間步編號（0 起算）", value="4", width=180, dense=True), dense=True)
         self.f_status = style_dropdown(ft.Dropdown(label="核對結論", value=MANUAL_STATES[0], width=180,
                                                    options=[ft.dropdown.Option(x) for x in MANUAL_STATES]))
@@ -61,6 +63,11 @@ class ReportArea:
                    "error" if counts["fail"] else "info"),
             table(["ID", "項目", "檢查", "預期（獨立重算）", "模型", "單位", "狀態", "人工核對"], data, [60, 200, 300, 140, 140, 70, 70, 130],
                   page_size=25, on_select=self._select, row_colors=colors)]
+        matrix = body[-1]
+        if hasattr(matrix, "page_index"):
+            matrix.page_index = min(self.matrix_page, matrix.page_count - 1)
+            matrix._render()
+            self._matrix = matrix
         if self.selected is not None and self.selected < len(rows):
             r = rows[self.selected]
             body.append(ft.Container(content=ft.Column([
@@ -80,6 +87,7 @@ class ReportArea:
 
     def _select(self, index: int) -> None:
         self.selected = index
+        self.matrix_page = getattr(getattr(self, "_matrix", None), "page_index", 0)
         self.view.refresh()
 
     def _save_manual(self) -> None:
@@ -112,7 +120,7 @@ class ReportArea:
                                             primary=True, disabled=v.running),
                     caption(f"可選 0–{run.result.steps - 1}。以同一組狀態、控制輸出與求解初值重算，數值與模擬時逐位元相同。")], wrap=True,
                    spacing=TOKENS.spacing_sm, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
-        if self.trace is not None:
+        if self.trace is not None and self.trace_fingerprint == run.fingerprint:
             steps = list(self.trace.steps)
             pages = max(1, -(-len(steps) // STEP_PAGE))
             self.trace_page = min(self.trace_page, pages - 1)
@@ -123,9 +131,9 @@ class ReportArea:
             body += [step_card(st) for st in steps[start:start + STEP_PAGE]]
         return card("單一時間步的完整演算", *body, icon=ft.Icons.FUNCTIONS)
 
-    def set_trace(self, trace: Any, info: str) -> None:
-        """顯示重算結果。"""
-        self.trace, self.trace_info, self.trace_page = trace, info, 0
+    def set_trace(self, trace: Any, info: str, fingerprint: str) -> None:
+        """顯示重算結果（綁定該次執行的輸入指紋）。"""
+        self.trace, self.trace_info, self.trace_fingerprint, self.trace_page = trace, info, fingerprint, 0
 
     def _page(self, step: int) -> None:
         self.trace_page += step
@@ -143,7 +151,7 @@ class ReportArea:
             button("匯出案例研究報告（五份文件 MD＋PDF、時間序列、圖表、清冊）", lambda _e: v.export_study(), icon=ft.Icons.PICTURE_AS_PDF_OUTLINED,
                    primary=True, disabled=v.running or bool(missing)),
             *[caption(f"尚不能匯出：{m}") for m in missing],
-            caption("報告只包含這次已執行的案例；每份文件與資料檔都帶輸入指紋、模型版本與 git commit。完整 D01–D12 請用："
+            caption("報告只包含這次已執行的案例；每份文件、JSON 資料檔與清冊都帶輸入指紋、模型版本與 git commit（CSV 只有欄位與單位，指紋見同名 JSON）。完整 D01–D12 請用："
                     "uv run python scripts/run_engineering_phase2.py")]
         if v.last_export:
             body.append(text("最近一次匯出", weight=ft.FontWeight.W_600))

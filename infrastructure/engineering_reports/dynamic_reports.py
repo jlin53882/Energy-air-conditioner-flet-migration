@@ -72,19 +72,23 @@ def _figure(ctx: DynamicReportContext, key: str, caption: str) -> str:
     return f"![{caption}]({ctx.figures[key]})"
 
 
+def _cop_text(cop: Any, digits: int = 5) -> str:
+    """整段 COP：未定義（分子或分母不成立）與未知（缺資料）分開標示。"""
+    return "未定義" if cop.status == "undefined" else num(cop.value, digits)
+
+
 def _run_row(run: ScenarioRun, label: str) -> list[Any]:
     m, r = run.metrics, run.result
-    events = [e.code for e in r.events]
     return [run.run_id, label, TERMINATION_LABELS[r.termination], f"{r.valid_duration_s / 60:.0f} / {r.requested_duration_s / 60:.0f}",
             _kwh(run.known_electric_j), _kwh(m.energies_j.get("Q_cool_useful_w")), _kwh(m.energies_j.get("Q_heat_useful_w")),
-            num(m.cop["循環"].value, 5), num(m.cop["系統冷房"].value, 5), num(m.cop["雙效"].value, 5), m.starts,
-            f"{m.run_fraction:.3f}", events.count("limit_stop"),
+            _cop_text(m.cop["循環"]), _cop_text(m.cop["系統冷房"]), _cop_text(m.cop["雙效"]), m.starts,
+            f"{m.run_fraction:.3f}", f"{m.limit_events}（{m.limit_hold_fraction:.0%}）",
             "—" if "time_to_setpoint_s" not in m.service else ("未達" if m.service["time_to_setpoint_s"] is None else f"{m.service['time_to_setpoint_s'] / 60:.1f}"),
             "—" if "room_final_k" not in m.service else c(m.service["room_final_k"], 2)]
 
 
 RUN_HEADERS = ["情境", "說明", "終止原因", "有效／要求（分）", "已知電能 kWh", "有效冷量 kWh", "有效熱量 kWh", "循環 COP", "系統冷房 COP",
-               "雙效 COP", "啟動次數", "運轉占比", "限制停機次數", "達設定時間（分）", "期末室溫 °C"]
+               "雙效 COP", "啟動次數", "運轉占比", "模型限制事件（因限制停機的時間占比）", "達設定時間（分）", "期末室溫 °C"]
 
 
 # ====================================================================== 1 模型與拓樸
@@ -226,12 +230,13 @@ def verification_report(ctx: DynamicReportContext) -> str:
                         f"{num(r.abs_error, 3)}／{num(r.rel_error, 3)}" if r.status != "pending" else "—", r.tolerance_basis, r.independence,
                         VER_STATUS[r.status] + (f"：{r.reason}" if r.reason else ""), manual(r).get("status", "未核對")] for r in group]), ""]
     out += ["## 5. 時間步長與能量平衡", "",
-            "預設步長 30 s。DV12 以 60、30、15 s 各跑同一段連續運轉：差距比接近二階法的理論值 0.25；含啟停事件的長時間執行，"
-            "水桶與房間的能量平衡殘差在浮點誤差內。啟停事件的時間解析度就是時間步長（事件只發生在步與步之間）。", "",
+            _convergence_text(rows), "",
             "## 6. 各情境的終止原因與控制事件", "",
-            table(["情境", "終止原因", "有效時間 s", "啟動", "一般停機", "限制停機", "流路切換", "需求衝突", "FCU 開關", "適用性說明（累計秒數）"],
+            table(["情境", "終止原因", "有效時間 s", "啟動", "一般停機", "限制停機", "啟動不成立（限制）", "流路切換", "需求衝突", "FCU 開關", "適用性說明（累計秒數）"],
                   [_event_row(run) for run in ctx.study.runs.values()]), "",
-            "「限制停機」次數多的情境表示運轉點反覆碰到模型限制（多半是冷房排熱模式的冷凝溫度達 60 °C）。"
+            "模型限制以每一步步初的運轉點判斷，超限的運轉點不被接受：運轉中超限記為「限制停機」，啟動當下就超限記為「啟動不成立」"
+            "（不計入啟動次數），之後每隔最短停機時間重試。這兩種事件多的情境，表示在該組假設下系統大部分時間無法在限制內運轉"
+            "（多半是冷房排熱模式的冷凝溫度達 60 °C）：耗電低是因為停著，不是效率好。"
             "這是模型在該組假設下的結果，不代表實機會如此運轉，也不代表限制值能保護設備。", "",
             "## 7. 資料格式", "",
             f"- 時間基準：{TIME_BASIS}。", f"- 缺值語意：{MISSING_SEMANTICS}。",
@@ -243,7 +248,7 @@ def _event_row(run: ScenarioRun) -> list[Any]:
     codes = [e.code for e in run.result.events]
     notes = "；".join(f"{k}（{v:g} s）" for k, v in sorted(run.result.notes.items(), key=lambda kv: -kv[1])[:4]) or "—"
     return [run.run_id, TERMINATION_LABELS[run.result.termination], f"{run.result.valid_duration_s:g}", codes.count("start"),
-            codes.count("stop"), codes.count("limit_stop"), codes.count("mode"), codes.count("no_valid_mode"),
+            codes.count("stop"), codes.count("limit_stop"), codes.count("limit_blocked"), codes.count("mode"), codes.count("no_valid_mode"),
             codes.count("fcu_on") + codes.count("fcu_off"), notes]
 
 
@@ -253,7 +258,7 @@ def performance_study(ctx: DynamicReportContext) -> str:
     out = _header(ctx, "性能改善及情境比較研究報告（第二階段）")
     out += ["## 1. 怎麼讀這份報告", "",
             "- 所有差異都是模型在同一組假設下的理論差異，不是實機節能量。",
-            "- 系統冷房 COP 的分母不含 FCU 風機與室外風機（功率未知），一律是**部分邊界**；泵功率用情境功率因數 0.85。",
+            "- 系統冷房 COP 的分母不含 FCU 風機、室外風機與其他用電（控制器、待機、變頻器損失；功率未知），一律是**部分邊界**；泵實功率是假設值（量測的視在功率 × 情境功率因數 0.85，熱水泵沒有量測、沿用冰水泵資料）。",
             f"- 「可直接比較」的條件：模型版本、冷媒、FCU 模型、外界與負載時間表、初始狀態、模擬時間、控制服務目標、缺項都相同，雙方都跑完，"
             f"室溫服務品質相近，而且水桶期末儲能差不超過基準有效能量的 {STORAGE_FAIRNESS_FRACTION:.0%}。不符合的仍列出數值，但標明原因、不排名。",
             "- 水桶與房間的期末儲能差一律揭露：只比耗電會把「少存了冷量」誤當成省電。", "",
@@ -296,7 +301,8 @@ def performance_study(ctx: DynamicReportContext) -> str:
                 out += [f"**{cmp.other_id} 對 {cmp.base_id}** — {verdict}", "",
                         table(["指標", "單位", "基準", "方案", "差值", "相對差", "備註"],
                               [[r["label"], r["unit"], num(r["base"], 6), num(r["other"], 6), num(r["delta"], 4),
-                                "—" if r["relative"] is None else f"{r['relative']:+.2%}", r["note"]] for r in cmp.rows]), ""]
+                                "—（不可比）" if not cmp.comparable else "—" if r["relative"] is None else f"{r['relative']:+.2%}",
+                                r["note"]] for r in cmp.rows]), ""]
                 for text in cmp.disclosures:
                     out += [f"- 揭露：{text}"]
                 out += [""]
@@ -305,11 +311,11 @@ def performance_study(ctx: DynamicReportContext) -> str:
             ranking = sensitivity_ranking(base, o.sweeps)
             out += ["單參數掃描（一次只改一個參數，其餘與基準相同）：", "",
                     table(["排序", "參數", "掃描值", "區間依據", "系統冷房 COP（兩端）", "COP 變動幅度", "已知電能變動", "有效冷量變動", "啟動次數（兩端）",
-                           "限制停機（兩端）", "未完成"],
+                           "模型限制事件（兩端；括號為停機時間占比）", "未完成或不列入排序的原因"],
                           [_sweep_row(r, o) for r in ranking]), "",
                     "排序依系統冷房整段 COP 在掃描區間內的相對變動幅度。這是模型對參數的敏感度，掃描區間是研究區間，不是信賴區間，"
-                    "也沒有假設任何機率分布。某一端若使運轉點反覆碰到模型限制（限制停機次數大），該參數的 COP 變動含「跑不起來」的效應，"
-                    "要連同限制停機次數一起看。", "", _figure(ctx, "sensitivity", "單參數掃描敏感度"), ""]
+                    "也沒有假設任何機率分布。某一端若使系統因模型限制而停機的時間占比與基準相差超過 5 個百分點，"
+                    "該參數的指標差異反映的是「有沒有跨過限制」，不是參數的連續影響：這種參數不列入排序，原因寫在「未完成」欄。", "", _figure(ctx, "sensitivity", "單參數掃描敏感度"), ""]
         for n in case.not_applicable:
             out += [f"- **不適用／未耦合：{n['item']}** — {n['reason']} 需要的資料：{n['needs']}。"]
         out += [""]
@@ -328,7 +334,7 @@ def performance_study(ctx: DynamicReportContext) -> str:
 def _sweep_row(r: Mapping[str, Any], outcome: Any) -> list[Any]:
     spans = r["spans"]
     sweep = next(s for s in outcome.sweeps if s.target == r["target"])
-    limits = [("—" if p.run is None else sum(1 for e in p.run.result.events if e.code == "limit_stop")) for p in sweep.points]
+    limits = [("—" if p.run is None else f"{p.run.metrics.limit_events}（{p.run.metrics.limit_hold_fraction:.0%}）") for p in sweep.points]
 
     def rel(key: str) -> str:
         v = spans[key]["relative"]
@@ -350,7 +356,10 @@ def _candidate_row(ctx: DynamicReportContext, item: tuple[str, str, str, str, st
     except StopIteration:
         return [case_id, name, reason, limits, "本次未執行", needs]
     texts = []
+    exploratory = "（探索）" in name  # 候選分成「已確認範圍內」與「探索」：各自只列對應的變體
     for cmp in outcome.comparisons:
+        if (cmp.other_id in outcome.case.exploratory) != exploratory:
+            continue
         run = ctx.study.runs.get(cmp.other_id)
         base = ctx.study.runs.get(cmp.base_id)
         if run is None or base is None:
@@ -360,8 +369,21 @@ def _candidate_row(ctx: DynamicReportContext, item: tuple[str, str, str, str, st
             continue
         e0, e1 = run_metric(base, "known_electric_kwh"), run_metric(run, "known_electric_kwh")
         c0, c1 = run_metric(base, "cop_system_cooling"), run_metric(run, "cop_system_cooling")
-        texts.append(f"{cmp.other_id}：已知電能 {e1 - e0:+.3f} kWh、系統冷房 COP {num(c0, 4)} → {num(c1, 4)}、啟動 {base.metrics.starts} → {run.metrics.starts}")
+        texts.append(f"{cmp.other_id}{'（探索情境，不是設備允許的策略）' if exploratory else ''}：已知電能 {e1 - e0:+.3f} kWh、"
+                     f"系統冷房 COP {num(c0, 4)} → {num(c1, 4)}、啟動 {base.metrics.starts} → {run.metrics.starts}")
     return [case_id, name, reason, limits, "；".join(texts) or "—", needs]
+
+
+def _convergence_text(rows: Any) -> str:
+    """時間步長與能量平衡一節的結論：依 DV12 各列的實際結果寫，不是固定文字。"""
+    group = [r for r in rows if r.verification_id == "DV12"]
+    detail = "；".join(f"{r.check}：模型 {num(r.model, 6)}、期望 {num(r.expected, 6)} {r.unit}（{VER_STATUS[r.status]}）" for r in group)
+    if group and all(r.status == "pass" for r in group):
+        head = "預設步長 30 s。DV12 以不同步長各跑同一段連續運轉，並檢查含啟停事件的長時間執行的能量平衡，各列都在事前定義的容許值內。"
+    else:
+        head = "預設步長 30 s。**DV12 有未通過或待驗證的列（或這次沒有 DV12 結果）：時間步收斂與能量平衡在這次執行中沒有成立，不可引用。**"
+    return (f"{head}{' ' + detail + '。' if detail else ''}啟停與模型限制事件的時間解析度就是時間步長（事件只發生在步與步之間）；"
+            "模型限制以步初運轉點判斷，超限的運轉點不被接受，所以結果不隨步長改變。")
 
 
 # ====================================================================== 5 文獻、假設與第三階段
