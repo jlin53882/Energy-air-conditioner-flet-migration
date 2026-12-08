@@ -144,3 +144,68 @@ def test_trial_finishing_after_a_case_switch_is_silent(make_session):
     s.run_fn = lambda *a: (_ for _ in ()).throw(ValueError("舊工作失敗"))
     held.finish()
     assert view.message.value == "新案例" and not tab.trials
+
+
+class BrokenRunner:
+    def submit(self, work, on_done):
+        raise RuntimeError("無法排程")
+
+
+def test_cancelled_studies_are_discarded(make_session):
+    s = make_session()
+    s.studies_fn = lambda _p, _c05: {"compressor_fit": None, "ua": None}
+    view = _view(s)
+    view.select("analysis")
+    tab = view.tabs["analysis"]
+    tab._select_group("assumption")
+    held = HeldRunner()
+    view.ctx.runner = held
+    tab._run_studies()
+    view.cancel(None)
+    held.finish()
+    assert s.busy_kind == "" and s.peek_cached("studies", ("C05",)) is None
+    assert "已取消" in view.message.value and "計算研究" in _texts(tab.root)
+
+
+def test_studies_slot_is_released_when_submission_fails(make_session):
+    s = make_session()
+    s.studies_fn = lambda _p, _c05: {}
+    view = _view(s)
+    view.select("analysis")
+    tab = view.tabs["analysis"]
+    tab._select_group("assumption")
+    view.ctx.runner = BrokenRunner()
+    tab._run_studies()
+    assert s.busy_kind == "" and not tab.studies_loading
+
+
+def test_draft_from_an_older_file_must_be_confirmed_before_overwriting(make_session):
+    s = make_session(real=True)
+    s.run()
+    row = next(t for t in s.manual_guide() if t.topic.topic_id == "G03").comparisons[0]["row"]
+    s.set_manual_draft(row, manual_result="1", reviewer="舊草稿")
+    _record_elsewhere(s, row)
+    for draft in s.manual_drafts.values():  # 模擬修正前版本寫出的檔案
+        draft.pop("superseded")
+        draft.pop("tracked")
+    s.save()
+    assert s.load(s.case_key)
+    s.run()
+    assert s.manual_draft(row)["stale"]
+
+
+def test_scan_figure_submission_failure_does_not_stay_drawing(make_session):
+    s = make_session()
+    s.scan_figure_fn = lambda *a, **k: None
+    view = _view(s)
+    view.edit_parameter(ETA)
+    tab = view.tabs["whatif"]
+    tab.section = "scan"
+    tab.touch()
+    panel = tab.scan
+    panel.start, panel.stop, panel.points = "0.6", "0.7", "2"
+    panel.run()
+    view.ctx.runner = BrokenRunner()
+    panel.images.clear()
+    tab.touch()
+    assert not panel.drawing and "圖表產生失敗" in _texts(tab.root)

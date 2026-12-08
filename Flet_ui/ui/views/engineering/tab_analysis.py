@@ -137,19 +137,23 @@ class AnalysisTab(EngineeringTab):
         self.studies_loading, version = True, s.result_version
 
         def done(outcome: Any) -> None:
-            s.release_aux(job)
+            usable = s.release_aux(job)
             if job.workspace_id != s.workspace_id:
                 return
             self.studies_loading = False
+            if not usable:
+                self.ctx.notify("研究計算已取消，結果丟棄。")
+                self.touch()
+                return
             self.studies_tried = version  # 記下嘗試過的結果版本（沒有產出時顯示原因，不重複送出）
             self.studies_error = f"{type(outcome.error).__name__}: {outcome.error}" if outcome.error is not None else ""
             if outcome.error is not None:
                 self.ctx.notify(f"研究計算失敗：{self.studies_error}")
             self.touch()
 
-        self.touch()
         try:
-            self.ctx.runner.submit(s.engineering_studies, done)
+            self.touch()
+            self.ctx.runner.submit(lambda: s.engineering_studies(lambda: job.cancelled), done)
         except Exception as exc:  # noqa: BLE001 - 無法送出時釋放計算槽並顯示原因
             s.release_aux(job)
             self.studies_loading = False

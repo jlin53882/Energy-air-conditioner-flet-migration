@@ -223,7 +223,8 @@ class SessionStateMixin:
         old = self.manual_drafts.get(key, {})
         previous = old.get("fingerprint")
         # 草稿依舊結果填寫時，改任何欄位都不能讓它變成「目前結果的草稿」；要經 confirm_manual_draft
-        self.manual_drafts[key] = {**values, "fingerprint": previous if previous not in (None, current) else current}
+        self.manual_drafts[key] = {**values, "fingerprint": previous if previous not in (None, current) else current,
+                                   "tracked": "1"}
         if old.get("superseded"):
             self.manual_drafts[key]["superseded"] = old["superseded"]
 
@@ -239,6 +240,7 @@ class SessionStateMixin:
         if draft is not None:
             draft["fingerprint"] = self.row_fingerprint(row)
             draft.pop("superseded", None)
+            draft["tracked"] = "1"
 
     def clear_manual_draft(self, row: VerificationRow) -> None:
         """移除草稿。

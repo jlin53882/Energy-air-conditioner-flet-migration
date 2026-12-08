@@ -262,7 +262,11 @@ class ScanPanel:
             if not submitting[0]:  # 同步執行器在本次重繪內就完成，不需再重建
                 tab.touch()
 
-        tab.ctx.runner.submit(lambda: draw(*args, **extra), done)
+        try:
+            tab.ctx.runner.submit(lambda: draw(*args, **extra), done)
+        except Exception as exc:  # noqa: BLE001 - 無法送出時復位，表格與原因仍可看
+            self.drawing.discard(key)
+            self.images[key], self.image_errors[key] = None, str(exc)
         submitting[0] = False
 
     def _set_metric(self, value: str) -> None:

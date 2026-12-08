@@ -714,15 +714,28 @@ class EngineeringSession(SessionStateMixin):
         if mode in DISPLAY_MODES:
             self.display_mode = str(mode)
 
-    def engineering_studies(self) -> dict[str, Any] | None:
+    def engineering_studies(self, cancelled: Callable[[], bool] | None = None) -> dict[str, Any] | None:
         """壓縮機類比效率擬合與 UA 研究（依 C05 有效結果快取；C05 失效時 None）。
 
+參數：
+            cancelled: 取消查詢；研究本身無法中途中斷，取消後的結果不寫入快取。
+
 回傳：
-            dict 或 None。"""
+            dict 或 None。
+
+引發：
+            RuntimeError：已取消。"""
         if self.studies_fn is None:
             return None
         fn = self.studies_fn
-        return self.cached("studies", ("C05",), lambda snap: fn(snap.params, snap["C05"].results))
+
+        def build(snap: Any) -> Any:
+            value = None if cancelled and cancelled() else fn(snap.params, snap["C05"].results)
+            if cancelled and cancelled():
+                raise RuntimeError("研究已取消")  # 例外讓 cached() 不保存
+            return value
+
+        return self.cached("studies", ("C05",), build)
 
     def interpretation_bundle(self) -> dict[str, Any]:
         """目前有效結果的工程解讀（快取依各案例依賴指紋；結果失效即重算，不呼叫模型）。
@@ -1148,6 +1161,10 @@ class EngineeringSession(SessionStateMixin):
         self._restore_baselines(doc.get("comparison_baselines"))
         drafts = doc.get("manual_drafts")
         self.manual_drafts = {str(k): dict(v) for k, v in drafts.items() if isinstance(v, dict)} if isinstance(drafts, dict) else {}
+        for key, draft in self.manual_drafts.items():
+            # 舊存檔的草稿沒有追蹤標記，無法知道它是否早於同一列的紀錄：要求重新確認後才能覆寫
+            if not draft.get("tracked") and key in self.manual.records:
+                draft["superseded"] = "1"
         self._owned_key = key
         saved_at = doc.get("saved_at")
         self.mark_clean(str(saved_at) if saved_at else "時間未記錄（舊格式）")
