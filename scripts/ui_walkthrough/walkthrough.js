@@ -5,6 +5,8 @@
 //   UI_PORT=8551 UI_SHOTS_DIR=ui_shots UI_TIMING_LOG=ui_timing.log UI_VIEWPORT=1366x768 node scripts/ui_walkthrough/walkthrough.js
 // 選用：PLAYWRIGHT_PATH（playwright 模組位置）、CHROMIUM_PATH（瀏覽器執行檔）。
 // 輸出：UI_SHOTS_DIR 內的截圖與 walkthrough.json（步驟結果、耗時、瀏覽器錯誤）。任何步驟失敗時結束碼為 1。
+// 瀏覽器分頁崩潰時立即停止、結束碼 2（不自動重試）；要看 Chromium 的錯誤輸出加上 DEBUG=pw:browser。
+// 預設以 --disable-gpu 執行（曾觀察到 GPU 行程記憶體存取違規 0xC0000005 後分頁崩潰）；UI_GPU=1 改用硬體 GPU。
 // 耗時為瀏覽器端從點擊到目標文字出現（150 ms 輪詢）；伺服器端 select／run 耗時另見 UI_TIMING_LOG。
 // 限制：可選取的靜態文字不在 Flutter web 的語意樹中，腳本只能以按鈕、欄位標籤等控制項判斷步驟是否完成；
 //       數值、狀態文字與版面請看截圖。
@@ -53,8 +55,17 @@ async function click(t, exact = false) { const b = await locate(t, exact); await
 async function type(label, value) { await click(label); await page.keyboard.press('Control+a'); await page.keyboard.type(value, { delay: 40 }); await wait(500); }
 async function shot(name) { await page.mouse.move(W - 3, H - 3); await wait(400); await page.screenshot({ path: `${OUT}${W}_${name}.png` }); }
 async function goTab(key) { await top(); for (const label of AREA[key]) { await click(label); await wait(400); } await wait(600); }
+let crashed = false;
+function abortOnCrash(name) {
+  result.steps[name] = 'FAIL: 瀏覽器分頁崩潰';
+  result.browser_crashed = name;
+  fs.writeFileSync(`${OUT}${W}_walkthrough.json`, JSON.stringify(result, null, 1));
+  console.log(JSON.stringify(result));
+  process.exit(2);
+}
 async function step(name, fn) {
-  try { await fn(); result.steps[name] = 'ok'; } catch (e) {
+  try { await fn(); if (crashed) abortOnCrash(name); result.steps[name] = 'ok'; } catch (e) {
+    if (crashed || /crashed|has been closed/i.test(e.message)) abortOnCrash(name);
     result.steps[name] = 'FAIL: ' + e.message;
     await shot('ERR_' + name).catch(() => {});
     await page.keyboard.press('Escape').catch(() => {});
@@ -82,8 +93,12 @@ async function openEngineering() {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  const options = { args: process.env.UI_GPU === '1' ? [] : ['--disable-gpu'] };
+  if (process.env.CHROMIUM_PATH) options.executablePath = process.env.CHROMIUM_PATH;
+  result.browser_args = options.args;
+  const browser = await chromium.launch(options);
   page = await browser.newPage({ viewport: { width: W, height: H } });
+  page.on('crash', () => { crashed = true; });
   page.on('console', m => { if (m.type() === 'error') result.errors.push(m.text().slice(0, 200)); });
   page.on('pageerror', e => result.errors.push('pageerror ' + e.message.slice(0, 200)));
 

@@ -8,6 +8,7 @@
 # activation 協定）自行處理。
 
 import logging
+import os
 
 import flet as ft
 
@@ -281,5 +282,17 @@ def main(page: ft.Page) -> None:
     engineering_view.guard_window_close(page, lambda: shell.navigate("engineering_phase1"))
 
 
+def prefer_canvaskit() -> None:
+    """網頁模式固定使用 CanvasKit 渲染器（桌面視窗不受影響）。
+
+Flet 的 ``AUTO`` 在 Chromium 上會選 skwasm；走查時曾遇到分頁崩潰與 WebAssembly ``unreachable``。CanvasKit 是 Flet 網頁版的
+預設渲染器。環境變數 ``FLET_WEB_RENDERER`` 已設定時以它為準。
+
+回傳：
+    無。"""
+    os.environ.setdefault("FLET_WEB_RENDERER", ft.WebRenderer.CANVAS_KIT.value)
+
+
 if __name__ == "__main__":
+    prefer_canvaskit()
     ft.run(main)

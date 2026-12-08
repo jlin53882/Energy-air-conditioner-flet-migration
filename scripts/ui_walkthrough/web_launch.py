@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import flet as ft  # noqa: E402
 
-from Flet_ui.flet_app import main  # noqa: E402
+from Flet_ui.flet_app import main, prefer_canvaskit  # noqa: E402
 
 HANDLER = logging.FileHandler(os.environ.get("UI_TIMING_LOG", "ui_timing.log"), mode="a", encoding="utf-8")
 HANDLER.setFormatter(logging.Formatter("%(created).3f %(message)s"))
@@ -33,4 +33,5 @@ def wrapped(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
+    prefer_canvaskit()
     ft.run(wrapped, view=ft.AppView.WEB_BROWSER, port=int(os.environ.get("UI_PORT", "8551")), host="127.0.0.1")
