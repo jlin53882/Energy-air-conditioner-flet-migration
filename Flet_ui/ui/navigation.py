@@ -85,6 +85,10 @@ ROUTES = (
         description="依海拔繪製濕空氣線圖，標示多個狀態點並列出完整性質。",
     ),
     WorkspaceRoute(
+        "engineering_phase1", "工程建模與驗證", "工程模型", "ENGINEERING_OUTLINED",
+        description="雙效熱泵第一階段：依總覽、參數試算、系統細節、驗證、研究與報告五個任務區組織（理論模型，非實機認證）。",
+    ),
+    WorkspaceRoute(
         "unit_converter", "單位換算", "工具", "SWAP_HORIZ",
         description="壓力、溫度、溫差、冷凍能力（RT、kcal/h）、風量等常用單位即時換算。",
     ),

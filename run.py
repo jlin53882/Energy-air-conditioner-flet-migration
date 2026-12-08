@@ -6,7 +6,7 @@ Telegram bot 仍是獨立套件，但此 launcher 刻意
 
 import flet as ft
 
-from Flet_ui.flet_app import main as flet_main
+from Flet_ui.flet_app import main as flet_main, prefer_canvaskit
 from infrastructure.logging import logger, setup_logging
 
 
@@ -17,6 +17,7 @@ def main() -> None:
     無。"""
     setup_logging()
     logger.info("應用程式啟動...")
+    prefer_canvaskit()
     ft.run(flet_main)
 
 

@@ -8,6 +8,7 @@
 # activation 協定）自行處理。
 
 import logging
+import os
 
 import flet as ft
 
@@ -30,6 +31,8 @@ from .ui.views.air_process_view import AirProcessView
 from .ui.views.psychrometric_chart_view import PsychrometricChartView
 from .ui.views.thermo_diagram_view import ThermoDiagramView
 from .ui.views.unit_converter_view import UnitConverterView
+from .ui.views.engineering import EngineeringWorkspaceView
+from .engineering.composition import build_session
 from .ui_components.analysis_modules.air_load_module import AirLoadModule
 from .ui_components.analysis_modules.batch_module import BatchModule
 from .ui_components.analysis_modules.hvac_compressor_module import CompressorModule
@@ -229,6 +232,7 @@ def main(page: ft.Page) -> None:
         total_analyses=sum(analysis_counts.values()),
         on_fluid=choose_fluid,
     )
+    engineering_view = EngineeringWorkspaceView(build_session(workspace_store), runner=FletCalculationRunner(page))
     views = {
         "home": home_view,
         "state_library": state_library_view,
@@ -247,6 +251,9 @@ def main(page: ft.Page) -> None:
         "ts_chart": diagram_view,
         "psychrometric_chart": psychrometric_chart_view,
         "unit_converter": UnitConverterView(unit_converter),
+        # 第一階段「工程建模與驗證」：單一側欄入口，內含八個按需建立的分頁；與命令列入口共用同一組合根，
+        # 計算在背景執行緒進行。第二階段「動態模擬與性能改善」將是另一個主頁面，共用同一組服務。
+        "engineering_phase1": engineering_view,
     }
 
     def on_unit_system_change(unit_system: str) -> None:
@@ -271,7 +278,21 @@ def main(page: ft.Page) -> None:
     shell_ref["shell"] = shell
     page.add(shell)
     page.update()
+    # 桌面模式：關閉視窗前保護工程頁未儲存的內容（網頁模式的分頁關閉無法攔截）。
+    engineering_view.guard_window_close(page, lambda: shell.navigate("engineering_phase1"))
+
+
+def prefer_canvaskit() -> None:
+    """網頁模式固定使用 CanvasKit 渲染器（桌面視窗不受影響）。
+
+Flet 的 ``AUTO`` 在 Chromium 上會選 skwasm；走查時曾遇到分頁崩潰與 WebAssembly ``unreachable``。CanvasKit 是 Flet 網頁版的
+預設渲染器。環境變數 ``FLET_WEB_RENDERER`` 已設定時以它為準。
+
+回傳：
+    無。"""
+    os.environ.setdefault("FLET_WEB_RENDERER", ft.WebRenderer.CANVAS_KIT.value)
 
 
 if __name__ == "__main__":
+    prefer_canvaskit()
     ft.run(main)

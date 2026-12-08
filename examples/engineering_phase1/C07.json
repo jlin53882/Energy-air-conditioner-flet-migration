@@ -1,0 +1,19 @@
+{
+ "schema_version": "engineering-case/1.0",
+ "settings": {
+  "fluid": "R410A",
+  "reference_state": "ASHRAE",
+  "altitude_m": 0.0
+ },
+ "case_id": "C07",
+ "name": "敏感度分析",
+ "case_kind": "theoretical_demo",
+ "model_mode": "sensitivity",
+ "base_operating_point": "C05-WQ",
+ "base_design_point": "C01-D",
+ "parameters": [],
+ "bindings": {},
+ "notes": [
+  "掃描範圍為研究掃描區間，不是信賴區間；共同運轉點與指定設計點分開掃描。"
+ ]
+}

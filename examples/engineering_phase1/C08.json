@@ -1,0 +1,18 @@
+{
+ "schema_version": "engineering-case/1.0",
+ "settings": {
+  "fluid": "R410A",
+  "reference_state": "ASHRAE",
+  "altitude_m": 0.0
+ },
+ "case_id": "C08",
+ "name": "歷史資料比對及缺值",
+ "case_kind": "historical",
+ "model_mode": "historical",
+ "parameters": [],
+ "bindings": {},
+ "notes": [
+  "所有歷史值為 PR #17 文件中的二手轉錄，原始報告未取得、未獨立核對。",
+  "以同一額定點反推再重現額定點只算校正，不算驗證。"
+ ]
+}

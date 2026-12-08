@@ -1,0 +1,44 @@
+{
+ "schema_version": "engineering-case/1.0",
+ "settings": {
+  "fluid": "R410A",
+  "reference_state": "ASHRAE",
+  "altitude_m": 0.0
+ },
+ "case_id": "C01",
+ "name": "R410A 指定設計點循環",
+ "case_kind": "theoretical_demo",
+ "model_mode": "design_point",
+ "variants": [
+  {
+   "variant_id": "C01-H",
+   "label": "歷史候選設計點（二手歷史 Te/Tc/SH/SC/ṁ＋文獻類比 η_is）",
+   "kind_note": "Te/Tc/SH/SC/ṁ 為二手歷史候選；η_is 為文獻類比推估（相似壓縮機，非本機性能）。不是完整歷史實測。",
+   "bindings": {
+    "Te": "P.CYC.TE_HIST",
+    "Tc": "P.CYC.TC_HIST",
+    "SH": "P.CYC.SH_HIST",
+    "SC": "P.CYC.SC_HIST",
+    "eta_is": "P.CMP.ETA_IS_DEMO",
+    "m_r": "P.CYC.MDOT_HIST"
+   }
+  },
+  {
+   "variant_id": "C01-D",
+   "label": "理論示範變體（示範 SH＋文獻類比 η_is）",
+   "kind_note": "SH/SC 改用示範假設；全部假設逐項列於參數表。",
+   "bindings": {
+    "Te": "P.CYC.TE_HIST",
+    "Tc": "P.CYC.TC_HIST",
+    "SH": "P.CYC.SH_DEMO",
+    "SC": "P.CYC.SC_DEMO",
+    "eta_is": "P.CMP.ETA_IS_DEMO",
+    "m_r": "P.CYC.MDOT_HIST"
+   }
+  }
+ ],
+ "parameters": [],
+ "notes": [
+  "指定 Te/Tc 只驗證熱力學計算，不代表設備匹配。"
+ ]
+}

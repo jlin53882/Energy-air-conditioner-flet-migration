@@ -30,3 +30,10 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 第一階段工程模型執行輸出（參考執行另存於 docs/engineering_phase1/reference_run）
+/outputs/
+
+# 參考執行與 UI 截圖不入版控（以執行腳本重新產生；交付時另行打包）
+/docs/engineering_phase1/reference_run/
+/docs/engineering_phase1/ui_screenshots/

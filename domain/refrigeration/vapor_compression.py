@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from domain.state_points import StateSource, ThermoStatePoint, enthalpy_difference
 from domain.thermodynamics.reference_state import ReferenceStatePolicy, normalize_reference_state_policy
@@ -20,9 +21,24 @@ from domain.thermodynamics.reference_state import ReferenceStatePolicy, normaliz
 from .states import ThermodynamicStateProvider, query_state
 
 
+class CycleRecorder(Protocol):
+    """選用的演算紀錄掛鉤：求解器每算出一個關係式結果就回報一次（值為求解器實際計算值）。
+
+    ``relation`` 為穩定鍵（例如 ``h2``、``q_e``），``inputs`` 為該關係式實際使用的輸入。
+    掛鉤只記錄，不得修改數值；不提供時求解行為完全不變。
+    """
+
+    def relation(self, relation: str, value: float, **inputs: float) -> None: ...
+
+
 @dataclass(frozen=True)
 class VaporCompressionInputs:
-    """蒸氣壓縮循環的設計條件。refrigeration_capacity_w 未提供時只回傳單位質量結果。"""
+    """蒸氣壓縮循環的設計條件。
+
+    系統量的獨立輸入只能擇一：``refrigeration_capacity_w``（冷凍能力）或 ``mass_flow_kg_s``
+    （冷媒質量流率）；兩者都未提供時只回傳單位質量結果，兩者同時提供時視為輸入錯誤
+    （避免不一致地同時鎖定）。
+    """
 
     fluid: str
     evaporating_temperature_k: float
@@ -31,6 +47,7 @@ class VaporCompressionInputs:
     subcooling_k: float = 0.0
     isentropic_efficiency: float = 1.0
     refrigeration_capacity_w: float | None = None
+    mass_flow_kg_s: float | None = None
     # 必填且只能以關鍵字指定：基準由呼叫端（application 層 resolver）解析後傳入，domain 不自行假設。
     reference_state: ReferenceStatePolicy | str = field(kw_only=True)
 
@@ -93,16 +110,23 @@ def _validate(inputs: VaporCompressionInputs) -> None:
         raise ValueError("壓縮機等熵效率必須介於 0–100%。")
     if inputs.refrigeration_capacity_w is not None and inputs.refrigeration_capacity_w <= 0:
         raise ValueError("冷凍能力必須大於 0。")
+    if inputs.mass_flow_kg_s is not None and inputs.mass_flow_kg_s <= 0:
+        raise ValueError("冷媒質量流率必須大於 0。")
+    if inputs.refrigeration_capacity_w is not None and inputs.mass_flow_kg_s is not None:
+        raise ValueError("冷凍能力與冷媒質量流率只能擇一作為獨立輸入。")
 
 
 def solve_vapor_compression_cycle(
-    provider: ThermodynamicStateProvider, inputs: VaporCompressionInputs
+    provider: ThermodynamicStateProvider,
+    inputs: VaporCompressionInputs,
+    recorder: CycleRecorder | None = None,
 ) -> VaporCompressionResult:
     """求解單級蒸氣壓縮循環。
 
 參數：
     provider: canonical SI 狀態服務。
     inputs: 循環設計條件。
+    recorder: 選用的演算紀錄掛鉤（只記錄實際計算值，不改變結果）。
 
 回傳：
     循環結果。
@@ -136,12 +160,16 @@ def solve_vapor_compression_cycle(
     s2s = state([("P", p_cond), ("S", float(s1["S"]))], "等熵壓縮出口")
     h1 = float(s1["H"])
     h2 = h1 + (float(s2s["H"]) - h1) / inputs.isentropic_efficiency
+    if recorder is not None:
+        recorder.relation("h2", h2, h1=h1, h2s=float(s2s["H"]), eta_is=inputs.isentropic_efficiency)
     s2 = state([("P", p_cond), ("H", h2)], "壓縮機出口")
     if inputs.subcooling_k > 0:
         s3 = state([("P", p_cond), ("T", float(cond_bubble["T"]) - inputs.subcooling_k)], "冷凝器出口")
     else:
         s3 = cond_bubble
     h3 = float(s3["H"])
+    if recorder is not None:
+        recorder.relation("h4", h3, h3=h3)
     s4 = state([("P", p_evap), ("H", h3)], "蒸發器入口")
 
     resolved_policy = normalize_reference_state_policy(policy)
@@ -174,17 +202,38 @@ def solve_vapor_compression_cycle(
     heat_rejection = enthalpy_difference(states["2"], states["3"])
     if refrigerating_effect <= 0 or compressor_work <= 0:
         raise ValueError("此條件無法形成有效的冷凍循環，請確認溫度與過熱／過冷設定。")
+    if recorder is not None:
+        # 求解器以 h1 − h3 計算冷凍效果（h4 = h3，等焓節流），紀錄沿用相同輸入。
+        recorder.relation("q_e", refrigerating_effect, h1=h1, h4=h3)
+        recorder.relation("w_r", compressor_work, h2=states["2"].enthalpy_j_kg, h1=h1)
+        recorder.relation("q_c", heat_rejection, h2=states["2"].enthalpy_j_kg, h3=h3)
 
     system: dict[str, float] = {}
-    if inputs.refrigeration_capacity_w is not None:
-        mass_flow = inputs.refrigeration_capacity_w / refrigerating_effect
+    if inputs.refrigeration_capacity_w is not None or inputs.mass_flow_kg_s is not None:
+        if inputs.mass_flow_kg_s is not None:
+            mass_flow = inputs.mass_flow_kg_s
+            capacity = mass_flow * refrigerating_effect
+            if recorder is not None:
+                recorder.relation("Q_e", capacity, m_r=mass_flow, q=refrigerating_effect)
+        else:
+            capacity = inputs.refrigeration_capacity_w
+            mass_flow = capacity / refrigerating_effect
+            if recorder is not None:
+                recorder.relation("m_r", mass_flow, Q=capacity, q=refrigerating_effect)
         system = {
             "mass_flow_kg_s": mass_flow,
-            "refrigeration_capacity_w": inputs.refrigeration_capacity_w,
+            "refrigeration_capacity_w": capacity,
             "compressor_power_w": mass_flow * compressor_work,
             "heat_rejection_w": mass_flow * heat_rejection,
             "suction_volume_flow_m3_s": mass_flow / states["1"].density_kg_m3,
         }
+        if recorder is not None:
+            recorder.relation("W_r", system["compressor_power_w"], m_r=mass_flow, q=compressor_work)
+            recorder.relation("Q_c", system["heat_rejection_w"], m_r=mass_flow, q=heat_rejection)
+    if recorder is not None:
+        recorder.relation("COP_cooling", refrigerating_effect / compressor_work, q_x=refrigerating_effect, w_r=compressor_work)
+        recorder.relation("COP_heating", heat_rejection / compressor_work, q_x=heat_rejection, w_r=compressor_work)
+        recorder.relation("PR", p_cond / p_evap, P_d=p_cond, P_s=p_evap)
     return VaporCompressionResult(
         fluid=fluid,
         states=states,

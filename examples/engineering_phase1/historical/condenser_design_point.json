@@ -1,0 +1,21 @@
+{
+ "schema_version": "historical-design-point/1.0",
+ "dataset_id": "HIST-COND-DESIGN",
+ "data_category": "C",
+ "source": "PR #17 docs/simulation-model.md §1.4 轉述之報告冷凝器選型（高力選型軟體）；原始報告與選型輸出未取得、未獨立核對",
+ "equipment": "板式冷凝器 HX2（R096M，1.53 m²，30 水側流道；型號與面積亦為同一份二手轉述）",
+ "values": {
+  "heat_w": 13780.0,
+  "water_flow_kg_s": 1.333,
+  "water_inlet_c": 54.99,
+  "condensing_c": 60.0,
+  "lmtd_reported_k": 3.632,
+  "area_m2": 1.53,
+  "area_margin_reported": 0.164
+ },
+ "flow_arrangement": "冷媒側視為等溫冷凝（一側相變，F = 1）；過熱與過冷區未分區",
+ "notes": [
+  "熱量、水流量、進水溫度、冷凝溫度與 LMTD 同屬一個選型工況，可用於單點反推；不得與其他工況（例如 60 Hz 熱水泵 0.761 kg/s）的數據混合。",
+  "選型軟體的 LMTD 定義（是否含過熱區、以泡點或露點溫度計）未核對。"
+ ]
+}
