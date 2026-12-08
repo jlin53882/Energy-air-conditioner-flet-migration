@@ -23,18 +23,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from Flet_ui.engineering.composition import REPO_ROOT, default_run_id, git_commit, run_metadata, run_phase1  # noqa: E402
+from Flet_ui.engineering.composition import REPO_ROOT, default_run_id, run_phase1  # noqa: E402
 from Flet_ui.engineering.composition import load_inputs as load_phase1_inputs  # noqa: E402
 from Flet_ui.engineering.dynamic_composition import (  # noqa: E402
     build_dynamic_service,
     load_case_definitions,
     load_phase2_inputs,
     phase1_reference_points,
+    phase2_metadata,
 )
-from application.engineering.cases import fingerprint  # noqa: E402
-from application.engineering.dynamic.build import DYNAMIC_MODEL_VERSION  # noqa: E402
 from application.engineering.dynamic.study import run_study  # noqa: E402
 from application.engineering.dynamic.verification import STEP_INDEX, build_dynamic_verification  # noqa: E402
+from domain.engineering.dynamic.simulate import replay_step  # noqa: E402
+from domain.engineering.trace import NullTrace  # noqa: E402
 from infrastructure.engineering_reports.dynamic_writer import write_dynamic_run  # noqa: E402
 
 REPRESENTATIVE = "D02-BASE"
@@ -88,7 +89,10 @@ def main(argv: list[str] | None = None) -> int:
         t0 = time.perf_counter()
         step_trace, _out = service.replay(rep, STEP_INDEX)
         trace_s = time.perf_counter() - t0
-        fast_step_s = rep.result.wall_time_s / max(rep.result.steps, 1)
+        # 同一個時間步、物性快取已暖的情況下各重算一次：兩者相比才是完整演算紀錄的額外成本
+        t0 = time.perf_counter()
+        replay_step(rep.scenario, rep.result, STEP_INDEX, service.properties, NullTrace())
+        fast_step_s = time.perf_counter() - t0
         period_trace, _m = service.metrics_trace(rep)
         step_info = {"scenario_id": rep.run_id, "index": STEP_INDEX, "time_s": rep.result.columns["time_s"][STEP_INDEX],
                      "dt_s": rep.result.dt_s, "method": rep.result.method, "fingerprint": rep.fingerprint}
@@ -103,11 +107,8 @@ def main(argv: list[str] | None = None) -> int:
         phase1_failed = bool(counts["fail"]) or any(o.status == "failed" for o in outcomes.values())
         phase1_summary = {"cases": {k: o.status for k, o in outcomes.items()}, "wall_time_s": time.perf_counter() - t0,
                           "verification": f"{len(p1_rows)} 列，通過 {counts['pass']}、未通過 {counts['fail']}、待驗證 {counts['pending']}"}
-    base_meta = run_metadata(args.run_id, parameters, {"cases": case_document}, command, phase1)
-    metadata = {**base_meta, "phase1_model_version": base_meta["model_version"], "model_version": DYNAMIC_MODEL_VERSION,
-                "git_commit": git_commit(), "input_fingerprint": fingerprint(DYNAMIC_MODEL_VERSION, parameters, case_document),
-                "limited_duration_s": args.limit_duration, "selected_cases": select}
-    metadata.pop("case_fingerprints", None)
+    metadata = phase2_metadata(args.run_id, parameters, case_document, command, phase1, limited_duration_s=args.limit_duration,
+                               selected_cases=select)
     runs = list(study.runs.values())
     steps = sum(r.result.steps for r in runs)
     sim_s = sum(r.result.wall_time_s for r in runs)
@@ -117,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         "simulation_wall_time_s": sim_s, "seconds_per_time_step": sim_s / steps if steps else None,
         "solver_evaluations": sum(r.result.solver_evaluations for r in runs),
         "solver_evaluations_per_step": sum(r.result.solver_evaluations for r in runs) / steps if steps else None,
-        "peak_traced_memory_bytes": peak, "full_trace_step_wall_time_s": trace_s, "fast_step_wall_time_s": fast_step_s,
+        "peak_traced_memory_bytes": peak, "replay_step_full_trace_s": trace_s, "replay_step_fast_s": fast_step_s,
         "per_scenario": {r.run_id: {"steps": r.result.steps, "wall_time_s": r.result.wall_time_s,
                                     "simulated_s": r.result.valid_duration_s} for r in runs},
         "note": "耗時為這台機器上的單次量測；模擬時間與真實計算時間是兩回事。",

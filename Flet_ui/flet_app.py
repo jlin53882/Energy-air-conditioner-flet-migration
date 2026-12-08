@@ -33,6 +33,8 @@ from .ui.views.thermo_diagram_view import ThermoDiagramView
 from .ui.views.unit_converter_view import UnitConverterView
 from .ui.views.engineering import EngineeringWorkspaceView
 from .engineering.composition import build_session
+from .engineering.dynamic_composition import build_dynamic_session
+from .ui.views.engineering_dynamic import DynamicWorkspaceView
 from .ui.views.heat_pump_simulation_view import HeatPumpSimulationView
 from .ui_components.analysis_modules.air_load_module import AirLoadModule
 from .ui_components.analysis_modules.batch_module import BatchModule
@@ -241,6 +243,10 @@ def main(page: ft.Page) -> None:
         on_fluid=choose_fluid,
     )
     engineering_view = EngineeringWorkspaceView(build_session(workspace_store), runner=FletCalculationRunner(page))
+    # 第二階段：自己的工作區（草稿、快照、比較基準、人工紀錄都與第一階段分開），只讀取第一階段的參數快照與物性服務。
+    dynamic_session, dynamic_exporter = build_dynamic_session(workspace_store)
+    dynamic_view = DynamicWorkspaceView(dynamic_session, runner=FletCalculationRunner(page), exporter=dynamic_exporter,
+                                        start_loop=lambda loop: page.run_task(loop))
     views = {
         "home": home_view,
         "state_library": state_library_view,
@@ -263,6 +269,7 @@ def main(page: ft.Page) -> None:
         # 第一階段「工程建模與驗證」：單一側欄入口，內含八個按需建立的分頁；與命令列入口共用同一組合根，
         # 計算在背景執行緒進行。第二階段「動態模擬與性能改善」將是另一個主頁面，共用同一組服務。
         "engineering_phase1": engineering_view,
+        "engineering_phase2": dynamic_view,
     }
 
     def on_unit_system_change(unit_system: str) -> None:

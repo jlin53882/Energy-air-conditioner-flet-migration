@@ -24,6 +24,7 @@ from application.engineering.verification import ManualCheckBook, ManualCheckRec
 from .build import DYNAMIC_MODEL_VERSION, ScenarioError, scenario_fingerprint
 from .cases import CaseDef, find_variant, merge_doc
 from .service import Comparison, DynamicService, ScenarioRun, compare
+from .study import StudyOutcome, run_study
 
 SESSION_SCHEMA_VERSION = "dynamic-session/1.0"
 STORE_NAME = "engineering_dynamic_workspace"
@@ -72,12 +73,18 @@ def _light(summary: Mapping[str, Any]) -> dict[str, Any]:
 class DynamicSession:
     """動態研究工作區。"""
 
-    def __init__(self, service: DynamicService, cases: list[CaseDef], store: DocumentStore | None = None) -> None:
+    def __init__(self, service: DynamicService, cases: list[CaseDef], store: DocumentStore | None = None, *,
+                 phase1_refs: Mapping[str, Mapping[str, Any]] | None = None) -> None:
         """
 參數：
     service: 動態研究服務。
     cases: D01–D12 案例定義（範本來源）。
-    store: 文件存取；None 時不存檔（測試或一次性使用）。"""
+    store: 文件存取；None 時不存檔（測試或一次性使用）。
+    phase1_refs: 第一階段穩態參考運轉點（D01 一致性與驗證矩陣用）。"""
+        self.phase1_refs = phase1_refs
+        self.study: StudyOutcome | None = None  # 最近一次案例研究（只在記憶體）
+        self.verification: list[VerificationRow] | None = None  # 最近一次驗證矩陣
+        self.progress: tuple[str, float, float] | None = None  # (工作說明, 已完成, 總量)；由計算執行緒寫、介面只讀
         self.service = service
         self.cases = cases
         self.store = store
@@ -115,10 +122,26 @@ class DynamicSession:
         """釋放計算槽（一律放在 finally）。"""
         with self._lock:
             self._busy = None
+            self.progress = None
+
+    def _simulated(self, label: str, progress: Callable[[float, float], None] | None) -> Callable[[float, float], None]:
+        def report(t: float, total: float) -> None:
+            self.progress = (label, t, total)
+            if progress is not None:
+                progress(t, total)
+
+        return report
 
     def cancel(self) -> None:
         """要求取消目前的工作（合作式：下一個時間步生效）。"""
         self._cancel.set()
+
+    def hold(self, work: Callable[[], Any]) -> Any:
+        """在已佔用的計算槽內執行不屬於本類別的工作（單步重算、匯出），結束時釋放。"""
+        try:
+            return work()
+        finally:
+            self.end()
 
     def cancelled(self) -> bool:
         """目前的工作是否被要求取消。"""
@@ -133,6 +156,18 @@ class DynamicSession:
         """以案例變體作為草稿。"""
         self.draft = find_variant(self.cases, variant_id)
         self.draft_origin = variant_id
+
+    def reset_draft(self) -> None:
+        """重置：草稿回到它的來源（範本或已儲存的情境），並丟棄草稿的執行結果。已儲存的情境不受影響。"""
+        if self.draft_origin in self.saved:
+            self.load_saved(self.draft_origin)
+        else:
+            try:
+                self.load_template(self.draft_origin)
+            except (KeyError, ValueError, StopIteration):
+                self.load_template(DEFAULT_VARIANT)
+        self.runs.pop(self.draft_fingerprint(), None)
+        self.last_run = None
 
     def load_saved(self, name: str) -> None:
         """以已儲存的情境作為草稿（快照本身不變）。"""
@@ -164,28 +199,70 @@ class DynamicSession:
         return None
 
     # ------------------------------------------------------------------ 執行
-    def run_draft(self, progress: Callable[[float, float], None] | None = None) -> ScenarioRun:
+    def run_draft(self, progress: Callable[[float, float], None] | None = None, *, reserved: bool = False) -> ScenarioRun:
         """執行草稿（暫時試算：不寫入已儲存的情境）。
 
 引發：
     SessionBusy：計算槽被佔用。
-    ScenarioError：草稿不合法。"""
-        self.begin("動態模擬")
+    ScenarioError：草稿不合法。
+
+``reserved=True`` 表示呼叫端已先用 :meth:`begin` 佔好計算槽（頁面在送出背景工作前就佔用，這樣「剛按執行就按取消」
+的取消要求不會在工作開始時被清掉）；槽仍由這裡在 finally 釋放。"""
+        if not reserved:
+            self.begin("動態模擬")
         try:
-            run = self.service.run(self.draft, progress=progress, cancelled=self.cancelled)
+            run = self.service.run(self.draft, progress=self._simulated("模擬時間", progress), cancelled=self.cancelled)
             self.runs[run.fingerprint] = run
             self.last_run = run
             return run
         finally:
             self.end()
 
-    def run_saved(self, name: str, progress: Callable[[float, float], None] | None = None) -> ScenarioRun:
+    def run_saved(self, name: str, progress: Callable[[float, float], None] | None = None, *, reserved: bool = False) -> ScenarioRun:
         """重新執行已儲存的情境（結果只放記憶體；快照的摘要不變）。"""
-        self.begin("動態模擬")
+        if not reserved:
+            self.begin("動態模擬")
         try:
-            run = self.service.run(self.saved[name].doc, progress=progress, cancelled=self.cancelled)
+            run = self.service.run(self.saved[name].doc, progress=self._simulated(f"模擬時間（{name}）", progress),
+                                   cancelled=self.cancelled)
             self.runs[run.fingerprint] = run
             return run
+        finally:
+            self.end()
+
+    def run_cases(self, select: list[str] | None = None, *, limit_duration_s: float | None = None,
+                  skip_sweeps: bool = False, reserved: bool = False) -> StudyOutcome:
+        """執行 D01–D12 中選定的案例（含比較、掃描與敏感度排序）。結果只放記憶體。
+
+引發：
+    SessionBusy：計算槽被佔用。"""
+        if not reserved:
+            self.begin("案例研究")
+        try:
+            def report(name: str, done: int, total: int) -> None:
+                self.progress = (f"情境 {name}" if name else "整理結果", float(done), float(total))
+
+            self.study = run_study(self.service, self.cases, select=select, phase1=self.phase1_refs,
+                                   limit_duration_s=limit_duration_s, skip_sweeps=skip_sweeps, progress=report, cancelled=self.cancelled)
+            for run in self.study.runs.values():
+                self.runs[run.fingerprint] = run
+            return self.study
+        finally:
+            self.end()
+
+    def run_verification(self, *, reserved: bool = False) -> list[VerificationRow]:
+        """重算驗證矩陣 DV01–DV18（預期值獨立重算）。
+
+引發：
+    SessionBusy：計算槽被佔用。"""
+        if not reserved:
+            self.begin("驗證矩陣")
+        try:
+            from .verification import build_dynamic_verification  # 驗證模組會用到本模組（快照檢查），在這裡才匯入
+
+            self.progress = ("驗證矩陣 DV01–DV18", 0.0, 1.0)
+            self.verification = build_dynamic_verification(self.service, self.cases, self.phase1_refs)[0]
+            return self.verification
         finally:
             self.end()
 
