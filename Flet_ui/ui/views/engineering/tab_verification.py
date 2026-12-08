@@ -86,6 +86,7 @@ class VerificationTab(EngineeringTab):
         self.m_reviewer = style_text_field(ft.TextField(label="核對者", dense=True, width=140), dense=True)
         self.m_method = style_text_field(ft.TextField(label="核對方式（例如計算機手算）", dense=True, width=240), dense=True)
         self.m_comment = style_text_field(ft.TextField(label="說明", dense=True, width=260), dense=True)
+        self._m_version = -1  # 矩陣表單載入時的人工核對版本（指南記錄後同步）
 
     def _set(self, attr: str, value: Any) -> None:
         setattr(self, attr, value)
@@ -129,15 +130,49 @@ class VerificationTab(EngineeringTab):
             out.append((i, r))
         return out
 
+    def _load_matrix_form(self) -> None:
+        """把選取列的既有人工核對（與指南共用）載入矩陣表單；過期紀錄不帶入，人工值不代填。
+
+回傳：
+            無。"""
+        s = self.session
+        if self.row_index is None or self.row_index >= len(s.verification):
+            return
+        st = s.manual_status(s.verification[self.row_index])
+        fresh = not st.get("stale")
+        self.m_status.value = st["status"] if fresh and st["status"] in MANUAL_STATES else MANUAL_STATES[0]
+        self.m_reviewer.value = (st.get("reviewer") or "") if fresh else ""
+        self.m_method.value = (st.get("method") or "") if fresh else ""
+        self.m_comment.value = (st.get("comment") or "") if fresh else ""
+        self._m_version = s.manual_version
+
+    def _select_matrix_row(self, index: int) -> None:
+        """點選矩陣列：記住列並載入其人工核對表單。
+
+參數：
+            index: 驗證列索引。
+
+回傳：
+            無。"""
+        self.row_index = index
+        self._load_matrix_form()
+        self.touch()
+
     def _save_check(self, _e: Any) -> None:
         s = self.session
         if self.row_index is None or self.row_index >= len(s.verification):
             self.row_index = None
             self.ctx.notify("請先點選驗證列。")
             return
+        row = s.verification[self.row_index]
+        st = s.manual_status(row)
+        fresh = not st.get("stale")  # 過期紀錄的人工值、來源與備註不沿用（不代填）
         try:
-            s.set_manual_check(s.verification[self.row_index], self.m_status.value or MANUAL_STATES[0], self.m_reviewer.value or "",
-                               date.today().isoformat(), self.m_method.value or "", self.m_comment.value or "")
+            s.set_manual_check(row, self.m_status.value or MANUAL_STATES[0], self.m_reviewer.value or "",
+                               date.today().isoformat(), self.m_method.value or "", self.m_comment.value or "",
+                               manual_result=st.get("manual_result") if fresh else None,
+                               data_source=(st.get("data_source") or "") if fresh else "",
+                               notes=(st.get("notes") or "") if fresh else "")
             self.ctx.notify("已記錄人工核對（綁定該列結果的依賴指紋）；到「系統總覽」存檔即保存。")
         except ValueError as exc:
             self.ctx.notify(f"無法記錄：{exc}")
@@ -147,6 +182,8 @@ class VerificationTab(EngineeringTab):
         s = self.session
         if not s.verification:
             return [caption("尚無驗證矩陣；請先計算。")]
+        if self._m_version != s.manual_version:  # 指南記錄後，矩陣表單同步為同一份紀錄
+            self._load_matrix_form()
         rows = self._rows()
         table_rows, colors = [], []
         for _i, r in rows:
@@ -184,7 +221,7 @@ class VerificationTab(EngineeringTab):
                      chips(case_opts, self.case_filter, lambda v: self._set("case_filter", v)),
                      PagedTable(["ID", "案例", "核對項目", "期望（獨立）", "模型", "單位", "狀態", "獨立性", "人工核對"], table_rows,
                                 [45, 50, 280, 110, 110, 60, 110, 220, 120], page_size=25, row_colors=colors,
-                                on_select=lambda k: self._set("row_index", rows[k][0])), icon=ft.Icons.FACT_CHECK), *detail]
+                                on_select=lambda k: self._select_matrix_row(rows[k][0])), icon=ft.Icons.FACT_CHECK), *detail]
 
     def _errors(self) -> list[ft.Control]:
         s = self.session

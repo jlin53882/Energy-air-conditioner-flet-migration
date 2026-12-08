@@ -157,6 +157,8 @@ class EngineeringSession(SessionStateMixin):
     _owned_key: str | None = None  # 本工作階段載入或儲存過的案例代號（可直接覆寫）
     _aux: AuxJob | None = None
     scan_export_fn: Callable[[dict[str, Any]], dict[str, str]] | None = None
+    # (x, y（缺值 None）, 超出適用範圍, 標題, x 軸, y 軸) → PNG
+    scan_figure_fn: Callable[..., "bytes | None"] | None = None
 
     def __post_init__(self) -> None:
         """保存預設輸入（「新建案例」用）。"""

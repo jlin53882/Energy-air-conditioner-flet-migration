@@ -1,4 +1,7 @@
-"""03 設備模型：冷凍循環（C01，模型 A）與壓縮機、蒸發器、冷凝器、膨脹裝置、水泵、FCU 的獨立計算（C02）。"""
+"""03 設備模型：冷凍循環（C01，模型 A）與壓縮機、蒸發器、冷凝器、膨脹裝置、水泵、FCU 的獨立計算（C02）。
+
+版面順序（所有設備頁一致）：摘要 KPI → 物理意義與限制 → 參數與來源（收合）→ 公式與圖表 → 進階結果（收合或完整模式）。
+"""
 
 from __future__ import annotations
 
@@ -6,11 +9,13 @@ from typing import Any
 
 import flet as ft
 
+from ...theme import TOKENS
+from .collapsible import collapsible_card
 from .context import EngineeringTab
 from .explain import explanation_card
 from .parameter_table import ParameterTable
 from .presentation import fmt, quantity, quantity_rows
-from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kv_table, stale_notice, warnings_block
+from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kpi, kv_table, stale_notice, warnings_block
 
 DEVICES = (("cycle", "冷凍循環"), ("compressor", "壓縮機"), ("evaporator", "蒸發器"), ("condenser", "冷凝器"), ("expansion", "膨脹裝置"),
            ("pump", "水泵"), ("fcu", "FCU"))
@@ -59,33 +64,32 @@ class EquipmentTab(EngineeringTab):
         setattr(self, attr, value)
         self.touch()
 
-    def _cycle(self) -> list[ft.Control]:
-        if (n := stale_notice(self.ctx, ("C01",))) is not None:
-            return [n]
-        res = self.session.case_results("C01") or {}
-        variants = list(res)
-        if self.variant not in res:
-            self.variant = variants[0]
-        r = res[self.variant]
+    def _section(self, key: str, title: str, *controls: ft.Control, icon: ft.IconData | None = None) -> ft.Control:
+        """預設收合的區塊（展開狀態跨重建保留）。"""
+        return collapsible_card(title, *controls, section_key=f"equipment:{key}", open_sections=self.ctx.open_sections, icon=icon)
+
+    def _summary(self, title: str, rows: list[list[str]], note: str) -> ft.Control:
+        """摘要 KPI（前四項純量；名稱、數值、單位與來源）。"""
+        tiles = [kpi(r[0], r[1], r[2], note=note) for r in rows[:4]]
+        return card(title, ft.Row(tiles, wrap=True, spacing=TOKENS.spacing_sm) if tiles else caption("目前資料不足，無法判定。"),
+                    caption(note), icon=ft.Icons.SUMMARIZE_OUTLINED)
+
+    def _cycle_parts(self, r: dict[str, Any]) -> list[ft.Control]:
+        """冷凍循環的狀態點、循環性能與檢查（進階結果）。"""
         states = [[st["key"], st["label"], *[" ".join(quantity(k, st[k], 6)) for k in ("pressure_pa", "temperature_k", "enthalpy_j_kg",
                                                                                      "entropy_j_kgk", "density_kg_m3")],
                    fmt(st["quality"], 4), st["phase"]] for st in r["states"]]
         checks = [[c[0], "通過" if c[1] else "未通過", c[2]] for c in r["checks"]]
         return [
-            chips([(v, v) for v in variants], self.variant, lambda v: self._set("variant", v)),
             caption(f"{r['label']}。{r['kind_note']}"),
             card("狀態點", PagedTable(["點", "位置", "P", "T", "h", "s", "ρ", "乾度", "相態"], states, [30, 120, 110, 100, 110, 120, 110, 60, 100]),
                  icon=ft.Icons.TIMELINE),
             card("循環性能", kv_table(quantity_rows(r["summary"])), icon=ft.Icons.SPEED),
             card("檢查", PagedTable(["項目", "結果", "說明"], checks, [160, 70, 520]), warnings_block(r["warnings"]), icon=ft.Icons.RULE),
-            card("P-h／T-s 圖（重用既有熱力圖模組）", ft.Row([FigureSlot(self.ctx, "C01_ph", width=560), FigureSlot(self.ctx, "C01_ts", width=560)],
-                                                       wrap=True), caption("圖表為 C01-D；同一組有效結果只產生一次。"), icon=ft.Icons.SHOW_CHART),
         ]
 
-    def _device(self, key: str) -> list[ft.Control]:
-        if (n := stale_notice(self.ctx, ("C02",))) is not None:
-            return [n]
-        res = self.session.case_results("C02") or {}
+    def _device(self, key: str, res: dict[str, Any]) -> list[ft.Control]:
+        """非循環設備的進階結果（FCU、冷凝器、其他設備）。"""
         if key == "fcu":
             f = res.get("fcu_table_8_1_1", {})
             states = [[name, *[fmt(f[side].get(k), 6) for k in ("Tdb", "Twb", "Tdp", "RH", "W", "H")]] for side, name in (("inlet", "進風"), ("outlet", "出風"))
@@ -94,13 +98,12 @@ class EquipmentTab(EngineeringTab):
                                                                      states, [60, 90, 90, 90, 70, 100, 100]),
                          kv_table(quantity_rows(f)), warnings_block(f.get("warnings", [])), icon=ft.Icons.AIR)]
         if key == "condenser":
-            blocks = [card("冷凝器 ε-NTU", kv_table(quantity_rows(res.get("condenser", {}))), warnings_block(res.get("condenser", {}).get("warnings", [])),
-                           icon=ft.Icons.WHATSHOT_OUTLINED),
-                      card("設計點 UA（Q = UA·F·LMTD 反推，校正用途）",
-                           kv_table([*quantity_rows(res.get("lmtd_demo", {})),
-                                     ["設計 UA（H1 重算）", *quantity("condenser_design_ua_w_k", res.get("condenser_design_ua_w_k"))]]),
-                           icon=ft.Icons.CALCULATE_OUTLINED)]
-            return blocks
+            return [card("冷凝器 ε-NTU", kv_table(quantity_rows(res.get("condenser", {}))), warnings_block(res.get("condenser", {}).get("warnings", [])),
+                         icon=ft.Icons.WHATSHOT_OUTLINED),
+                    card("設計點 UA（Q = UA·F·LMTD 反推，校正用途）",
+                         kv_table([*quantity_rows(res.get("lmtd_demo", {})),
+                                   ["設計 UA（H1 重算）", *quantity("condenser_design_ua_w_k", res.get("condenser_design_ua_w_k"))]]),
+                         icon=ft.Icons.CALCULATE_OUTLINED)]
         data = res.get(key, {})
         extra: list[ft.Control] = []
         if key == "expansion" and data.get("lever_rule_note"):
@@ -112,18 +115,41 @@ class EquipmentTab(EngineeringTab):
 
     def render(self) -> list[ft.Control]:
         s = self.session
-        body = self._cycle() if self.device == "cycle" else self._device(self.device)
-        case_id = "C01" if self.device == "cycle" else "C02"
-        full: list[ft.Control] = []
+        cycle = self.device == "cycle"
+        case_id = "C01" if cycle else "C02"
+        dev_name = dict(DEVICES)[self.device]
         paragraphs, terms = PRINCIPLES[self.device]
-        principle = explanation_card(f"{dict(DEVICES)[self.device]}原理", paragraphs, terms=terms, ctx=self.ctx, icon=ft.Icons.SCHOOL_OUTLINED)
+        head = [chips(DEVICES, self.device, lambda v: self._set("device", v)),
+                caption("每個設備為獨立模型；循環為指定設計點（模型 A），不代表設備已匹配。共同運轉點見「穩態求解」。")]
+        principle = card("物理意義與限制", explanation_card(f"{dev_name}原理", paragraphs, terms=terms, ctx=self.ctx,
+                                                       icon=ft.Icons.SCHOOL_OUTLINED), icon=ft.Icons.RULE)
+        params = self._section("params", f"{case_id} 參數與來源",
+                               button("隱藏參數" if self.show_params else "顯示參數表", lambda _e: self._set("show_params", not self.show_params),
+                                      icon=ft.Icons.TUNE),
+                               *([ParameterTable(self.ctx, (case_id,), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
+        if (n := stale_notice(self.ctx, (case_id,))) is not None:
+            return [*head, n, principle, params]
+        res = s.case_results(case_id) or {}
+        if cycle:
+            variants = list(res)
+            if self.variant not in res:
+                self.variant = variants[0]
+            r = res[self.variant]
+            rows = quantity_rows(r["summary"])
+            summary = self._summary(f"摘要 KPI（{r['label']}）", rows, f"來源：C01 {self.variant}（指定設計點，理論模型 A）")
+            figures = card("公式與圖表（P-h／T-s，C01-D）", ft.Row([FigureSlot(self.ctx, "C01_ph", width=560), FigureSlot(self.ctx, "C01_ts", width=560)],
+                                                               wrap=True), caption("圖表為 C01-D；同一組有效結果只產生一次。"), icon=ft.Icons.SHOW_CHART)
+            advanced_body = [chips([(v, v) for v in variants], self.variant, lambda v: self._set("variant", v)), *self._cycle_parts(r)]
+            full_data: Any = res
+        else:
+            key_data = {"fcu": "fcu_table_8_1_1", "condenser": "condenser"}.get(self.device, self.device)
+            data = res.get(key_data, {}) if isinstance(res.get(key_data), dict) else {}
+            summary = self._summary(f"摘要 KPI（{dev_name}）", quantity_rows(data), f"來源：C02 理論模型（{dev_name}，獨立計算）")
+            figures = caption("此設備沒有圖表；數值與警示見進階結果。")
+            advanced_body = self._device(self.device, res)
+            full_data = res
+        full: list[ft.Control] = []
         if s.case_validity(case_id) == "valid" and self.full:
-            full = [FullResultView(s.case_results(case_id), f" {case_id} 完整結果")]
-        params: list[ft.Control] = [ParameterTable(self.ctx, (case_id,), show_filters=False)] if self.show_params else []
-        return [
-            chips(DEVICES, self.device, lambda v: self._set("device", v)),
-            caption("每個設備為獨立模型；循環為指定設計點（模型 A），不代表設備已匹配。共同運轉點見「穩態求解」。"),
-            principle, *body, *full,
-            card(f"{case_id} 參數", button("隱藏參數" if self.show_params else "顯示參數表", lambda _e: self._set("show_params", not self.show_params),
-                                          icon=ft.Icons.TUNE), *params, icon=ft.Icons.TUNE),
-        ]
+            full = [FullResultView(full_data, f" {case_id} 完整結果")]
+        return [*head, summary, principle, params, figures,
+                self._section("advanced", "進階結果", *advanced_body, *full, icon=ft.Icons.MANAGE_SEARCH)]

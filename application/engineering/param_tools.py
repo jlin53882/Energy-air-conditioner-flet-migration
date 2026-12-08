@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from .cases import CASE_DEPENDENCIES
 from .comparison import delta
 from .glossary import terms_for_parameter
 
@@ -110,6 +111,25 @@ def impact(session: Any, parameter_id: str, value: float | None) -> tuple[list[s
     current = (session.parameter_index().get(parameter_id) or {}).get("si_value")
     affected = session.affected_by(parameter_id, presence_change=(value is None) != (current is None))
     return affected, [c for c in session.cases if c in affected]
+
+
+def dependents(session: Any, parameter_id: str) -> tuple[str, ...]:
+    """已有結果、且讀取此參數的案例（含下游；不論目前是否有效），依執行順序。
+
+參數：
+    session: 工程案例。
+    parameter_id: 參數 ID。
+
+回傳：
+    tuple。"""
+    hit: set[str] = set()
+    for cid, upstream in CASE_DEPENDENCIES.items():
+        outcome = session.outcomes.get(cid)
+        local = any(p["parameter_id"] == parameter_id for p in session.cases.get(cid, {}).get("parameters", []))
+        reads = outcome is not None and (parameter_id in outcome.accessed_parameters or parameter_id in outcome.presence_parameters)
+        if local or reads or any(d in hit for d in upstream):
+            hit.add(cid)
+    return tuple(c for c in CASE_DEPENDENCIES if c in hit and c in session.outcomes)
 
 
 # ------------------------------------------------------------ 搜尋

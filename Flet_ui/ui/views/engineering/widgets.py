@@ -247,8 +247,24 @@ def stale_notice(ctx: TabContext, case_ids: Sequence[str]) -> ft.Control | None:
         bgcolor=TOKENS.warning_soft if stale else TOKENS.surface_variant)
 
 
+def fit_width(ctx: TabContext, width: int) -> int:
+    """圖表顯示寬度：不超過內容區寬度（內容區尚未回報時用設計寬度），下限 200 px。
+
+參數：
+    ctx: 分頁共用環境。
+    width: 設計寬度。
+
+回傳：
+    整數寬度。"""
+    avail = getattr(getattr(ctx, "viewport", None), "width", 0) or 0
+    return width if avail <= 0 else max(200, min(width, int(avail) - 2 * TOKENS.spacing_md))
+
+
 class FigureSlot(ft.Container):
-    """圖表槽：可見時才請求圖表；已快取直接顯示，否則在背景產生（同一組有效結果只產生一次）。"""
+    """圖表槽：可見時才請求圖表；已快取直接顯示，否則在背景產生（同一組有效結果只產生一次）。
+
+    寬度隨內容區縮放（:func:`fit_width`），圖片以 CONTAIN 等比縮放，不裁切標題、軸與單位。
+    """
 
     def __init__(self, ctx: TabContext, name: str, *, width: int = 620) -> None:
         """建立。
@@ -256,12 +272,13 @@ class FigureSlot(ft.Container):
 參數：
             ctx: 分頁共用環境。
             name: 圖名。
-            width: 顯示寬度。
+            width: 設計寬度（內容區較窄時自動縮小）。
 
 回傳：
             無。"""
-        super().__init__(width=width, padding=TOKENS.spacing_xs)
-        self.ctx, self.name, self.img_width = ctx, name, width
+        self.img_width = fit_width(ctx, width)
+        super().__init__(width=self.img_width, padding=TOKENS.spacing_xs)
+        self.ctx, self.name = ctx, name
         self.load()
 
     def load(self) -> None:
@@ -282,7 +299,9 @@ class FigureSlot(ft.Container):
 
     def _show(self, png: bytes | None) -> None:
         """顯示 PNG。"""
-        self.content = ft.Image(src=png, width=self.img_width) if png else caption(f"（{self.name}：資料不足，未產生）")
+        inner = self.img_width - 2 * TOKENS.spacing_xs
+        self.content = (ft.Image(src=png, width=inner, fit=ft.BoxFit.CONTAIN) if png
+                        else caption(f"（{self.name}：資料不足，未產生）"))
 
     def _done(self, outcome: Any) -> None:
         """背景完成。"""
@@ -322,20 +341,22 @@ class FullResultView(ft.Column):
         safe_update(self)
 
 
-def kpi(label_text: str, value: str, unit: str = "", *, note: str = "") -> ft.Container:
-    """小型關鍵數值卡。
+def kpi(label_text: str, value: str, unit: str = "", *, note: str = "", tag: str = "") -> ft.Container:
+    """小型關鍵數值卡（名稱含符號、數值與單位、來源附註；tag 為必要的狀態標籤，如部分邊界、未知、超出適用範圍）。
 
 參數：
-    label_text: 名稱。
-    value: 顯示值。
+    label_text: 名稱（中文名稱＋符號）。
+    value: 顯示值（未知寫「未知」，不寫 0）。
     unit: 單位。
-    note: 附註。
+    note: 來源附註。
+    tag: 狀態標籤（空字串 = 無）。
 
 回傳：
     ft.Container。"""
     return ft.Container(
         content=ft.Column([caption(label_text), ft.Row([text(value, size=TOKENS.metric, weight=ft.FontWeight.W_600), caption(unit)],
                                                        vertical_alignment=ft.CrossAxisAlignment.END, spacing=4),
+                           *([text(tag, size=TOKENS.caption, color=TOKENS.warning, weight=ft.FontWeight.W_600)] if tag else []),
                            *([caption(note)] if note else [])], spacing=2),
         padding=TOKENS.spacing_sm, width=190, border=ft.Border.all(1, TOKENS.border), border_radius=ft.BorderRadius.all(TOKENS.radius_sm),
         bgcolor=TOKENS.surface)

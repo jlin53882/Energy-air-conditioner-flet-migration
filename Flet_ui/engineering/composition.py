@@ -206,8 +206,9 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
 
 回傳：
     EngineeringSession。"""
+    from application.engineering.exploration import scan_csv
     from application.engineering.session import EngineeringSession
-    from infrastructure.engineering_reports.figures import FIGURES, formula_png_bytes, render_figure
+    from infrastructure.engineering_reports.figures import FIGURES, formula_png_bytes, render_figure, scan_png
     from infrastructure.engineering_reports.comparison_report import write_comparison
     from infrastructure.engineering_reports.writer import write_run
 
@@ -250,5 +251,14 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
                                  studies_fn=studies)
     session.model_version = MODEL_VERSION  # 比較基準相容性檢查用
     session.comparison_export_fn = lambda cmp: write_comparison(cmp, root)
+    def export_scan(scan):
+        folder = root / "scans"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"scan_{scan['parameter_id']}_{default_run_id()}.csv"
+        path.write_text(scan_csv(scan), encoding="utf-8-sig")  # BOM：Excel 直接開啟中文不亂碼
+        return {"csv": str(path)}
+
+    session.scan_export_fn = export_scan
+    session.scan_figure_fn = scan_png
     session.load_preferences()  # 顯示模式偏好（基礎解讀／完整工程）
     return session

@@ -10,9 +10,9 @@ from .assumption_panel import AssumptionPanel
 from .collapsible import collapsible_card
 from .comparison_view import baseline_bar, parameter_table, status_line
 from .context import EngineeringTab
-from .parameter_table import GROUPS, ParameterTable
+from .parameter_table import ParameterTable
 from .presentation import SOURCE_LABELS, fmt
-from .widgets import PagedTable, caption, card, chips
+from .widgets import PagedTable, caption, card
 
 
 class ParametersTab(EngineeringTab):
@@ -23,15 +23,8 @@ class ParametersTab(EngineeringTab):
 
     def __init__(self, ctx: Any) -> None:
         super().__init__(ctx)
-        self.group = "all"
         self.editor: ParameterTable | None = None
         self.assumptions: AssumptionPanel | None = None
-
-    def _on_group(self, value: str) -> None:
-        self.group = value
-        if self.editor is not None:
-            self.editor.query.value = "" if value == "all" else value
-        self.touch()
 
     def render(self) -> list[ft.Control]:
         s = self.session
@@ -57,7 +50,7 @@ class ParametersTab(EngineeringTab):
                  caption("文獻推估（L）含類比推估，只代表相似設備；示範與研究假設（E）不是實機參數；未知（F）不補值，相關結果標為部分結果或資料缺口。"),
                  icon=ft.Icons.SOURCE_OUTLINED),
             collapsible_card("參數怎麼看", caption("1. 先看來源等級：A 實測、B 原廠最可靠；E 研究假設與 F 未知是結果不確定性的主要來源。"),
-                             caption("2. 點選表中任一列，會切到「試算」頁修改該參數，並顯示它的用途、數值變大／變小的影響。"),
+                             caption("2. 點選表中任一列，下方詳情會顯示用途、範圍與數值變大／變小的影響；按詳情中的「編輯／試算」才切到「試算」頁修改。"),
                              caption("3. 範圍欄只在有依據時顯示；沒有來源的範圍不會被補上。"),
                              section_key="explain:parameters", open_sections=self.ctx.open_sections, icon=ft.Icons.SCHOOL_OUTLINED),
             card("工程假設與文獻依據", self.assumptions,
@@ -65,7 +58,7 @@ class ParametersTab(EngineeringTab):
             card(f"未知參數（{len(unknown)}）", PagedTable(["參數 ID", "名稱", "影響（出處／說明）"],
                                                         [[p["parameter_id"], str(p.get("name", "")), str(p.get("source_locator", ""))] for p in unknown],
                                                         [190, 200, 560]), icon=ft.Icons.HELP_OUTLINE),
-            card("設備規格與參數", chips(GROUPS, self.group, self._on_group), self.editor, icon=ft.Icons.TUNE),
+            card("設備規格與參數", self.editor, icon=ft.Icons.TUNE),
             card("修改前後比較（相對比較基準）", status_line(cmp := s.comparison()), baseline_bar(self.ctx, self.touch), parameter_table(cmp),
                  caption("「影響案例與重算狀態」顯示讀取此參數的案例是否已依新值重新計算；結果差異見「穩態求解」與「研究分析 → 參數與結果比較」。"),
                  icon=ft.Icons.COMPARE_ARROWS),

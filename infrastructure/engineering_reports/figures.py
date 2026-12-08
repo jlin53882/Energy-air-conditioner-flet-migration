@@ -23,7 +23,8 @@ from matplotlib import font_manager  # noqa: E402
 # 參考調色盤（淺色表面）前三個類別色：固定順序指派。
 SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e3e3e3"
-CJK_FONT_CANDIDATES = ("WenQuanYi Zen Hei", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK SC")
+CJK_FONT_CANDIDATES = ("WenQuanYi Zen Hei", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK SC",
+                       "Microsoft JhengHei", "Noto Sans TC")  # 後兩者為 Windows 內建／常見字型
 
 CycleDiagram = Callable[[str, str, list[dict[str, Any]], str], Any]
 
@@ -389,6 +390,41 @@ def compressor_fit_png(study: Mapping[str, Any]) -> bytes | None:
                 _style(ax, f"{t['label']}（LOGO RMSE {sel['logo_rmse']:.4f}）", "由量測反算", "擬合式預測")
             axes[0].legend(fontsize=7, frameon=False, loc="upper left")
             fig.suptitle("類比壓縮機（Copeland ZP21K5E-PFV）效率擬合：非本機性能曲線", fontsize=10, color=TEXT)
+            return _png(fig)
+        except BaseException:
+            plt.close("all")
+            raise
+
+
+def scan_png(xs: list[float], ys: list[float | None], outside: list[bool], title: str, xlabel: str, ylabel: str) -> bytes | None:
+    """單參數掃描圖：缺值為缺口（不插值、不連線），超出適用範圍的點以空心方形標示。
+
+參數：
+    xs: 參數值（顯示單位）。
+    ys: 指標值（失敗或未知為 None）。
+    outside: 該點是否超出模型適用範圍。
+    title: 標題。
+    xlabel: X 軸（含單位）。
+    ylabel: Y 軸（含單位）。
+
+回傳：
+    PNG bytes；沒有任何可畫的點時 None。"""
+    if not any(y is not None for y in ys):
+        return None
+    nan = float("nan")
+    line = [nan if y is None else y for y in ys]
+    with _MPL_LOCK:
+        configure_fonts()
+        try:
+            fig, ax = plt.subplots(figsize=(7.2, 4.0))
+            ax.plot(xs, line, color=SERIES[0], linewidth=1.6)
+            for flag, marker, face, label in ((False, "o", SERIES[0], "適用範圍內"), (True, "s", "white", "超出適用範圍")):
+                pts = [(x, y) for x, y, o in zip(xs, ys, outside) if y is not None and o is flag]
+                if pts:
+                    ax.plot([p[0] for p in pts], [p[1] for p in pts], marker, color=SERIES[0], markerfacecolor=face,
+                            linestyle="none", markersize=7, label=label)
+            _style(ax, title, xlabel, ylabel)
+            ax.legend(frameon=False, fontsize=9)
             return _png(fig)
         except BaseException:
             plt.close("all")

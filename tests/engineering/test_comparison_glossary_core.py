@@ -494,11 +494,20 @@ def test_guide_ui_is_first_section_and_basic_mode(make_session):
     assert tab.section == "guide"
     txt = _texts(tab.root)
     assert "核心人工驗算指南" in txt and "未核對" in txt
-    tab.guide._open("G03")
+    tab.guide.open_topic("G03")  # 步驟式工作區：步驟 1 已知條件
     txt = _texts(tab.root)
-    for sec in ("A. 目的", "B. 已知量", "E. 計算步驟", "G. 模型值、參考值與人工值比較", "I. 延伸閱讀"):
+    for sec in ("A. 目的", "B. 已知量", "C. 求解目標"):
         assert sec in txt
-    assert "尚未填寫" in txt
+    tab.guide.goto_step(2)
+    assert "E. 計算步驟" in _texts(tab.root) and "F. 人工步驟" in _texts(tab.root)
+    tab.guide.goto_step(4)
+    txt = _texts(tab.root)
+    assert "尚未選擇驗證列" in txt and "I. 延伸閱讀" in txt  # 步驟 4 需先選驗證列
+    c = next(t for t in s.manual_guide() if t.topic.topic_id == "G03").comparisons[0]
+    tab.guide.select_row(f"{c['verification_id']}|{c['case_id']}|{c['item']}")
+    tab.guide.goto_step(4)
+    txt = _texts(tab.root)
+    assert "尚未填寫" in txt and "獨立驗算模式" in txt  # 預設隱藏模型值與參考值
 
 
 # ------------------------------------------------------------------ 審查修正的回歸測試

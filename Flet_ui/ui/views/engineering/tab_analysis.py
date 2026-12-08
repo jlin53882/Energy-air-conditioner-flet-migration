@@ -1,8 +1,11 @@
-"""08 研究分析：敏感度、不確定參數與實驗優先順序、設備匹配與性能瓶頸、簡化水桶時間響應、歷史比對、圖表與工程報告匯出（C05–C08）。"""
+"""08 研究分析：依目的分區——比較、敏感度、假設／文獻、報告匯出。
+
+敏感度與瓶頸排名、壓縮機類比擬合、UA 研究、水桶時間響應、歷史比對、圖表與五份正式報告匯出（C06–C08）。
+匯出區的實作見 :mod:`report_view`。
+"""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import flet as ft
@@ -14,11 +17,17 @@ from .comparison_view import full_section
 from .context import EngineeringTab
 from .explain import explanation_card, interpretation_view
 from .presentation import fmt, pct, quantity
+from .report_view import report_section, start_export
 from .uncertainty_view import uncertainty_section
 from .widgets import FigureSlot, PagedTable, button, caption, card, chips, kpi, stale_notice, text, warnings_block
 
-SECTIONS = (("sensitivity", "敏感度分析"), ("uncertainty", "不確定參數與實驗優先"), ("studies", "壓縮機類比擬合與 UA 研究"),
-            ("matching", "設備匹配與性能瓶頸"), ("tank", "水桶時間響應"), ("history", "歷史比對"), ("compare", "參數與結果比較"), ("report", "圖表與報告匯出"))
+# 依目的分組：(組鍵, 組名稱, ((區段鍵, 區段名稱), ...))
+GROUPS = (
+    ("compare", "比較", (("compare", "參數與結果比較"), ("history", "歷史比對"))),
+    ("sensitivity", "敏感度", (("sensitivity", "敏感度分析"), ("uncertainty", "不確定參數與實驗優先"), ("matching", "設備匹配與性能瓶頸"))),
+    ("assumption", "假設／文獻", (("studies", "壓縮機類比擬合與 UA 研究"), ("tank", "水桶時間響應"))),
+    ("report", "報告匯出", (("report", "圖表與報告匯出"),)),
+)
 
 SENSITIVITY_GUIDE = (
     "目的：找出模型結果最依賴哪些參數，作為優先量測或查證的依據。",
@@ -31,12 +40,19 @@ SENSITIVITY_GUIDE = (
     "未收斂情境：「有效點」欄位列出成功點數；未收斂點不會用 0 或內插補值，失敗原因保留在結果中。",
     "使用限制：高敏感度不代表設備故障，也不代表更換設備可節省相同百分比的能源；不含參數交互作用。",
 )
-FIGURE_NAMES = ("C01_ph", "C01_ts", "C03_scan", "C04_inventory", "C05_cop", "C06_tank", "C07_tornado", "C07_design")
 
 
 def _q(key: str, value: Any) -> str:
     shown, unit = quantity(key, value, 4)
     return f"{shown} {unit}".strip()
+
+
+def _group_of(section: str) -> str:
+    """區段所屬的組鍵（找不到時回傳第一組）。"""
+    for gk, _name, subs in GROUPS:
+        if any(sk == section for sk, _n in subs):
+            return gk
+    return GROUPS[0][0]
 
 
 class AnalysisTab(EngineeringTab):
@@ -57,6 +73,11 @@ class AnalysisTab(EngineeringTab):
     def _set(self, attr: str, value: Any) -> None:
         setattr(self, attr, value)
         self.touch()
+
+    def _select_group(self, group: str) -> None:
+        """切換組：選該組的第一個區段。"""
+        first = next(sk for gk, _n, subs in GROUPS if gk == group for sk, _x in subs)
+        self._set("section", first)
 
     def _sensitivity(self) -> list[ft.Control]:
         if (n := stale_notice(self.ctx, ("C07",))) is not None:
@@ -233,46 +254,18 @@ class AnalysisTab(EngineeringTab):
                      *[caption("• " + t) for t in r.get("not_comparable", [])], icon=ft.Icons.HELP_OUTLINE)]
 
     def _export(self, _e: Any) -> None:
-        s = self.session
-        if s.running:
-            self.ctx.notify("計算進行中，請完成後再匯出。")
-            return
-        if not s.all_valid:
-            self.ctx.notify("無法匯出：以下案例未計算或參數已變更：" + ", ".join(c for c in s.cases if s.case_validity(c) != "valid"))
-            return
-        note = "" if s.uncertainty_valid else "（不確定參數敏感度未計算或已過期，報告 05 第 6、7 節將註明需要重新計算）"
-        self.ctx.notify(f"匯出中：圖表、五份報告（Markdown + PDF），約 30 秒…{note}")
-        self.ctx.runner.submit(s.export, self._export_done)
-
-    def _export_done(self, outcome: Any) -> None:
-        if outcome.error is not None:
-            self.ctx.notify(f"匯出失敗：{type(outcome.error).__name__}: {outcome.error}")
-        else:
-            self.export_result = outcome.value
-            self.ctx.notify(f"已匯出至 {outcome.value['run_dir']}")
-        self.touch()
-
-    def _report(self) -> list[ft.Control]:
-        s = self.session
-        files: list[ft.Control] = []
-        if self.export_result is not None:
-            res = self.export_result
-            files = [text(f"輸出目錄：{res['run_dir']}", size=TOKENS.caption),
-                     *[caption(f"{stem}：{Path(p.get('pdf', '')).name or '—'}；{Path(p.get('md', '')).name if p.get('md') else ''}")
-                       for stem, p in res.get("reports", {}).items()],
-                     *[text(f"⚠ {w}", size=TOKENS.caption, color=TOKENS.warning) for w in res.get("warnings", [])]]
-        ready = s.all_valid and not s.running
-        return [card("工程報告匯出", button(BUTTONS["export"], self._export, icon=ft.Icons.PICTURE_AS_PDF_OUTLINED, primary=True, disabled=not ready),
-                     caption("報告、圖表與畫面引用同一份有效結果（同一個 session）；任何案例失效時不可匯出。" if ready else
-                             "需全部案例有效才能匯出；請先在「系統總覽」計算。"), *files, icon=ft.Icons.DESCRIPTION_OUTLINED),
-                card("圖表（按需產生並快取）", ft.Row([FigureSlot(self.ctx, n, width=460) for n in FIGURE_NAMES], wrap=True), icon=ft.Icons.INSIGHTS)]
+        """匯出（過期或計算中時顯示原因，不靜默匯出）。"""
+        start_export(self)
 
     def render(self) -> list[ft.Control]:
         s = self.session
         body = {"sensitivity": self._sensitivity, "uncertainty": self._uncertainty, "studies": self._studies, "matching": self._matching,
-                "tank": self._tank, "history": self._history, "report": self._report,
+                "tank": self._tank, "history": self._history, "report": lambda: report_section(self),
                 "compare": lambda: full_section(self.ctx, self.touch)}[self.section]()
-        return [ft.Row([chips(SECTIONS, self.section, lambda v: self._set("section", v)),
+        group = _group_of(self.section)
+        subs = next(subs for gk, _n, subs in GROUPS if gk == group)
+        return [ft.Row([chips([(gk, name) for gk, name, _x in GROUPS], group, self._select_group),
                         button(BUTTONS["run_analysis"], lambda _e: self.ctx.request_run(("C06", "C07", "C08")), icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                disabled=s.running)], wrap=True),
+                chips(subs, self.section, lambda v: self._set("section", v)),
                 caption("研究分析為示範參數下的理論結果；敏感度與瓶頸排名不代表實機性能。"), *body]

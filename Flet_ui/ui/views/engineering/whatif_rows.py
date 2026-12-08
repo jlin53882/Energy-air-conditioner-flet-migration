@@ -5,10 +5,13 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from application.engineering.comparison import SUMMARY_KEYS
+
 from .presentation import fmt
 
 PENDING = "待重算"
 DIFF_NOTE = "數值增加不代表實機改善。"
+WHATIF_KEYS = (*SUMMARY_KEYS, "T_discharge_k")  # 試算工作區另列排氣溫度（只比較溫差）
 
 
 def parse_number(raw: str) -> float:
@@ -47,6 +50,19 @@ def _change(row: dict[str, Any]) -> str:
     return "—"
 
 
+def selected_rows(cmp: Any, variant: str) -> list[dict[str, Any]]:
+    """試算工作區使用的比較列（``WHATIF_KEYS`` 的順序）。
+
+參數：
+    cmp: Comparison。
+    variant: 變體 ID。
+
+回傳：
+    列清單。"""
+    by_key = {r["key"]: r for r in cmp.results}
+    return [by_key[f"{variant}:{k}"] for k in WHATIF_KEYS if f"{variant}:{k}" in by_key]
+
+
 def diff_rows(cmp: Any, variant: str) -> list[list[str]]:
     """差異表列：項目（附單位）、基準、修改後、變化、比較是否成立。待重算的列「修改後」顯示待重算，不顯示舊值。
 
@@ -57,7 +73,7 @@ def diff_rows(cmp: Any, variant: str) -> list[list[str]]:
 回傳：
     列清單（已格式化字串）。"""
     rows = []
-    for r in cmp.summary_rows(variant):
+    for r in selected_rows(cmp, variant):
         before = r["before_text"] if r.get("before_text") is not None else fmt(r["before"], 5)
         if r["level"] == "pending":
             after = PENDING
@@ -79,7 +95,28 @@ def limit_reasons(cmp: Any, variant: str) -> list[str]:
 回傳：
     原因字串清單。"""
     out: list[str] = []
-    for r in cmp.summary_rows(variant):
+    for r in selected_rows(cmp, variant):
         if r["level"] != "direct" and r.get("reason") and r["reason"] not in out:
             out.append(r["reason"])
     return out
+
+
+def metric_rows(metrics: Any, variant: str) -> list[list[str]]:
+    """沒有可比較的基準時，只列試算值（基準與變化欄顯示「—」）。
+
+參數：
+    metrics: ``extract_metrics`` 結果。
+    variant: 變體 ID。
+
+回傳：
+    列清單（欄位同 :func:`diff_rows`）。"""
+    rows = []
+    for key in WHATIF_KEYS:
+        m = metrics.get(f"{variant}:{key}")
+        if m is None:
+            continue
+        unit = m.get("unit")
+        label = f"{m['label']}（{unit}）" if unit not in (None, "", "—", "1") else m["label"]
+        value = m["text"] if m.get("text") is not None else fmt(m.get("value"), 5)
+        rows.append([label, "—", value, "—", "沒有基準"])
+    return rows

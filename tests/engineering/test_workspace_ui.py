@@ -507,8 +507,8 @@ def test_overview_is_result_first_and_collapses_secondary_sections(make_session)
     view.request_run(None)
     view.select("overview")
     root = view.tabs["overview"].root
-    assert "運轉結果（所選運轉情境）" in _texts(root) and "這份結果能用到什麼程度" in _texts(root)
-    assert "調整參數看影響" in _texts(root) and "開始人工核對" in _texts(root)
+    assert "運轉結果（所選運轉情境）" in _texts(root) and "模型適用性與資料完整性" in _texts(root)
+    assert "調整參數（直達試算）" in _texts(root) and "開始人工核對" in _texts(root)
     secondary = [c for c in root.controls if getattr(c, "content", None) is not None and hasattr(c.content, "section_key")]
     assert secondary and all(not c.content._body.visible for c in secondary)  # 其他區塊預設收合
 
@@ -564,7 +564,7 @@ def test_whatif_apply_changes_once_and_marks_research_assumption(make_session):
     assert tab.feedback_ok and "已套用" in tab.feedback and "沒有有效結果受影響" not in tab.feedback
 
 
-def test_whatif_apply_and_run_requests_only_c05(make_session):
+def test_whatif_apply_and_run_recomputes_the_planner_scope(make_session):
     s = make_session()
     view = _view(s)
     view.request_run(None)
@@ -572,7 +572,8 @@ def test_whatif_apply_and_run_requests_only_c05(make_session):
     view.ctx.request_run = lambda ids, **_kw: requested.append(tuple(ids))  # 只記錄要求，不實際計算
     tab = _whatif(view)
     tab._apply_run(None)
-    assert requested == [("C05",)] and len(s.edits) == 1
+    assert len(s.edits) == 1
+    assert requested == [tuple(s.plan())] and "C05" in requested[0]  # 依相依規劃器，不寫死只算 C05
 
 
 def test_whatif_empty_reason_and_bad_number_are_not_applied_and_shown_in_place(make_session):
@@ -608,15 +609,17 @@ def test_whatif_diff_shows_pending_instead_of_old_values_when_stale(make_session
 
 
 def test_parameter_table_click_jumps_to_whatif_and_selects(make_session):
+    from application.engineering.param_tools import parameter_rows_for_search
+
     s = make_session()
     view = _view(s)
     view.request_run(None)
     view.select("parameters")
     params = view.tabs["parameters"]
-    first = params.editor.rows()[0]["parameter_id"]
-    params.editor.table.on_select(0)  # 等同點選第一列
-    assert view.current == "whatif" and view.tabs["whatif"].selected == first
-    assert "點選一列到『試算』修改" in _texts(view.tabs["parameters"].root)
+    first = parameter_rows_for_search(s)[0].parameter_id
+    params.editor.table.on_select(0)  # 等同點選第一列：只顯示詳情，不跳頁、不切到試算
+    assert view.current == "parameters" and params.editor.selected == first
+    assert "點選一列只顯示詳情" in _texts(view.tabs["parameters"].root)
 
 
 def test_kelvin_parameters_show_celsius_only_for_absolute_temperature(inputs):
@@ -741,7 +744,7 @@ def test_whatif_feedback_does_not_claim_a_run_that_did_not_start(make_session):
     job = s.begin_run(("C05",), force=True)  # 已有計算進行中
     tab.draft_value, tab.draft_reason = "6", "情境試算"
     tab._apply(run=True)
-    assert "已送出重算" not in tab.feedback and "尚未重算 C05" in tab.feedback
+    assert "已送出重算" not in tab.feedback and "尚未重算" in tab.feedback and "C05" in tab.feedback
     s.commit(job, None, RuntimeError("結束"))
 
 
@@ -754,7 +757,8 @@ def test_whatif_feedback_when_c05_needs_no_rerun(make_session):
     tab.draft_value, tab.draft_reason = "1.5", "情境試算"
     tab._apply(run=True)
     assert tab.feedback_ok, tab.feedback
-    assert "已送出重算" not in tab.feedback and "C05 不需重算" in tab.feedback
+    assert "已送出重算 C05" not in tab.feedback and "C05 不需重算" in tab.feedback
+    assert s.case_validity("C05") == "valid"
 
 
 def test_whatif_feedback_when_background_submit_fails(make_session):
