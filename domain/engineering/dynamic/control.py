@@ -112,6 +112,7 @@ class Supervisor:
     events: list[ControlEvent] = field(default_factory=list)
     _held: Controls | None = None
     _started_at: float | None = None  # 最近一次啟動的時間（判斷「啟動當下就超限」）
+    _start_undo: tuple[int, bool, float | None] = (0, True, None)
     evap_return_k: float | None = None  # 防凍改走室外取熱後，冰水桶回到這個溫度才重新使用板式蒸發器
 
     def _event(self, t: float, code: str, message: str) -> None:
@@ -233,6 +234,8 @@ class Supervisor:
                 self.integral_hz = 0.0  # 無突跳：由最低頻率起步，積分項歸零；啟動的這個取樣不做 PI
                 started = True
                 self._started_at = t
+                # 啟動當下若超限，這次啟動要整個撤回：記下啟動事件的位置與啟動前的流路可用狀態
+                self._start_undo = (len(self.events), self.plate_evap_ok, self.evap_return_k)
                 self._event(t, "start", f"壓縮機啟動（{self.frequency_hz:g} Hz，{mode.value}）")
             if self.on and mode is not None and mode is not self.mode:
                 self._event(t, "mode", f"冷媒流路 {self.mode.value} → {mode.value}")
@@ -286,7 +289,9 @@ class Supervisor:
             self.on = False
             self.frequency_hz = 0.0
             self.starts -= 1
-            self.events.pop()  # 撤回這個時間點的啟動事件
+            # 撤回這個時間點的啟動事件，以及同一時間點因防凍而做的流路切換（沒有任何運轉發生，不留下狀態）
+            index, self.plate_evap_ok, self.evap_return_k = self._start_undo
+            del self.events[index:]
             self._event(t, "limit_blocked", f"{reason}：啟動條件下的運轉點已超出限制，不啟動"
                                             "（模型適用範圍條件，非設備保護規格）")
         else:

@@ -299,3 +299,51 @@ def test_snapshot_actions_are_ignored_while_running(make_view):  # noqa: F811
     assert view.session.draft["internal_sensible_w"] == 3333 and "keep" in view.session.saved
     runner.finish()
     assert draft["internal_sensible_w"] != 3333
+
+
+# ---------------------------------------------------------------------- 複核後補上的回歸
+def _rising_edges(run) -> int:
+    on = [bool(x) for x in run.result.columns["compressor_on"]]
+    return sum(1 for a, b in zip([False, *on], on) if b and not a)
+
+
+@pytest.mark.parametrize("service,hot_k", [("heating", 313.15), ("dual", 312.15)])
+def test_blocked_start_after_freeze_fallback_leaves_no_phantom_start(dyn, service, hot_k):
+    """啟動當下先因防凍改走室外取熱、再遇冷凝限制：整個啟動撤回，事件與啟動次數一致。"""
+    run = dyn.run(doc(room=False, fcu_on=0, hot_load_on=1, initial={"cold_tank_k": 280.65, "hot_tank_k": hot_k},
+                      control={"service": service, "room_thermostat": False, "limit_condensing_k": 316.15}))
+    events = run.result.events
+    starts = [e.time_s for e in events if e.code == "start"]
+    blocked = {e.time_s for e in events if e.code == "limit_blocked"}
+    assert len(starts) == run.result.starts == _rising_edges(run)
+    assert not blocked & set(starts)
+
+
+def test_events_and_starts_stop_at_the_valid_time_after_a_failure(dyn):
+    run = dyn.run(doc(**NO_SOLUTION))
+    assert run.result.termination == "solver_failed"
+    assert all(e.time_s <= run.result.valid_duration_s for e in run.result.events)
+    assert run.result.starts == _rising_edges(run) == sum(1 for e in run.result.events if e.code == "start")
+
+
+def test_equivalent_schedules_are_the_same_boundary(dyn):
+    a = dyn.run(doc(duration_s=300))
+    b = dyn.run(doc(duration_s=300, internal_sensible_w={"points": [[0, 2000]], "kind": "step"}))
+    assert compare(a, b).comparable
+    c = dyn.run(doc(duration_s=300, overrides={"P2.OUT.T": 309.15}))
+    assert any("室外溫度" in reason for reason in compare(a, c).reasons)
+
+
+def test_field_edit_that_breaks_a_paired_setting_is_rejected_and_fields_stay(make_view):  # noqa: F811
+    view = make_view()
+    view.select_area("control")
+    fields = {f.path: f for f in display.CONTROL_FIELDS}
+    before = copy.deepcopy(view.session.draft)
+    view.edit_field(fields["control.cold_off_k"], "11")  # 停機溫度高於啟動溫度 8 °C：不寫入草稿
+    assert view.session.draft == before and "沒有修改" in view.alert_text.value
+    assert "無法顯示" not in _texts(view) and view.session.validate_draft() is None
+    view.edit_field(fields["control.cold_on_k"], "12")  # 先改不違反關係的那一個
+    view.edit_field(fields["control.cold_off_k"], "11")
+    control = view.session.draft["control"]
+    assert control["cold_on_k"] == pytest.approx(12 + C) and control["cold_off_k"] == pytest.approx(11 + C)
+    assert view.session.validate_draft() is None

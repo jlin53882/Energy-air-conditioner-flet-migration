@@ -84,7 +84,7 @@ def test_every_area_renders_before_and_after_a_run(make_view):
     view = make_view()
     for key in ("system", "simulation", "control", "improvement", "report"):
         view.select_area(key)
-        assert view.body.controls
+        assert view.body.controls and "無法顯示" not in _texts(view), key
     view.select_area("simulation")
     assert "草稿尚未執行" in _texts(view)
     view.perform_calculation()
@@ -94,7 +94,7 @@ def test_every_area_renders_before_and_after_a_run(make_view):
     assert "暫停" not in shown  # 沒有真實的暫停功能就不放按鈕
     for key in ("control", "improvement", "report", "system"):
         view.select_area(key)
-        assert view.body.controls
+        assert view.body.controls and "無法顯示" not in _texts(view), key
 
 
 def test_editing_the_draft_hides_the_old_result(make_view):

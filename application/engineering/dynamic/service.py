@@ -19,6 +19,7 @@ from domain.engineering.dynamic.simulate import (
     POWER_TERMS,
     TERMINATION_LABELS,
     Scenario,
+    Schedule,
     SimulationResult,
     replay_step,
     simulate,
@@ -215,7 +216,10 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     if base.model_version != other.model_version:
         ok, reasons = False, [*reasons, "模型版本不同"]
     for key, label in BOUNDARY_KEYS:
-        if base.doc.get(key) != other.doc.get(key):
+        # 時間表比對建好的內容（常數與只有一個點的時間表是同一個邊界；也涵蓋經參數覆寫改動的預設值）
+        differs = (getattr(base.scenario, key) != getattr(other.scenario, key) if isinstance(getattr(base.scenario, key, None), Schedule)
+                   else base.doc.get(key) != other.doc.get(key))
+        if differs:
             ok, reasons = False, [*reasons, f"{label}不同"]
     if base.scenario.control.service != other.scenario.control.service:
         ok, reasons = False, [*reasons, "控制服務目標不同（冷房／供熱／冷熱同時）"]

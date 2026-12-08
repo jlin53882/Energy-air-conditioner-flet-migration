@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -124,6 +125,7 @@ class DynamicWorkspaceView(ft.Column):
         try:
             self.body.controls = self.area(self.current).render()
         except Exception as exc:  # noqa: BLE001 - 任務區畫不出來不可以讓整頁（與計算槽）卡住
+            logging.getLogger(__name__).exception("任務區 %s 無法顯示", self.current)
             self.body.controls = [text(f"這個任務區目前無法顯示：{type(exc).__name__}: {exc}", color=TOKENS.error),
                                   caption("其他任務區與「重置草稿」仍可使用。")]
         self.progress_text.visible = bool(self.progress_text.value)
@@ -148,10 +150,19 @@ class DynamicWorkspaceView(ft.Column):
         """修改草稿欄位（輸入不合法時顯示原因，草稿不變）。"""
         if self.running:
             return
+        before = self.session.draft
         try:
             self.session.update_draft(display.field_change(field, raw))
         except ValueError as exc:
             self.alert(str(exc))
+            self.refresh()
+            return
+        problem = self.session.validate_draft()
+        if problem:
+            # 不合法的修改不寫入草稿：否則欄位會因草稿建不出來而全部消失，只剩重置一條路。
+            # 成對的設定（例如啟動／停機溫度）請先改不會違反關係的那一個。
+            self.session.draft = before
+            self.alert(f"「{field.label}」沒有修改：{problem}")
             self.refresh()
             return
         self.alert("")

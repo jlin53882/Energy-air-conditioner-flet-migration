@@ -7,7 +7,8 @@
 - 任何一步的運轉點求解失敗即終止，回報失敗原因與有效時間範圍；不以上一步結果填補。累積能量與適用性計時
   一律停在最後一個有資料列的時間點，與有效時間範圍一致。
 - 模型限制（排氣、冷凝、防凍）以本步步初的運轉點判斷：超限的運轉點不被接受，本步改以停機（或可用的替代流路）
-  重算。結果因此不隨步長改變，時間序列中也不會出現超限的運轉點。
+  重算。時間序列中因此不會出現超限的運轉點；定頻時結果不隨步長改變（變頻時控制器在取樣點加頻後才會碰到限制，
+  每次運轉的長度仍受取樣間隔影響）。
 - 每一步保存狀態、控制輸出與求解初值，選定時間步可用 :func:`replay_step` 以完整演算模式重算，數值與快速模式相同。
 """
 
@@ -233,6 +234,9 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
             termination, message = SOLVER_FAILED, f"t = {t:g} s：{ev1.message}"
             if accepted is not None:  # 上一步積分到這個時間點，但這個時間點沒有資料列：能量退回最後一列
                 energy, unknown_s, notes = accepted
+            if sup is not None and n > 0:  # 這個時間點的控制事件與啟動也不算（沒有對應的資料列）
+                sup.events[:] = [e for e in sup.events if e.time_s < t]
+                sup.starts = sum(1 for e in sup.events if e.code == "start")
             break
         _row(cols, t, state, u, ev1, used_guess, energy)
         guess = ev1.z if ev1.z is not None else guess
