@@ -252,3 +252,55 @@ def test_a_value_built_for_a_previous_case_is_not_cached_into_the_next(make_sess
     assert s.cached("probe", ("C05",), build) == "舊案例的值"
     s.run()
     assert s.peek_cached("probe", ("C05",)) is None
+
+
+def test_calculation_slot_is_released_when_the_browser_disconnects(make_session):
+    """網頁在計算途中斷線：結果照常併回、計算槽釋放（重連後不會停在「計算中」）。"""
+    import asyncio
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from flet.messaging.connection import Connection
+    from flet.messaging.session import Session
+    from flet.pubsub.pubsub_hub import PubSubHub
+
+    from Flet_ui.ui.calculation_runner import FletCalculationRunner
+    from Flet_ui.ui.views.engineering import EngineeringWorkspaceView
+
+    class Transport(Connection):
+        def send_message(self, message):
+            pass
+
+    s = make_session()
+    release, inner = threading.Event(), s.run_fn
+
+    def gated(*args):
+        assert release.wait(timeout=10)
+        return inner(*args)
+
+    s.run_fn = gated
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        errors: list = []
+        loop.set_exception_handler(lambda _loop, context: errors.append(context))
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            transport = Transport()
+            transport.loop, transport.executor = loop, executor
+            transport.pubsubhub = PubSubHub(loop=loop, executor=executor)
+            session = Session(transport)
+            view = EngineeringWorkspaceView(s, runner=FletCalculationRunner(session.page))
+            session.page.add(view)
+            assert view.request_run(None) == "started" and s.busy_kind == "run"
+            await session.disconnect(60)
+            release.set()
+            for _ in range(500):
+                if not s.busy_kind:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.05)  # 讓完成回呼的畫面更新跑完
+        return view, errors
+
+    view, errors = asyncio.run(scenario())
+    assert s.busy_kind == "" and s.outcomes and errors == []
+    assert view.run_state.value != "計算中" and not view.progress.visible
