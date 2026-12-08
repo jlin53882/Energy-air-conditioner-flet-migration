@@ -1,6 +1,7 @@
 """工程建模與驗證主頁面：只負責頁面框架、分頁切換與共用狀態協調。
 
-版面（由上而下）：狀態列 → 導覽列（五個任務區、計算按鈕）→ 進度與訊息 → 區內子分頁＋分頁內容（可捲動）。
+版面（由上而下）：固定頁首（:mod:`header`）→ 進度、訊息與持續警示 → 區內子分頁＋分頁內容（只有內容捲動）。
+案例的新建、載入、儲存與離開前保護在 :mod:`case_flow`；單欄／雙欄依內容寬度（:mod:`layout`）。
 - 五個任務區見 :data:`AREAS`；區內只有一頁時不顯示子分頁列。
 - 分頁按需建立：進入頁面只建立框架與第一個分頁；其餘分頁第一次被選取時才建立。
 - 所有分頁共用同一個 :class:`~application.engineering.session.EngineeringSession`（同一工程案例）。
@@ -11,23 +12,21 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
-from collections.abc import Iterable
 from typing import Any
 
 import flet as ft
 
-from application.engineering.glossary import BUTTONS
-from application.engineering.session import VALID, EngineeringSession
+from application.engineering.session import EngineeringSession
 
-from ...calculation_runner import CalculationOutcome, CalculationRunner
+from ...calculation_runner import CalculationRunner
 from ...theme import TOKENS
-from .area_nav import AREA_OF_TAB, AREAS, area_controls, area_tabs, bar, group, subtab_controls
+from .area_nav import AREA_OF_TAB, AREAS, area_tabs, subtab_controls
+from .case_flow import CaseFlow
 from .context import EngineeringTab, TabContext
-from .explain import mode_toggle
-from .presentation import DISCLAIMER
+from .header import HeaderBar
+from .run_control import RunControlMixin
 from .tab_analysis import AnalysisTab
 from .tab_charge import ChargeTab
 from .tab_equipment import EquipmentTab
@@ -45,7 +44,7 @@ TAB_KEYS = tuple(cls.key for cls in TAB_CLASSES)
 _LOG = logging.getLogger(__name__)
 
 
-class EngineeringWorkspaceView(ft.Column):
+class EngineeringWorkspaceView(RunControlMixin, ft.Column):
     """工程建模與驗證主頁面。"""
 
     owns_header = True  # 本頁自行呈現狀態列與導覽列，AppShell 不再顯示頁首
@@ -62,37 +61,36 @@ class EngineeringWorkspaceView(ft.Column):
         super().__init__(expand=True, spacing=TOKENS.spacing_sm)
         self.session = session
         self.runner = runner
+        self.flow = CaseFlow(self)
         self.ctx = TabContext(session, runner, self.request_run, self.notify, self.refresh, self.select,
-                              edit_parameter=self.edit_parameter, open_section=self.open_section)
+                              edit_parameter=self.edit_parameter, open_section=self.open_section, flow=self.flow,
+                              alert=self.alert, go_back=self.go_back)
         self.tabs: dict[str, EngineeringTab] = {}
         self.current = TAB_KEYS[0]
         self.area_page: dict[str, str] = {area: tabs[0] for area, _label, tabs in AREAS}  # 各區上次看的分頁
+        self.offsets: dict[str, float] = {}  # 各分頁的捲動位置
         self.timings: dict[str, list[float]] = {}
+        self._workspace = session.workspace_id
         self.message = caption("修改參數後只會重算受影響的案例；失效結果會標示「參數已變更，需重新計算」。")
-        self.status = caption("")
         self.progress = ft.ProgressBar(visible=False, color=TOKENS.primary, bgcolor=TOKENS.surface_muted)
-        self.cancel_button = button(BUTTONS["cancel"], self._on_cancel, icon=ft.Icons.STOP_CIRCLE_OUTLINED)
-        self.cancel_button.visible = False
-        self.run_button = button(BUTTONS["run_all"], lambda _e: self.request_run(None), icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True)
-        self.more_menu = ft.PopupMenuButton(
-            icon=ft.Icons.MORE_VERT, tooltip="更多計算選項",
-            items=[ft.PopupMenuItem(content=BUTTONS["force_all"], icon=ft.Icons.REPLAY,
-                                    on_click=lambda _e: self.request_run(tuple(self.session.cases), force=True))])
-        self.run_state = caption("")
-        self.mode_row = ft.Row(tight=True)
-        self.area_row = ft.Row(tight=True, spacing=TOKENS.spacing_xs)
+        self.alert_text = text("", size=TOKENS.caption, color=TOKENS.error)
+        self.alert_box = ft.Container(ft.Row([ft.Icon(ft.Icons.ERROR_OUTLINE, color=TOKENS.error, size=18),
+                                              ft.Container(self.alert_text, expand=True),
+                                              button("知道了", lambda _e: self.alert(""))]),
+                                      visible=False, padding=TOKENS.spacing_sm, border=ft.Border.all(1, TOKENS.error),
+                                      border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
+        self.header = HeaderBar(self)
+        self.status, self.run_state = self.header.status, self.header.run_state
+        self.run_button, self.cancel_button = self.header.run_button, self.header.cancel_button
+        self.more_menu = self.header.more_menu
         self.tab_bar = ft.Row(wrap=True, spacing=TOKENS.spacing_xs)
         self.body = ft.Container()
-        disclaimer_tag = ft.Container(
-            content=text("理論模型・非實機驗證", size=TOKENS.caption, color=TOKENS.warning, weight=ft.FontWeight.W_600),
-            tooltip=DISCLAIMER, bgcolor=TOKENS.warning_soft, padding=ft.Padding.symmetric(horizontal=8, vertical=3),
-            border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
-        # 自動換行的 Row 內不可放 expand 的佔位（Flet 會整塊畫成灰色錯誤框）：左右兩組用 SPACE_BETWEEN 分開
-        status_row = bar(group(disclaimer_tag, self.status), group(self.mode_row, caption("本頁固定 SI 單位")))
-        nav_row = bar(self.area_row, group(self.run_state, self.run_button, self.cancel_button, self.more_menu))
-        # 只有分頁內容捲動；狀態列、導覽列與子分頁列固定在上方
-        self.page_scroll = ft.Column([self.body], expand=True, scroll=ft.ScrollMode.AUTO)
-        self.controls = [status_row, nav_row, self.progress, self.message, self.tab_bar, self.page_scroll]
+        # 只有分頁內容捲動；頁首與子分頁列固定在上方。內容區寬度改變時決定單欄或雙欄。
+        self.page_scroll = ft.Column([self.body], expand=True, scroll=ft.ScrollMode.AUTO, on_scroll=self._on_scroll,
+                                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+        self.size_probe = ft.Container(self.page_scroll, expand=True, on_size_change=self._on_size)
+        self.controls = [self.header.status_row, self.header.nav_row, self.progress, self.message, self.alert_box, self.tab_bar,
+                         self.size_probe]
         self.select(self.current, update=False)
 
     # ------------------------------------------------------------ AppShell 協定
@@ -129,15 +127,15 @@ class EngineeringWorkspaceView(ft.Column):
             self.tabs[key] = cls(self.ctx)
         return self.tabs[key]
 
-    def _is_stale(self, tab_key: str) -> bool:
-        """分頁依賴的案例是否有失效結果。
+    def is_stale(self, area_or_tab: str) -> bool:
+        """任務區或分頁依賴的案例是否有失效結果。
 
 參數：
-            tab_key: 分頁鍵。
+            area_or_tab: 分頁鍵（導覽元件逐一查詢）。
 
 回傳：
             布林。"""
-        cls = TAB_CLASSES[TAB_KEYS.index(tab_key)]
+        cls = TAB_CLASSES[TAB_KEYS.index(area_or_tab)]
         return any(self.session.case_validity(c) == "stale" for c in cls.cases)
 
     def select_area(self, area: str) -> None:
@@ -156,18 +154,47 @@ class EngineeringWorkspaceView(ft.Column):
 回傳：
             控制項清單。"""
         classes = [TAB_CLASSES[TAB_KEYS.index(k)] for k in area_tabs(AREA_OF_TAB[self.current])]
-        return subtab_controls([(cls.key, cls.title, cls.icon) for cls in classes], self.current, self._is_stale, self.select)
+        return subtab_controls([(cls.key, cls.title, cls.icon) for cls in classes], self.current, self.is_stale, self.select)
 
     def edit_parameter(self, pid: str) -> None:
-        """參數表點選一列：切到「試算」並選取該參數。
+        """明確的「編輯／試算」：切到試算並選取參數，記住來源分頁以便返回。
 
 參數：
             pid: 參數 ID。
 
 回傳：
             無。"""
+        origin = self.current if self.current != "whatif" else self.ctx.return_to
+        self.ctx.return_to = origin
+        self.offsets.pop("whatif", None)  # 定位到所選參數
         self.tab("whatif").select_parameter(pid)
         self.select("whatif")
+
+    def go_back(self) -> None:
+        """從試算回到來源分頁（保留該頁的搜尋、篩選、頁碼、選取與捲動位置）。
+
+回傳：
+            無。"""
+        target, self.ctx.return_to = self.ctx.return_to, ""
+        if target:
+            self.select(target)
+
+    def case_switched(self) -> None:
+        """新建或載入案例後：丟棄所有分頁物件（選取、草稿、捲動位置都屬於舊案例）。
+
+回傳：
+            無。"""
+        self.alert("")
+        self.refresh()
+
+    def _reset_if_switched(self) -> None:
+        """工作案例已改變時重設分頁狀態。"""
+        if self._workspace == self.session.workspace_id:
+            return
+        self._workspace = self.session.workspace_id
+        self.tabs.clear()
+        self.offsets.clear()
+        self.ctx.return_to = ""
 
     def open_section(self, key: str, section: str) -> None:
         """切到分頁並開啟其子區段（例如研究分析的參數與結果比較）。
@@ -193,6 +220,7 @@ class EngineeringWorkspaceView(ft.Column):
 回傳：
             無。"""
         started = time.perf_counter()
+        self._reset_if_switched()
         changed = key != self.current
         self.current = key
         self.area_page[AREA_OF_TAB[key]] = key
@@ -204,16 +232,34 @@ class EngineeringWorkspaceView(ft.Column):
         if update:
             safe_update(self)
             if changed:
-                self._scroll_to_top()
+                self._restore_scroll()
 
-    def _scroll_to_top(self) -> None:
-        """換分頁時回到頂端（只在已掛載於 page 時；同一分頁重建時保留捲動位置）。"""
+    def mounted_page(self) -> Any:
+        """已掛載時的 Flet page（未掛載時 None）。
+
+回傳：
+            page 或 None。"""
         try:
-            page = self.page
+            return self.page
         except RuntimeError:  # 尚未掛載
-            return
+            return None
+
+    def _restore_scroll(self) -> None:
+        """回到該分頁上次的捲動位置（第一次或新案例為頂端）。"""
+        page = self.mounted_page()
         if page is not None and hasattr(page, "run_task"):
-            page.run_task(self.page_scroll.scroll_to, offset=0)
+            page.run_task(self.page_scroll.scroll_to, offset=self.offsets.get(self.current, 0))
+
+    def _on_scroll(self, event: Any) -> None:
+        """記住目前分頁的捲動位置。"""
+        self.offsets[self.current] = float(event.pixels)
+
+    def _on_size(self, event: Any) -> None:
+        """內容區寬度改變：跨過斷點時重建目前分頁（草稿保存在分頁物件與 session，不會遺失）。"""
+        before = self.ctx.viewport.narrow
+        self.ctx.viewport.width = float(event.width)
+        if self.ctx.viewport.narrow != before:
+            self.refresh()
 
     def refresh(self) -> None:
         """共用狀態改變後：只更新目前分頁與狀態列（其他分頁在被選取時才更新）。
@@ -223,62 +269,12 @@ class EngineeringWorkspaceView(ft.Column):
         self.select(self.current)
 
     def _update_header(self) -> None:
-        """狀態列、導覽列與子分頁列。"""
-        s = self.session
-        valid = sum(1 for c in s.cases if s.case_validity(c) == VALID)
-        stale = s.stale_cases()
-        running = f"；計算中 {s.progress_case or '…'}" if s.running else ""
-        self.status.value = (f"工作案例：{s.case_title}（{s.case_key}）｜有效結果 {valid}/{len(s.cases)}"
-                             + (f"｜參數已變更、需重新計算：{', '.join(stale)}" if stale else "") + running)
-        self.status.color = TOKENS.warning if stale else TOKENS.text_secondary  # 紅色只用於失敗
-        self.progress.visible = s.running
-        self.run_state.value, self.run_state.color = self.run_state_text()
-        self.mode_row.controls = [mode_toggle(s.display_mode, self.set_mode)]
-        self._update_run_button()
-        self.area_row.controls = area_controls(AREA_OF_TAB[self.current], self._is_stale, self.select_area)
+        """頁首與子分頁列。"""
+        self.progress.visible = bool(self.session.busy_kind)
+        self.header.update(AREA_OF_TAB[self.current])
         tabs = self._tab_bar()
         self.tab_bar.controls = tabs
         self.tab_bar.visible = len(tabs) > 1  # 區內只有一頁時不顯示子分頁列
-
-    def _update_run_button(self) -> None:
-        """主按鈕：有待計算案例時顯示數量；全部有效時停用；計算中改顯示取消。"""
-        s = self.session
-        if s.running:
-            self.run_button.visible = False
-            self.more_menu.visible = False
-            self.cancel_button.visible = True
-            return
-        self.cancel_button.visible = False
-        self.more_menu.visible = True
-        self.run_button.visible = True
-        plan = s.plan()
-        if plan:
-            self.run_button.content = f"{BUTTONS['run_all']}（{len(plan)}）"
-            self.run_button.disabled = False
-        else:
-            self.run_button.content = "結果為最新"
-            self.run_button.disabled = True
-
-    def run_state_text(self) -> tuple[str, str]:
-        """主要計算按鈕旁的狀態（尚未計算／計算中／完成／部分結果／失敗／需重新計算）。
-
-回傳：
-            (文字, 顏色)。"""
-        s = self.session
-        if s.running:
-            return f"計算中：{s.progress_case or '…'}", TOKENS.info
-        status = [s.outcomes[c].status for c in s.cases if c in s.outcomes]
-        if not status:
-            return f"尚未計算：請按「{BUTTONS['run_all']}」", TOKENS.text_secondary
-        if s.stale_cases():
-            return "參數已變更，需重新計算", TOKENS.warning
-        if "failed" in status:
-            return "部分案例計算失敗（見各分頁）", TOKENS.error
-        if len(status) < len(s.cases):
-            return f"已完成 {len(status)}/{len(s.cases)} 個案例", TOKENS.text_secondary
-        if "partial" in status:
-            return "計算完成（含部分結果）", TOKENS.text_secondary
-        return "計算完成", TOKENS.success
 
     def set_mode(self, mode: str) -> None:
         """切換顯示模式：只重建目前分頁畫面，不重新計算、不呼叫物性、不重產圖表。
@@ -307,88 +303,3 @@ class EngineeringWorkspaceView(ft.Column):
             無。"""
         self.message.value = message
         safe_update(self.message)
-
-    # ------------------------------------------------------------ 計算
-    def perform_calculation(self, _event: Any = None) -> None:
-        """計算待更新案例（頂列 Ctrl+Enter 與主按鈕相同）。
-
-參數：
-            _event: 鍵盤事件（未使用）。
-
-回傳：
-            無。"""
-        self.request_run(None)
-
-    def request_run(self, case_ids: Iterable[str] | None = None, *, force: bool = False) -> str:
-        """背景計算：只算指定案例（None = 全部）中未計算或失效者及其失效上游。
-
-參數：
-            case_ids: 想取得有效結果的案例。
-            force: 強制重算。
-
-回傳：
-            "started"（已送出）、"valid"（不需重算）、"busy"（已有計算進行中）或 "failed"（無法送出）。"""
-        try:
-            job = self.session.begin_run(None if case_ids is None else tuple(case_ids), force=force)
-        except RuntimeError as exc:
-            self.notify(str(exc))
-            return "busy"
-        if not job.targets:
-            self.notify("結果皆有效，不需重新計算。")
-            self.refresh()
-            return "valid"
-        self.notify(f"計算中：{', '.join(job.targets)}（背景執行，可切換分頁；取消會在目前案例完成後停止）…")
-        started = time.perf_counter()
-        self.refresh()
-        self._poll_progress()
-        try:
-            self.runner.submit(lambda: self.session.execute(job), lambda outcome: self._run_done(job, outcome, started))
-        except Exception as exc:  # noqa: BLE001 - 無法送出背景工作時仍要結束這次執行，避免一直顯示「計算中」
-            self._run_done(job, CalculationOutcome(None, exc), started)
-            return "failed"
-        return "started"
-
-    def _run_done(self, job: Any, outcome: CalculationOutcome, started: float) -> None:
-        """背景完成（UI 執行緒）：交給 session 決定是否接受。"""
-        result = self.session.commit(job, outcome.value if outcome.error is None else None, outcome.error)
-        elapsed = time.perf_counter() - started
-        self.timings.setdefault("run", []).append(elapsed)
-        _LOG.debug("run %s accepted=%s %.3f s", ",".join(job.targets), result.accepted, elapsed)
-        if outcome.error is not None:
-            self.notify(f"計算失敗：{type(outcome.error).__name__}: {outcome.error}")
-        elif not result.accepted:
-            self.notify(f"已丟棄過期的計算結果：{result.reason}")
-        else:
-            failed = [c for c in result.ran if self.session.outcomes[c].status == "failed"]
-            self.notify(f"完成 {len(result.ran)} 個案例（{', '.join(result.ran)}），{elapsed:.1f} s"
-                        + (f"；失敗：{', '.join(failed)}" if failed else "") + (f"；{result.reason}" if result.reason else ""))
-        self.refresh()
-
-    def _on_cancel(self, _e: Any) -> None:
-        """取消。"""
-        self.session.cancel()
-        self.notify("已要求取消：會在目前案例完成後停止。")
-
-    def _poll_progress(self) -> None:
-        """計算期間每 0.5 秒更新狀態列的目前案例（只在已掛載於 page 時）。"""
-        try:
-            page = self.page
-        except RuntimeError:  # 尚未掛載（測試或頁面未顯示）
-            return
-        if page is None or not hasattr(page, "run_task"):
-            return
-
-        async def loop() -> None:
-            last = None
-            while self.session.running:
-                current = self.session.progress_case
-                if current != last:
-                    last = current
-                    self._update_header()
-                    safe_update(self)
-                await asyncio.sleep(0.5)
-
-        try:
-            page.run_task(loop)
-        except (RuntimeError, AttributeError):
-            pass

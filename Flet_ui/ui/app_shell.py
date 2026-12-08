@@ -310,7 +310,7 @@ class AppShell(ft.Column):
             pass
 
     def _on_keyboard_event(self, event: ft.KeyboardEvent) -> None:
-        """以 Ctrl+Enter 執行目前畫面的計算；Esc 關閉窄視窗導覽抽屜。
+        """以 Ctrl+Enter 執行目前畫面的計算；Ctrl+S 儲存（畫面支援時）；Esc 關閉窄視窗導覽抽屜。
 
 參數：
     event: 包含按鍵與修飾鍵狀態的 Flet 鍵盤事件。
@@ -325,6 +325,10 @@ class AppShell(ft.Column):
                 calculate = getattr(view, "calculate_analysis", None)
             if calculate is not None:
                 calculate(None)
+        elif event.ctrl and key == "s":
+            save = getattr(self.views[self.state.route_key], "perform_save", None)
+            if save is not None:
+                save(None)
         elif key == "escape" and (getattr(self._page_ref, "width", 1280) or 1280) < 800:
             self.sidebar.visible = False
             try:

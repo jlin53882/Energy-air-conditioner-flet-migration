@@ -469,7 +469,7 @@ def test_main_button_hidden_and_cancel_shown_while_running(make_session):
     view = _view(s, DeferredRunner())
     view.request_run(None)
     assert s.running and not view.run_button.visible and view.cancel_button.visible
-    assert not view.more_menu.visible
+    assert view.more_menu.visible  # 計算中仍可切換案例（舊結果會被丟棄）
 
 
 def test_perform_calculation_runs_pending_cases_like_the_main_button(make_session):
@@ -689,6 +689,8 @@ def test_whatif_draft_is_cleared_when_the_case_changes(make_session, switch):
     view.select("overview")
     s.new_case("fresh", "新案例") if switch == "new" else s.load("other")
     view.select("whatif")
+    assert view.tabs["whatif"] is not tab  # 切換案例後分頁整個重建
+    tab = view.tabs["whatif"]
     assert (tab.selected, tab.draft_value, tab.draft_reason, tab.feedback) == (None, "", "", "")
     tab._apply(run=False)
     assert s.edits == []

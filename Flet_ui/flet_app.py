@@ -231,6 +231,7 @@ def main(page: ft.Page) -> None:
         total_analyses=sum(analysis_counts.values()),
         on_fluid=choose_fluid,
     )
+    engineering_view = EngineeringWorkspaceView(build_session(workspace_store), runner=FletCalculationRunner(page))
     views = {
         "home": home_view,
         "state_library": state_library_view,
@@ -251,7 +252,7 @@ def main(page: ft.Page) -> None:
         "unit_converter": UnitConverterView(unit_converter),
         # 第一階段「工程建模與驗證」：單一側欄入口，內含八個按需建立的分頁；與命令列入口共用同一組合根，
         # 計算在背景執行緒進行。第二階段「動態模擬與性能改善」將是另一個主頁面，共用同一組服務。
-        "engineering_phase1": EngineeringWorkspaceView(build_session(workspace_store), runner=FletCalculationRunner(page)),
+        "engineering_phase1": engineering_view,
     }
 
     def on_unit_system_change(unit_system: str) -> None:
@@ -276,6 +277,8 @@ def main(page: ft.Page) -> None:
     shell_ref["shell"] = shell
     page.add(shell)
     page.update()
+    # 桌面模式：關閉視窗前保護工程頁未儲存的內容（網頁模式的分頁關閉無法攔截）。
+    engineering_view.guard_window_close(page, lambda: shell.navigate("engineering_phase1"))
 
 
 if __name__ == "__main__":

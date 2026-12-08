@@ -17,6 +17,7 @@ from application.engineering.session import EngineeringSession
 
 from ...calculation_runner import CalculationRunner
 from ...theme import TOKENS
+from .layout import Viewport
 
 
 def _noop(*_args: Any) -> None:
@@ -27,7 +28,9 @@ def _noop(*_args: Any) -> None:
 class TabContext:
     """分頁共用環境。
 
-    ``edit_parameter(pid)``：切到「試算」並選取參數；``open_section(tab, section)``：切到分頁並開啟指定子區段。
+    ``edit_parameter(pid)``：切到「試算」並選取參數（記住來源分頁，可 ``go_back``）；``open_section(tab, section)``：切到分頁並開啟
+    指定子區段。``flow``：新建／載入／儲存等案例流程（:class:`~.case_flow.CaseFlow`）；``alert``：持續顯示的錯誤與下一步。
+    ``viewport``：內容區寬度（決定單欄／雙欄）。
     """
 
     session: EngineeringSession
@@ -40,6 +43,11 @@ class TabContext:
     open_section: Callable[[str, str], None] = _noop
     # 收合區塊的展開狀態（跨分頁重建保留；鍵以分頁或區塊名稱為前綴，避免衝突）
     open_sections: set[str] = field(default_factory=set)
+    viewport: Viewport = field(default_factory=Viewport)
+    flow: Any = None
+    alert: Callable[[str], None] = _noop
+    go_back: Callable[[], None] = _noop
+    return_to: str = ""  # 由哪個分頁跳到試算（分頁鍵；空字串表示直接進入）
 
 
 class EngineeringTab:
@@ -78,7 +86,8 @@ class EngineeringTab:
 回傳：
             tuple。"""
         s = self.session
-        return (s.workspace_id, s.revision, s.result_version, s.running, s.display_mode, self.local_version)
+        return (s.workspace_id, s.revision, s.result_version, s.manual_version, s.busy_kind, s.display_mode,
+                self.ctx.viewport.narrow, self.local_version)
 
     @property
     def full(self) -> bool:
@@ -104,6 +113,13 @@ class EngineeringTab:
             self._state = key
             self.render_count += 1
         return self.root
+
+    def unsaved_draft(self) -> str:
+        """尚未套用、不會寫入案例檔的草稿說明（沒有時空字串）。
+
+回傳：
+            字串。"""
+        return ""
 
     def touch(self) -> None:
         """分頁本身的選擇改變（例如切換變體）：只重建本分頁。
