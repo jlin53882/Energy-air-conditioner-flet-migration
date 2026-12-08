@@ -1,0 +1,248 @@
+"""第二階段控制策略：定頻遲滯、變頻 PI、冷媒流路選擇與模型限制停機（純規則，無副作用以外的狀態）。
+
+控制器只在每個「已接受的時間步」開頭被呼叫一次（:meth:`Supervisor.update`），輸出在該步內保持不變；
+積分器的預測點不會呼叫控制器，所以啟停計時、事件與積分項不會被試探步重複觸發。
+
+所有設定值都是研究情境：PR17 的 7／8 °C、180 s、40／38 °C、60／110 °C 是歷史設定，不是原廠保護規格。
+``limit_*`` 只是模型適用範圍的停機條件，不代表能保護真實設備。
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from .plant import Controls, RefMode
+
+
+@dataclass(frozen=True)
+class ControlConfig:
+    """控制設定（SI；溫度為 K）。"""
+
+    service: str = "cooling"  # cooling | heating | dual
+    strategy: str = "fixed"  # fixed（定頻啟停）| vfd（變頻 PI）
+    fixed_frequency_hz: float = 60.0
+    # 冷房：冰水桶 ≥ cold_on 啟動、≤ cold_off 停機；供熱：熱水桶 ≤ hot_on 啟動、≥ hot_off 停機
+    cold_on_k: float = 281.15
+    cold_off_k: float = 280.15
+    hot_on_k: float = 315.15
+    hot_off_k: float = 323.15
+    min_off_s: float = 180.0
+    min_on_s: float = 0.0
+    # 流路：熱水桶 ≥ hot_limit 時不再進板式冷凝器（改室外排熱），≤ hot_return 且停留 dwell 後回復；冰水側同理
+    heat_recovery: bool = True
+    hot_limit_k: float = 313.15
+    hot_return_k: float = 311.15
+    cold_limit_k: float = 278.15
+    cold_return_k: float = 280.15
+    mode_dwell_s: float = 300.0
+    # 變頻 PI（輸出 Hz）
+    vfd_min_hz: float = 50.0
+    vfd_max_hz: float = 60.0
+    vfd_target_k: float = 280.65
+    vfd_kp_hz_per_k: float = 10.0
+    vfd_ti_s: float = 300.0
+    vfd_rate_hz_per_s: float = 0.5
+    vfd_deadband_k: float = 0.1
+    # 模型限制（None＝不檢查）
+    limit_discharge_k: float | None = None
+    limit_condensing_k: float | None = None
+    limit_freeze_k: float | None = None
+    # 水泵與負載
+    cold_pump_hz: float = 60.0
+    hot_pump_hz: float = 60.0
+    idle_pump_off: bool = False
+    # 室溫恆溫器（FCU 啟停）：室溫 ≥ 設定 + 帶寬 開、≤ 設定 − 帶寬 關；未啟用時 FCU 只看時間表
+    room_thermostat: bool = False
+    room_setpoint_k: float = 299.15
+    room_band_k: float = 0.5
+    sample_s: float = 0.0  # 0＝每個時間步取樣
+
+
+@dataclass(frozen=True)
+class Measurements:
+    """控制器看到的量測（None 或非有限值表示感測器無效）。後三項來自上一個時間步的運轉點。"""
+
+    cold_tank_k: float | None
+    hot_tank_k: float | None
+    discharge_k: float | None = None
+    condensing_k: float | None = None
+    evaporator_water_out_k: float | None = None
+    room_k: float | None = None
+
+
+@dataclass(frozen=True)
+class ControlEvent:
+    """控制事件（時間為事件生效的時間步開頭）。"""
+
+    time_s: float
+    code: str
+    message: str
+
+
+def _valid(x: float | None) -> bool:
+    return x is not None and math.isfinite(x)
+
+
+@dataclass
+class Supervisor:
+    """監督控制器（可重現：相同輸入序列產生相同輸出與事件）。"""
+
+    config: ControlConfig
+    on: bool = False
+    frequency_hz: float = 0.0
+    mode: RefMode = RefMode.DUAL
+    since_s: float = -math.inf  # 目前啟停狀態開始時間
+    mode_since_s: float = -math.inf
+    integral_hz: float = 0.0
+    cool_demand: bool = False
+    heat_demand: bool = False
+    plate_cond_ok: bool = True
+    plate_evap_ok: bool = True
+    sensor_fault: bool = False
+    fcu_call: bool = True
+    last_sample_s: float = -math.inf
+    last_update_s: float | None = None
+    starts: int = 0
+    events: list[ControlEvent] = field(default_factory=list)
+    _held: Controls | None = None
+
+    def _event(self, t: float, code: str, message: str) -> None:
+        self.events.append(ControlEvent(t, code, message))
+
+    def _hysteresis(self, m: Measurements) -> None:
+        c = self.config
+        if c.service in ("cooling", "dual") and _valid(m.cold_tank_k):
+            if m.cold_tank_k >= c.cold_on_k:
+                self.cool_demand = True
+            elif m.cold_tank_k <= c.cold_off_k:
+                self.cool_demand = False
+        if c.service in ("heating", "dual") and _valid(m.hot_tank_k):
+            if m.hot_tank_k <= c.hot_on_k:
+                self.heat_demand = True
+            elif m.hot_tank_k >= c.hot_off_k:
+                self.heat_demand = False
+
+    def _select_mode(self, t: float, m: Measurements) -> RefMode | None:
+        """依水桶溫度決定可用的板式換熱器；兩者都不可用時回傳 None（需求衝突，停機）。"""
+        c = self.config
+        dwell = t - self.mode_since_s >= c.mode_dwell_s
+        if c.service == "heating":
+            self.plate_cond_ok = True  # 供熱：熱水桶上限由 hot_off 遲滯停機處理，不改走室外排熱
+        elif not c.heat_recovery:
+            self.plate_cond_ok = False
+        elif self.plate_cond_ok and m.hot_tank_k >= c.hot_limit_k:
+            self.plate_cond_ok = False
+        elif not self.plate_cond_ok and m.hot_tank_k <= c.hot_return_k and dwell:
+            self.plate_cond_ok = True
+        if c.service == "cooling":
+            self.plate_evap_ok = True
+        elif self.plate_evap_ok and m.cold_tank_k <= c.cold_limit_k:
+            self.plate_evap_ok = False
+        elif not self.plate_evap_ok and m.cold_tank_k >= c.cold_return_k and dwell:
+            self.plate_evap_ok = True
+        if self.plate_evap_ok and self.plate_cond_ok:
+            return RefMode.DUAL
+        if self.plate_evap_ok:
+            return RefMode.COOL_AIR
+        if self.plate_cond_ok:
+            return RefMode.HEAT_AIR
+        return None
+
+    def _stop(self, t: float, code: str, message: str) -> None:
+        if self.on:
+            self.on = False
+            self.since_s = t
+            self.frequency_hz = 0.0
+            self._event(t, code, message)
+
+    def _pi(self, t: float, m: Measurements) -> float:
+        """PI ＋ 死區 ＋ 限幅 ＋ 條件積分抗飽和 ＋ 變化率限制。"""
+        c = self.config
+        dt = 0.0 if self.last_update_s is None else t - self.last_update_s
+        if c.service == "heating":
+            error = c.hot_off_k - (m.hot_tank_k or 0.0)  # 熱水低於目標 → 加頻
+        else:
+            error = (m.cold_tank_k or 0.0) - c.vfd_target_k  # 冰水高於目標 → 加頻
+        if abs(error) < c.vfd_deadband_k:
+            error = 0.0
+        raw = c.vfd_min_hz + c.vfd_kp_hz_per_k * error + self.integral_hz
+        saturated_high = raw >= c.vfd_max_hz and error > 0
+        saturated_low = raw <= c.vfd_min_hz and error < 0
+        if c.vfd_ti_s > 0 and not (saturated_high or saturated_low):
+            self.integral_hz += c.vfd_kp_hz_per_k * error * dt / c.vfd_ti_s
+            raw = c.vfd_min_hz + c.vfd_kp_hz_per_k * error + self.integral_hz
+        target = min(c.vfd_max_hz, max(c.vfd_min_hz, raw))
+        step = c.vfd_rate_hz_per_s * dt
+        return min(self.frequency_hz + step, max(self.frequency_hz - step, target))
+
+    def update(self, t: float, m: Measurements, fcu_on: bool, hot_load_on: bool) -> Controls:
+        """在時間 t 取樣並回傳本步的控制輸出。"""
+        c = self.config
+        if self._held is not None and c.sample_s > 0 and t - self.last_sample_s < c.sample_s - 1e-9:
+            return Controls(self._held.compressor_on, self._held.frequency_hz, self._held.mode, self._held.cold_pump_hz,
+                            self._held.hot_pump_hz, fcu_on and self.fcu_call, hot_load_on)
+        self.last_sample_s = t
+        if c.room_thermostat and _valid(m.room_k):
+            call = self.fcu_call
+            if m.room_k >= c.room_setpoint_k + c.room_band_k:
+                call = True
+            elif m.room_k <= c.room_setpoint_k - c.room_band_k:
+                call = False
+            if call is not self.fcu_call:
+                self.fcu_call = call
+                self._event(t, "fcu_on" if call else "fcu_off",
+                            f"室溫 {m.room_k - 273.15:.2f} °C：FCU {'開啟' if call else '關閉'}（恆溫器）")
+        fcu_on = fcu_on and self.fcu_call
+        needed = [m.cold_tank_k, m.hot_tank_k] if (c.service != "cooling" or c.heat_recovery) else [m.cold_tank_k]
+        fault = not all(_valid(x) for x in needed)
+        if fault and not self.sensor_fault:
+            self._stop(t, "sensor_invalid", "水桶溫度感測值無效：壓縮機停機，待感測恢復")
+            if not self.events or self.events[-1].code != "sensor_invalid":
+                self._event(t, "sensor_invalid", "水桶溫度感測值無效：維持停機，待感測恢復")
+        elif not fault and self.sensor_fault:
+            self._event(t, "sensor_restored", "水桶溫度感測值恢復")
+        self.sensor_fault = fault
+        if not fault:
+            self._hysteresis(m)
+            mode = self._select_mode(t, m)
+            demand = self.cool_demand or self.heat_demand
+            limit = None
+            if self.on:
+                if c.limit_discharge_k is not None and _valid(m.discharge_k) and m.discharge_k >= c.limit_discharge_k:
+                    limit = f"排氣溫度 {m.discharge_k - 273.15:.1f} °C 達模型限制"
+                elif c.limit_condensing_k is not None and _valid(m.condensing_k) and m.condensing_k >= c.limit_condensing_k:
+                    limit = f"冷凝溫度 {m.condensing_k - 273.15:.1f} °C 達模型限制"
+                elif (c.limit_freeze_k is not None and self.mode is not RefMode.HEAT_AIR and _valid(m.evaporator_water_out_k)
+                      and m.evaporator_water_out_k <= c.limit_freeze_k):
+                    limit = f"蒸發器出水 {m.evaporator_water_out_k - 273.15:.1f} °C 低於防凍限制"
+            if limit is not None:  # 限制優先於一般控制與最短運轉時間
+                self._stop(t, "limit_stop", f"{limit}：停機（模型適用範圍條件，非設備保護規格）")
+            elif self.on and mode is None:
+                self._stop(t, "no_valid_mode", "冰水桶已達下限且熱水桶已達上限：沒有可用流路，停機（需求衝突）")
+            elif self.on and not demand and t - self.since_s >= c.min_on_s:
+                self._stop(t, "stop", "達停機溫度，壓縮機停機")
+            elif not self.on and demand and mode is not None and t - self.since_s >= c.min_off_s:
+                self.on = True
+                self.since_s = t
+                self.starts += 1
+                self.mode = mode
+                self.mode_since_s = t
+                self.frequency_hz = c.fixed_frequency_hz if c.strategy == "fixed" else c.vfd_min_hz
+                self.integral_hz = 0.0  # 無突跳：由最低頻率起步，積分項歸零
+                self._event(t, "start", f"壓縮機啟動（{self.frequency_hz:g} Hz，{mode.value}）")
+            if self.on and mode is not None and mode is not self.mode:
+                self._event(t, "mode", f"冷媒流路 {self.mode.value} → {mode.value}")
+                self.mode = mode
+                self.mode_since_s = t
+            if self.on and c.strategy == "vfd":
+                self.frequency_hz = self._pi(t, m)
+        self.last_update_s = t
+        hot_needed = hot_load_on or (self.on and self.mode is not RefMode.COOL_AIR)
+        cold_needed = fcu_on or (self.on and self.mode is not RefMode.HEAT_AIR)
+        cold_hz = c.cold_pump_hz if (cold_needed or not c.idle_pump_off) else 0.0
+        hot_hz = c.hot_pump_hz if (hot_needed or not c.idle_pump_off) else 0.0
+        if self.on and self.mode is RefMode.COOL_AIR and c.idle_pump_off and not hot_load_on:
+            hot_hz = 0.0
+        self._held = Controls(self.on, self.frequency_hz, self.mode, cold_hz, hot_hz, fcu_on, hot_load_on)
+        return self._held

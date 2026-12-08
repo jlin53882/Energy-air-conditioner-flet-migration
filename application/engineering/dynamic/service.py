@@ -1,0 +1,276 @@
+"""第二階段動態研究的 application service：執行情境、單步重現、比較、掃描與時間序列匯出。
+
+CLI、Flet 頁面與報告都經過這裡，所以三者的數值必然相同。這裡不做物理計算，只協調 domain 模型。
+"""
+
+from __future__ import annotations
+
+import copy
+import csv
+import io
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from domain.engineering.dynamic.energy import PeriodMetrics, as_dict, comparable, period_metrics
+from domain.engineering.dynamic.simulate import (
+    COMPLETED,
+    POWER_TERMS,
+    TERMINATION_LABELS,
+    Scenario,
+    SimulationResult,
+    replay_step,
+    simulate,
+)
+from domain.engineering.parameters import ParameterRegistry
+from domain.engineering.properties import TracedPropertyProvider
+from domain.engineering.trace import CalculationTrace
+
+from .build import DYNAMIC_MODEL_VERSION, ScenarioError, build_scenario, scenario_fingerprint, used_parameters
+from .columns import MISSING_SEMANTICS, TIME_BASIS, derive, schema
+
+TIMESERIES_SCHEMA_VERSION = "dynamic-timeseries/1.0"
+# 比較公平性：這些情境輸入不同時不可直接比較（外界、負載、初始狀態、時間、模型選項）
+BOUNDARY_KEYS = (("fluid", "冷媒"), ("fcu_model", "FCU 模型"), ("duration_s", "模擬時間"), ("initial", "初始狀態"),
+                 ("outdoor_k", "室外溫度"), ("outdoor_rh", "室外濕度"), ("ambient_k", "機房環境溫度"),
+                 ("internal_sensible_w", "室內顯熱負載"), ("moisture_gain_kg_s", "室內產濕量"), ("hot_load_on", "熱水負載時間表"),
+                 ("fcu_on", "FCU 時間表"), ("room", "房間模型"))
+# 水桶期末儲能差超過基準有效能量的這個比例時，整段耗電與 COP 不可直接比較（事前定義）
+STORAGE_FAIRNESS_FRACTION = 0.05
+J_PER_KWH = 3.6e6
+
+
+@dataclass
+class ScenarioRun:
+    """一次情境執行（不可變快照：文件、指紋、結果與指標一起保存）。"""
+
+    doc: dict[str, Any]
+    scenario: Scenario
+    registry: ParameterRegistry
+    result: SimulationResult
+    metrics: PeriodMetrics
+    fingerprint: str
+    model_version: str = DYNAMIC_MODEL_VERSION
+    created_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    @property
+    def run_id(self) -> str:
+        """情境 ID（含變體）。"""
+        return str(self.doc["scenario_id"])
+
+    @property
+    def known_electric_j(self) -> float:
+        """已知電能合計（未知項不含在內）。"""
+        return sum(v for k in POWER_TERMS if (v := self.metrics.energies_j.get(k)) is not None)
+
+    def summary(self) -> dict[str, Any]:
+        """摘要（JSON；完整精度）。"""
+        m, r = self.metrics, self.result
+        return {
+            "scenario_id": self.run_id, "title": self.doc.get("title", ""), "purpose": self.doc.get("purpose", ""),
+            "model_version": self.model_version, "input_fingerprint": self.fingerprint, "created_utc": self.created_utc,
+            "termination": r.termination, "termination_label": TERMINATION_LABELS[r.termination], "message": r.message,
+            "method": r.method, "dt_s": r.dt_s, "steps": r.steps, "requested_duration_s": r.requested_duration_s,
+            "valid_duration_s": r.valid_duration_s, "solver_evaluations": r.solver_evaluations, "wall_time_s": r.wall_time_s,
+            "known_electric_j": self.known_electric_j, "metrics": as_dict(m),
+            "events": [{"time_s": e.time_s, "code": e.code, "message": e.message} for e in r.events],
+            "applicability_s": dict(r.notes),
+            "final_state": {k: r.columns[k][-1] for k in ("cold_tank_k", "hot_tank_k", "room_k", "room_w") if r.columns.get(k)},
+            "parameters": [{"parameter_id": p.parameter_id, "name": p.name, "si_value": p.si_value, "si_unit": p.si_unit,
+                            "source_type": p.source_type.value, "status": p.status.value, "source_locator": p.source_locator}
+                           for p in used_parameters(self.registry)],
+        }
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """基準與方案的比較（只在邊界、時間與服務品質相同時才可直接比較）。"""
+
+    base_id: str
+    other_id: str
+    comparable: bool
+    reasons: tuple[str, ...]
+    rows: tuple[dict[str, Any], ...]
+    disclosures: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SweepPoint:
+    """單參數掃描的一個點。"""
+
+    value: float
+    run: ScenarioRun | None
+    error: str | None = None
+
+
+def _setpoint(run_doc: Mapping[str, Any], scn: Scenario) -> float | None:
+    if scn.plant.room is None:
+        return None
+    return float(run_doc.get("setpoint_k", scn.control.room_setpoint_k))
+
+
+class DynamicService:
+    """第二階段動態研究服務。"""
+
+    def __init__(self, state_service: Any, parameters: Mapping[str, Any]) -> None:
+        """
+參數：
+    state_service: 第一階段的熱力狀態服務（同一個 CoolProp 物性來源）。
+    parameters: 合併後的參數文件（第一階段快照＋第二階段新增）。"""
+        self.parameters = copy.deepcopy(dict(parameters))
+        self.properties = TracedPropertyProvider(state_service)
+
+    def build(self, doc: Mapping[str, Any]) -> tuple[Scenario, ParameterRegistry]:
+        """由情境文件建立情境（不執行）。"""
+        return build_scenario(self.parameters, doc)
+
+    def run(self, doc: Mapping[str, Any], *, progress: Callable[[float, float], None] | None = None,
+            cancelled: Callable[[], bool] | None = None) -> ScenarioRun:
+        """執行一個情境。
+
+參數：
+    doc: 情境文件（``dynamic-scenario/1.0``）。
+    progress: 進度回呼 (已完成模擬秒數, 總模擬秒數)。
+    cancelled: 取消查詢。
+
+回傳：
+    ScenarioRun（未跑完時 ``result.termination`` 說明原因，指標只代表有效時間範圍）。
+
+引發：
+    ScenarioError：情境文件不合法或參數缺少時。"""
+        doc = copy.deepcopy(dict(doc))
+        try:
+            scn, reg = self.build(doc)
+        except (KeyError, TypeError, ValueError) as exc:
+            if isinstance(exc, ScenarioError):
+                raise
+            raise ScenarioError(f"情境 {doc.get('scenario_id', '?')} 無法建立：{exc}") from exc
+        result = simulate(scn, self.properties, progress=progress, cancelled=cancelled)
+        metrics = period_metrics(result, scn.plant, setpoint_k=_setpoint(doc, scn))
+        return ScenarioRun(doc, scn, reg, result, metrics, scenario_fingerprint(self.parameters, doc))
+
+    def replay(self, run: ScenarioRun, index: int) -> tuple[CalculationTrace, dict[str, Any]]:
+        """以完整演算模式重算一個時間步（實際執行的 trace）。"""
+        trace = CalculationTrace(f"{run.run_id}-STEP{index}")
+        return trace, replay_step(run.scenario, run.result, index, self.properties, trace)
+
+    def metrics_trace(self, run: ScenarioRun) -> tuple[CalculationTrace, PeriodMetrics]:
+        """整段指標的演算紀錄（整段 COP、儲能變化）。"""
+        trace = CalculationTrace(f"{run.run_id}-PERIOD")
+        return trace, period_metrics(run.result, run.scenario.plant, trace, setpoint_k=_setpoint(run.doc, run.scenario))
+
+    def sweep(self, base_doc: Mapping[str, Any], target: str, values: Sequence[float], *,
+              progress: Callable[[int, int], None] | None = None, cancelled: Callable[[], bool] | None = None) -> list[SweepPoint]:
+        """單參數掃描：一次只改一個量，其餘與基準相同。
+
+參數：
+    base_doc: 基準情境文件。
+    target: ``param:<參數 ID>``（參數覆寫）、``control:<欄位>``（控制設定）或情境文件的頂層欄位名稱。
+    values: 掃描值（SI）。
+
+回傳：
+    每個值一個 SweepPoint；無法建立或求解失敗的點保留失敗原因（不略過）。"""
+        points: list[SweepPoint] = []
+        for i, value in enumerate(values):
+            if cancelled is not None and cancelled():
+                break
+            doc = copy.deepcopy(dict(base_doc))
+            doc["scenario_id"] = f"{base_doc['scenario_id']}@{target}={value:g}"
+            if target.startswith("param:"):
+                doc.setdefault("overrides", {})[target[6:]] = value
+            elif target.startswith("control:"):
+                doc.setdefault("control", {})[target[8:]] = value
+            else:
+                doc[target] = value
+            try:
+                points.append(SweepPoint(value, self.run(doc, cancelled=cancelled)))
+            except ScenarioError as exc:
+                points.append(SweepPoint(value, None, str(exc)))
+            if progress is not None:
+                progress(i + 1, len(values))
+        return points
+
+
+def _kwh(value: float | None) -> float | None:
+    return None if value is None else value / J_PER_KWH
+
+
+def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
+    """比較兩次執行。
+
+差值只是「同一模型、同一假設下」的理論差異，不是實際節能量。不可直接比較時仍列出數值，但 ``comparable`` 為 False
+並附原因；水桶與房間的期末儲能差一律揭露。"""
+    ok, reasons = comparable(base.metrics, other.metrics)
+    if base.model_version != other.model_version:
+        ok, reasons = False, [*reasons, "模型版本不同"]
+    for key, label in BOUNDARY_KEYS:
+        if base.doc.get(key) != other.doc.get(key):
+            ok, reasons = False, [*reasons, f"{label}不同"]
+    if base.scenario.control.service != other.scenario.control.service:
+        ok, reasons = False, [*reasons, "控制服務目標不同（冷房／供熱／冷熱同時）"]
+    mb, mo = base.metrics, other.metrics
+    rows: list[dict[str, Any]] = []
+
+    def row(label: str, unit: str, a: float | None, b: float | None, note: str = "") -> None:
+        delta = None if a is None or b is None else b - a
+        rows.append({"label": label, "unit": unit, "base": a, "other": b, "delta": delta,
+                     "relative": None if delta is None or not a else delta / a, "note": note})
+
+    row("已知電能合計", "kWh", _kwh(base.known_electric_j), _kwh(other.known_electric_j),
+        "不含未知功率項：" + ("、".join(POWER_TERMS[k] for k in mb.unknown_power_s) or "無"))
+    row("壓縮機電能", "kWh", mb.kwh("P_comp_el_w"), mo.kwh("P_comp_el_w"))
+    row("有效冷量", "kWh", mb.kwh("Q_cool_useful_w"), mo.kwh("Q_cool_useful_w"))
+    row("有效熱量", "kWh", mb.kwh("Q_heat_useful_w"), mo.kwh("Q_heat_useful_w"))
+    row("室外排熱（非有效熱）", "kWh", mb.kwh("Q_outdoor_reject_w"), mo.kwh("Q_outdoor_reject_w"))
+    for boundary in ("循環", "主機", "系統冷房", "系統供熱", "雙效"):
+        a, b = mb.cop[boundary], mo.cop[boundary]
+        row(f"{boundary}整段 COP", "1", a.value, b.value, "；".join(s for s in (
+            "" if a.status == b.status == "complete" else f"基準 {a.status}／方案 {b.status}",)))
+    row("啟動次數", "次", float(mb.starts), float(mo.starts))
+    row("運轉占比", "1", mb.run_fraction, mo.run_fraction)
+    row("已知電功率峰值", "W", mb.peak_known_power_w, mo.peak_known_power_w, "依時間步解析度，不是啟動浪湧")
+    for key, label in (("time_to_setpoint_s", "達室溫設定時間"), ("unmet_k_h", "未滿足度時"), ("room_final_k", "期末室溫"),
+                       ("room_rh_mean", "平均相對濕度")):
+        if key in mb.service or key in mo.service:
+            row(label, {"time_to_setpoint_s": "s", "unmet_k_h": "K·h", "room_final_k": "K", "room_rh_mean": "1"}[key],
+                mb.service.get(key), mo.service.get(key))
+    disclosures = []
+    for key, label in (("cold_tank", "冰水桶"), ("hot_tank", "熱水桶"), ("room", "房間")):
+        a, b = mb.storage_change_j.get(key), mo.storage_change_j.get(key)
+        if a is not None and b is not None:
+            row(f"{label}儲能變化（期末 − 期初）", "kWh", _kwh(a), _kwh(b), "儲能差不是末端交付量")
+            if abs(a - b) > 1e-6 * max(abs(a), abs(b), 1.0):
+                disclosures.append(f"{label}期末儲能不同（相差 {_kwh(b - a):+.4f} kWh）：只比耗電會失真")
+            cool = mb.energies_j.get("Q_cool_useful_w") or mb.energies_j.get("Q_heat_useful_w")
+            if key != "room" and cool and abs(a - b) > STORAGE_FAIRNESS_FRACTION * abs(cool):
+                ok = False
+                reasons.append(f"{label}期末儲能差超過基準有效能量的 {STORAGE_FAIRNESS_FRACTION:.0%}：耗電與 COP 差異含儲能效應")
+    if base.result.termination != COMPLETED or other.result.termination != COMPLETED:
+        disclosures.append("至少一方未跑完：指標只代表各自的有效時間範圍")
+    return Comparison(base.run_id, other.run_id, ok, tuple(dict.fromkeys(reasons)), tuple(rows), tuple(disclosures))
+
+
+def timeseries_document(run: ScenarioRun) -> dict[str, Any]:
+    """時間序列 JSON 文件（完整精度；含欄位單位、時間基準、缺值語意、指紋與完整性）。"""
+    cols = derive(run.result.columns)
+    return {
+        "schema_version": TIMESERIES_SCHEMA_VERSION, "scenario_id": run.run_id, "model_version": run.model_version,
+        "input_fingerprint": run.fingerprint, "created_utc": run.created_utc, "time_basis": TIME_BASIS,
+        "missing_semantics": MISSING_SEMANTICS, "termination": run.result.termination, "message": run.result.message,
+        "valid_duration_s": run.result.valid_duration_s, "requested_duration_s": run.result.requested_duration_s,
+        "dt_s": run.result.dt_s, "method": run.result.method, "columns": schema(list(cols)), "data": cols,
+    }
+
+
+def timeseries_csv(run: ScenarioRun) -> str:
+    """時間序列 CSV：第一列欄位鍵、第二列單位、其後為完整精度資料；未知為空欄。"""
+    cols = derive(run.result.columns)
+    keys = list(cols)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(keys)
+    writer.writerow([item["unit"] for item in schema(keys)])
+    for i in range(len(cols["time_s"])):
+        writer.writerow(["" if cols[k][i] is None else (repr(cols[k][i]) if isinstance(cols[k][i], float) else cols[k][i]) for k in keys])
+    return out.getvalue()

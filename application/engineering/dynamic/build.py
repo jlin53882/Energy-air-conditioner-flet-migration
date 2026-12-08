@@ -1,0 +1,194 @@
+"""由參數登錄與情境文件建立動態情境（Scenario）。
+
+- 參數：第一階段參數快照（``examples/engineering_phase1/parameters.json``）＋第二階段新增參數
+  （``examples/engineering_phase2/parameters.json``）。兩者 ID 不可重複；第二階段不覆寫第一階段的值。
+- 情境文件（``dynamic-scenario/1.0``）只有資料：時間、控制、模型選項、參數覆寫與時間表。
+  參數覆寫經 ``ParameterRegistry.with_value`` 建立新 registry，來源改為研究假設並保留原值。
+- 輸入指紋 = 模型版本＋合併後參數＋情境文件的正規化 JSON 之 SHA-256。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import fields, replace
+from typing import Any
+
+from application.engineering.cases import fingerprint
+from domain.engineering.dynamic import moist_air as psy
+from domain.engineering.dynamic.control import ControlConfig
+from domain.engineering.dynamic.plant import (
+    MODEL_ID,
+    MODEL_VERSION,
+    Controls,
+    FcuDry,
+    FcuWet,
+    PlantSpec,
+    PumpSpec,
+    RefMode,
+    RoomSpec,
+    State,
+)
+from domain.engineering.dynamic.simulate import Scenario, Schedule
+from domain.engineering.dynamic.wet_coil import CoilParameters
+from domain.engineering.equipment import CompressorSpec
+from domain.engineering.parameters import Parameter, ParameterRegistry, SourceType
+
+SCENARIO_SCHEMA_VERSION = "dynamic-scenario/1.0"
+DYNAMIC_MODEL_VERSION = f"{MODEL_ID}/{MODEL_VERSION}"
+# 控制設定欄位 → 參數 ID（情境文件未覆寫時的預設來源）
+CONTROL_PARAMETERS = {
+    "cold_on_k": "P2.CTRL.COLD_ON", "cold_off_k": "P2.CTRL.COLD_OFF", "min_off_s": "P2.CTRL.MIN_OFF",
+    "hot_limit_k": "P2.CTRL.HOT_LIMIT", "hot_return_k": "P2.CTRL.HOT_RETURN", "cold_limit_k": "P2.CTRL.COLD_LIMIT",
+    "cold_return_k": "P2.CTRL.COLD_RETURN", "mode_dwell_s": "P2.CTRL.MODE_DWELL", "hot_on_k": "P2.CTRL.HOT_ON",
+    "hot_off_k": "P2.CTRL.HOT_OFF", "vfd_min_hz": "P.CMP.F_MIN", "vfd_max_hz": "P.CMP.F_MAX", "vfd_kp_hz_per_k": "P2.VFD.KP",
+    "vfd_ti_s": "P2.VFD.TI", "vfd_rate_hz_per_s": "P2.VFD.RATE", "fixed_frequency_hz": "P.CMP.FREQ_DEMO",
+    "limit_condensing_k": "P2.LIMIT.TC", "limit_discharge_k": "P2.LIMIT.TD", "limit_freeze_k": "P.FREEZE.WARN",
+    "room_setpoint_k": "P2.ROOM.SETPOINT",
+}
+
+
+class ScenarioError(ValueError):
+    """情境文件不合法。"""
+
+
+def merge_parameters(phase1: Mapping[str, Any], phase2: Mapping[str, Any]) -> dict[str, Any]:
+    """合併兩階段參數文件（ID 重複即拒絕；第二階段不覆寫第一階段）。
+
+參數：
+    phase1: 第一階段參數文件（快照）。
+    phase2: 第二階段新增參數文件。
+
+回傳：
+    合併後的參數文件（不含文獻附錄）。
+
+引發：
+    ScenarioError：ID 重複時。"""
+    ids = {p["parameter_id"] for p in phase1["parameters"]}
+    clash = [p["parameter_id"] for p in phase2["parameters"] if p["parameter_id"] in ids]
+    if clash:
+        raise ScenarioError(f"第二階段參數 ID 與第一階段重複：{', '.join(clash)}")
+    return {"schema_version": phase1["schema_version"], "case_kind": phase1.get("case_kind", "theoretical_demo"),
+            "parameters": [*phase1["parameters"], *phase2["parameters"]]}
+
+
+def scenario_fingerprint(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> str:
+    """輸入指紋。"""
+    return fingerprint(DYNAMIC_MODEL_VERSION, {"parameters": parameters["parameters"]}, dict(doc))
+
+
+def apply_overrides(registry: ParameterRegistry, overrides: Mapping[str, float | None], reason: str) -> ParameterRegistry:
+    """套用參數覆寫（來源改為研究假設，保留原值說明）。"""
+    for pid, value in overrides.items():
+        registry = registry.with_value(pid, value, reason=reason, source_type=SourceType.ASSUMPTION)
+    return registry
+
+
+def build_plant(reg: ParameterRegistry, doc: Mapping[str, Any]) -> PlantSpec:
+    """由參數與情境選項建立設備規格。"""
+    v, opt = reg.value, reg.optional
+    comp = CompressorSpec(v("P.CMP.VD"), v("P.CMP.REV_PER_HZ"), v("P.CMP.ETA_V_DEMO"), v("P.CMP.ETA_IS_DEMO"),
+                          v("P.CMP.ETA_EM_DEMO"), (v("P.CMP.F_MIN"), v("P.CMP.F_MAX")))
+    pf = opt("P.PUMP.PF_SCENARIO") if doc.get("pump_pf", "scenario") == "scenario" else opt("P.PUMP.PF")
+    apparent = ((40.0, v("P2.PUMP.S40")), (50.0, v("P2.PUMP.S50")), (60.0, v("P.PUMP.S60")))
+    cold_pump = PumpSpec(((20.0, v("P2.PUMP.FLOW_20HZ")), (30.0, v("P2.PUMP.FLOW_30HZ")), (40.0, v("P.CW.FLOW_40HZ")),
+                          (50.0, v("P.CW.FLOW_50HZ")), (60.0, v("P.CW.FLOW_60HZ"))), apparent, pf, v("P.PUMP.HEAD_RATED"))
+    # 熱水泵沒有實測：流量取額定（只有 60 Hz 一點）、電力沿用冰水泵 60 Hz 情境值（與第一階段相同的研究假設）
+    hot_pump = PumpSpec(((60.0, v("P.HW.FLOW_RATED")),), ((60.0, v("P.PUMP.S60")),), pf, v("P.HPUMP.HEAD_RATED"))
+    mass = v("P.TANK.VOLUME") * v("P.W.RHO")
+    fcu_model = doc.get("fcu_model", "wet")
+    if fcu_model == "dry":
+        fcu: FcuDry | FcuWet = FcuDry(v("P.FCU.UA_DEMO"), v("P.FCU.AIR_FLOW_DEMO"), v("P.FCU.CP_MA_DEMO"))
+        fan = opt("P.FCU.FAN_POWER")
+    elif fcu_model == "wet":
+        r = v("P2.FCU.A_TO_B")
+        scale = float(doc.get("fcu_air_flow_factor", 1.0))
+        b = CoilParameters("B", v("P2.FCU.B.AIR_FLOW") * scale, v("P2.FCU.B.UA_AIR") * scale ** float(doc.get("fcu_air_ua_exponent", 0.0)),
+                           v("P2.FCU.B.UA_WATER"), v("P2.FCU.B.WATER_RATED"), v("P2.FCU.WATER_EXP"))
+        a = CoilParameters("A", b.air_flow_kg_s * r, b.air_side_ua_w_k * r, b.water_side_ua_w_k * r, b.rated_water_flow_kg_s * r,
+                           b.water_flow_exponent)
+        fcu = FcuWet(tuple(c for c in (a, b) if c.name in doc.get("fcu_units", ("A", "B"))))
+        fan_b = opt("P2.FCU.B.FAN")  # 盤管 A 的風機功率依能力比等比縮放（假設）；未知時整項未知
+        fan = None if fan_b is None else fan_b * sum(1.0 if c.name == "B" else r for c in fcu.coils)
+    else:
+        raise ScenarioError(f"不支援的 FCU 模型：{fcu_model}")
+    room = None
+    if doc.get("room", False):
+        room = RoomSpec(v("P2.ROOM.C"), v("P2.ROOM.UA"), v("P2.ROOM.VOLUME"), v("P2.ROOM.MOISTURE_BUFFER"), v("P2.ROOM.OUTDOOR_AIR"))
+    exponent = doc.get("evaporator_ua_flow_exponent")
+    return PlantSpec(
+        fluid=doc.get("fluid", "R410A"), reference_state=doc.get("reference_state", "ASHRAE"), superheat_k=v("P.CYC.SH_DEMO"),
+        subcooling_k=v("P.CYC.SC_DEMO"), compressor=comp, evaporator_ua_w_k=v("P.EVAP.UA"), condenser_ua_w_k=v("P.COND.UA"),
+        outdoor_ua_w_k=v("P.OUT.UA"), outdoor_air_flow_kg_s=v("P.OUT.AIR_FLOW"), air_cp_j_kgk=v("P.AIR.CP"), water_cp_j_kgk=v("P.W.CP"),
+        cold_pump=cold_pump, hot_pump=hot_pump, cold_tank_mass_kg=mass * float(doc.get("tank_mass_factor", 1.0)),
+        hot_tank_mass_kg=mass * float(doc.get("tank_mass_factor", 1.0)), cold_tank_ua_w_k=v("P.TANK.UA"),
+        hot_tank_ua_w_k=v("P.TANK.UA"), fcu=fcu, freeze_warning_k=v("P.FREEZE.WARN"), hot_load_ua_w_k=v("P.HOT.LOAD_UA_DEMO"),
+        hot_load_sink_k=v("P.HOT.LOAD_SINK_DEMO"), fcu_fan_power_w=fan, outdoor_fan_power_w=opt("P.OUT.FAN_POWER"), other_power_w=0.0,
+        room=room, evaporator_ua_flow_exponent=exponent,
+        evaporator_rated_flow_kg_s=v("P.CW.FLOW_60HZ") if exponent is not None else None,
+        suction_penalty_k=float(doc.get("suction_penalty_k", 0.0)), discharge_penalty_k=float(doc.get("discharge_penalty_k", 0.0)))
+
+
+def _schedule(value: Any) -> Schedule:
+    if isinstance(value, Mapping):
+        return Schedule(tuple((float(t), float(x)) for t, x in value["points"]), value.get("kind", "step"))
+    return Schedule.constant(float(value))
+
+
+def build_control(reg: ParameterRegistry, doc: Mapping[str, Any]) -> ControlConfig:
+    """控制設定：預設值來自參數登錄，情境文件 ``control`` 可逐欄覆寫（覆寫值屬該情境的研究設定）。"""
+    base = {name: reg.optional(pid) for name, pid in CONTROL_PARAMETERS.items()}
+    names = {f.name for f in fields(ControlConfig)}
+    over = dict(doc.get("control", {}))
+    unknown = set(over) - names
+    if unknown:
+        raise ScenarioError(f"控制設定有未知欄位：{', '.join(sorted(unknown))}")
+    if not doc.get("limits", True):
+        base.update({"limit_condensing_k": None, "limit_discharge_k": None, "limit_freeze_k": None})
+    return replace(ControlConfig(), **{**{k: x for k, x in base.items() if x is not None or k.startswith("limit_")}, **over})
+
+
+def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tuple[Scenario, ParameterRegistry]:
+    """建立情境。
+
+參數：
+    parameters: 合併後的參數文件。
+    doc: 情境文件。
+
+回傳：
+    (Scenario, 套用覆寫後的 registry)。
+
+引發：
+    ScenarioError：schema 或欄位不合法時。"""
+    if doc.get("schema_version") != SCENARIO_SCHEMA_VERSION:
+        raise ScenarioError(f"不支援的情境 schema：{doc.get('schema_version')!r}")
+    reg = ParameterRegistry.from_dict({"schema_version": parameters["schema_version"], "case_kind": parameters["case_kind"],
+                                       "parameters": parameters["parameters"]})
+    reg = apply_overrides(reg, doc.get("overrides", {}), f"情境 {doc['scenario_id']} 的研究覆寫")
+    v = reg.value
+    plant = build_plant(reg, doc)
+    control = build_control(reg, doc)
+    init = doc.get("initial", {})
+    room_k = init.get("room_k", v("P2.ROOM.T0")) if plant.room is not None else None
+    room_w = psy.humidity_ratio(room_k, init.get("room_rh", v("P2.ROOM.RH0"))) if room_k is not None else None
+    state = State(init.get("cold_tank_k", v("P2.COLD.T0")), init.get("hot_tank_k", v("P2.HOT.T0")), room_k, room_w)
+    manual = None
+    if "manual" in doc:
+        m = doc["manual"]
+        manual = Controls(bool(m.get("compressor_on", True)), float(m.get("frequency_hz", v("P.CMP.FREQ_DEMO"))), RefMode(m.get("mode", "dual")),
+                          float(m.get("cold_pump_hz", 60.0)), float(m.get("hot_pump_hz", 60.0)), bool(m.get("fcu_on", True)),
+                          bool(m.get("hot_load_on", False)))
+    scn = Scenario(
+        scenario_id=doc["scenario_id"], title=doc.get("title", ""), plant=plant, control=control, duration_s=float(doc["duration_s"]),
+        dt_s=float(doc.get("dt_s", 10.0)), initial=state, outdoor_k=_schedule(doc.get("outdoor_k", v("P2.OUT.T"))),
+        outdoor_rh=_schedule(doc.get("outdoor_rh", v("P2.OUT.RH"))), ambient_k=_schedule(doc.get("ambient_k", v("P.AMB.T"))),
+        air_in_k=_schedule(doc.get("air_in_k", v("P.FCU.AIR_IN_DEMO"))), air_in_rh=_schedule(doc.get("air_in_rh", v("P.FCU.AIR_RH_DEMO"))),
+        fcu_on=_schedule(doc.get("fcu_on", 1.0)), hot_load_on=_schedule(doc.get("hot_load_on", 0.0)),
+        internal_sensible_w=_schedule(doc.get("internal_sensible_w", 0.0)), moisture_gain_kg_s=_schedule(doc.get("moisture_gain_kg_s", 0.0)),
+        method=doc.get("method", "heun"), manual=manual,
+        sensor_invalid=tuple((float(a), float(b)) for a, b in doc.get("sensor_invalid", ())), purpose=doc.get("purpose", ""))
+    return scn, reg
+
+
+def used_parameters(reg: ParameterRegistry) -> list[Parameter]:
+    """建立情境時實際讀取的參數（來源追溯用）。"""
+    return [reg.parameters[pid] for pid in sorted(reg.accessed) if pid in reg.parameters]

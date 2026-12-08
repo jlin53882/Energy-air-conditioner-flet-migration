@@ -1,0 +1,467 @@
+{
+ "schema_version": "dynamic-cases/1.0",
+ "defaults": {
+  "schema_version": "dynamic-scenario/1.0",
+  "dt_s": 30,
+  "method": "heun",
+  "duration_s": 10800,
+  "fcu_model": "wet",
+  "room": true,
+  "internal_sensible_w": 2000,
+  "moisture_gain_kg_s": 0.00024,
+  "control": {
+   "service": "cooling",
+   "strategy": "fixed",
+   "room_thermostat": true
+  }
+ },
+ "cases": [
+  {
+   "case_id": "D01",
+   "title": "固定邊界單步與第一階段穩態一致性",
+   "kind": "consistency",
+   "purpose": "在與第一階段 C05 相同的邊界下只算一個時間點，確認動態模型的冷媒側運轉點與第一階段相同。",
+   "common": {
+    "duration_s": 30,
+    "fcu_model": "dry",
+    "room": false,
+    "initial": {
+     "cold_tank_k": 285.15,
+     "hot_tank_k": 313.15
+    },
+    "control": {
+     "room_thermostat": false
+    }
+   },
+   "variants": [
+    {
+     "variant_id": "D01-WQ",
+     "label": "水冷（板式冷凝器）60 Hz",
+     "manual": {
+      "mode": "dual",
+      "frequency_hz": 60
+     },
+     "phase1_reference": "C05-WQ"
+    },
+    {
+     "variant_id": "D01-AQ",
+     "label": "氣冷（室外換熱器）60 Hz",
+     "manual": {
+      "mode": "cool_air",
+      "frequency_hz": 60
+     },
+     "outdoor_k": 308.15,
+     "phase1_reference": "C05-AQ"
+    }
+   ]
+  },
+  {
+   "case_id": "D02",
+   "title": "定頻冷房完整時間響應",
+   "kind": "baseline",
+   "purpose": "定頻 60 Hz、冰水桶遲滯啟停的冷房基準：由 30 °C 室溫與 20 °C 冰水桶開始拉低溫，之後進入啟停循環。其餘案例以此為比較基準。",
+   "variants": [
+    {
+     "variant_id": "D02-BASE",
+     "label": "定頻冷房基準（3 小時）"
+    }
+   ]
+  },
+  {
+   "case_id": "D03",
+   "title": "熱水需求動態",
+   "kind": "study",
+   "purpose": "熱水桶對示範熱水負載供熱（42–45 °C 遲滯）；沒有冷房需求時冰水桶很快到下限，冷媒改由室外換熱器取熱。",
+   "common": {
+    "room": false,
+    "fcu_on": 0,
+    "duration_s": 7200,
+    "initial": {
+     "cold_tank_k": 288.15,
+     "hot_tank_k": 313.15
+    },
+    "hot_load_on": {
+     "points": [
+      [
+       0,
+       1
+      ],
+      [
+       3600,
+       0
+      ],
+      [
+       5400,
+       1
+      ]
+     ],
+     "kind": "step"
+    },
+    "control": {
+     "service": "heating",
+     "room_thermostat": false
+    }
+   },
+   "variants": [
+    {
+     "variant_id": "D03-HW",
+     "label": "熱水需求（負載 0–60、90–120 分鐘取熱）"
+    }
+   ],
+   "not_applicable": [
+    {
+     "item": "FCU 空間暖房",
+     "reason": "已知拓樸中 FCU 接在冰水迴路；沒有已確認的熱水盤管或四通閥流路，因此只模擬熱水桶對示範熱水負載供熱，不模擬空間暖房。",
+     "needs": "實機是否有熱水盤管／切換閥及其配管"
+    }
+   ]
+  },
+  {
+   "case_id": "D04",
+   "title": "冷熱同時有效使用與需求切換",
+   "kind": "comparison",
+   "baseline": "D02-BASE",
+   "purpose": "冷房同時有熱水負載取熱（前 90 分鐘），之後熱水需求消失、熱水桶到上限而改走室外排熱；比較冷熱同時使用與只有冷房的能源帳。",
+   "variants": [
+    {
+     "variant_id": "D04-DUAL",
+     "label": "冷房＋熱水負載（前 90 分鐘取熱）",
+     "hot_load_on": {
+      "points": [
+       [
+        0,
+        1
+       ],
+       [
+        5400,
+        0
+       ]
+      ],
+      "kind": "step"
+     },
+     "control": {
+      "service": "dual"
+     }
+    }
+   ]
+  },
+  {
+   "case_id": "D05",
+   "title": "壓縮機與負載端能力匹配、不同負載率",
+   "kind": "study",
+   "baseline": "D02-BASE",
+   "purpose": "只改室內顯熱負載，觀察同一台定頻壓縮機在不同負載下的運轉占比、啟停次數與整段 COP。負載不同，服務條件不同，不作優劣排名。",
+   "variants": [
+    {
+     "variant_id": "D05-L05",
+     "label": "室內顯熱 500 W",
+     "internal_sensible_w": 500
+    },
+    {
+     "variant_id": "D05-L35",
+     "label": "室內顯熱 3500 W",
+     "internal_sensible_w": 3500
+    },
+    {
+     "variant_id": "D05-L50",
+     "label": "室內顯熱 5000 W",
+     "internal_sensible_w": 5000
+    }
+   ]
+  },
+  {
+   "case_id": "D06",
+   "title": "FCU 能力、風量與濕盤管情境",
+   "kind": "comparison",
+   "baseline": "D02-BASE",
+   "purpose": "FCU 台數、風量與盤管模型對冷量、除濕與室內狀態的影響。風量改變時風側 UA 如何變化沒有資料，因此同時給出 UA 不變與 UA ∝ 風量^0.8 兩種假設。",
+   "variants": [
+    {
+     "variant_id": "D06-B",
+     "label": "只開盤管 B",
+     "fcu_units": [
+      "B"
+     ]
+    },
+    {
+     "variant_id": "D06-AIR70",
+     "label": "風量 70 %（風側 UA 不變）",
+     "fcu_air_flow_factor": 0.7
+    },
+    {
+     "variant_id": "D06-AIR70-UA",
+     "label": "風量 70 %（風側 UA ∝ 風量^0.8，探索）",
+     "fcu_air_flow_factor": 0.7,
+     "fcu_air_ua_exponent": 0.8
+    },
+    {
+     "variant_id": "D06-DRY",
+     "label": "第一階段示範乾盤管（只算顯熱）",
+     "fcu_model": "dry"
+    }
+   ]
+  },
+  {
+   "case_id": "D07",
+   "title": "定頻遲滯與啟停策略比較",
+   "kind": "comparison",
+   "baseline": "D02-BASE",
+   "purpose": "冰水桶遲滯帶寬、最短停機與最短運轉時間對啟停次數、耗電與服務品質的影響。",
+   "variants": [
+    {
+     "variant_id": "D07-H3",
+     "label": "遲滯 9／6 °C",
+     "control": {
+      "cold_on_k": 282.15,
+      "cold_off_k": 279.15
+     }
+    },
+    {
+     "variant_id": "D07-H5",
+     "label": "遲滯 10／5 °C",
+     "control": {
+      "cold_on_k": 283.15,
+      "cold_off_k": 278.15
+     }
+    },
+    {
+     "variant_id": "D07-OFF600",
+     "label": "最短停機 600 s",
+     "control": {
+      "min_off_s": 600
+     }
+    },
+    {
+     "variant_id": "D07-ON300",
+     "label": "最短運轉 300 s",
+     "control": {
+      "min_on_s": 300
+     }
+    }
+   ]
+  },
+  {
+   "case_id": "D08",
+   "title": "變頻策略（已確認範圍與探索情境）",
+   "kind": "comparison",
+   "baseline": "D02-BASE",
+   "purpose": "在已確認的 50–60 Hz 內以 PI 調整頻率；另以 30–60 Hz 作探索情境（低於已確認下限，不是設備允許策略）。",
+   "variants": [
+    {
+     "variant_id": "D08-VFD5060",
+     "label": "變頻 PI 50–60 Hz（已確認範圍）",
+     "control": {
+      "strategy": "vfd"
+     }
+    },
+    {
+     "variant_id": "D08-VFD3060",
+     "label": "變頻 PI 30–60 Hz（探索：低於已確認下限）",
+     "control": {
+      "strategy": "vfd",
+      "vfd_min_hz": 30.0
+     },
+     "exploratory": true
+    }
+   ]
+  },
+  {
+   "case_id": "D09",
+   "title": "水量、泵功率與換熱耦合",
+   "kind": "comparison",
+   "baseline": "D02-BASE",
+   "purpose": "冰水泵頻率改變流量與泵耗電（視在功率為量測值、功率因數為情境值 0.85）；板式蒸發器 UA 是否隨流量變化沒有資料，另列一個探索假設。",
+   "variants": [
+    {
+     "variant_id": "D09-P50",
+     "label": "冰水泵 50 Hz",
+     "control": {
+      "cold_pump_hz": 50.0
+     }
+    },
+    {
+     "variant_id": "D09-P40",
+     "label": "冰水泵 40 Hz",
+     "control": {
+      "cold_pump_hz": 40.0
+     }
+    },
+    {
+     "variant_id": "D09-P40-UA",
+     "label": "冰水泵 40 Hz（蒸發器 UA ∝ 流量^0.8，探索）",
+     "control": {
+      "cold_pump_hz": 40.0
+     },
+     "evaporator_ua_flow_exponent": 0.8,
+     "exploratory": true
+    }
+   ]
+  },
+  {
+   "case_id": "D10",
+   "title": "蒸發／冷凝條件、室外環境與 UA 情境",
+   "kind": "comparison",
+   "baseline": "D02-BASE",
+   "purpose": "室外溫度與換熱器 UA（第一階段研究掃描區間的上下限）對冷凝溫度、耗電與冷量的影響。室外溫度不同時房間負載也不同，不作排名。",
+   "variants": [
+    {
+     "variant_id": "D10-OUT30",
+     "label": "室外 30 °C",
+     "outdoor_k": 303.15
+    },
+    {
+     "variant_id": "D10-OUT36",
+     "label": "室外 36 °C",
+     "outdoor_k": 309.15
+    },
+    {
+     "variant_id": "D10-EVAP-LO",
+     "label": "蒸發器 UA 下限 1000 W/K",
+     "overrides": {
+      "P.EVAP.UA": 1000.0
+     }
+    },
+    {
+     "variant_id": "D10-EVAP-HI",
+     "label": "蒸發器 UA 上限 2500 W/K",
+     "overrides": {
+      "P.EVAP.UA": 2500.0
+     }
+    },
+    {
+     "variant_id": "D10-OUTUA-LO",
+     "label": "室外換熱器 UA 下限 800 W/K",
+     "overrides": {
+      "P.OUT.UA": 800.0
+     }
+    },
+    {
+     "variant_id": "D10-OUTUA-HI",
+     "label": "室外換熱器 UA 上限 1300 W/K",
+     "overrides": {
+      "P.OUT.UA": 1300.0
+     }
+    }
+   ]
+  },
+  {
+   "case_id": "D11",
+   "title": "管路耦合與冷媒存量（條件式研究）",
+   "kind": "comparison",
+   "baseline": "D02-BASE",
+   "purpose": "吸氣、排氣管壓降以等效飽和溫度差代入壓縮機端口（零壓降回到基準）；冷媒存量因資料不足不耦合。",
+   "variants": [
+    {
+     "variant_id": "D11-DP1",
+     "label": "吸排氣各 1 K 等效壓降（假設）",
+     "suction_penalty_k": 1.0,
+     "discharge_penalty_k": 1.0,
+     "exploratory": true
+    },
+    {
+     "variant_id": "D11-DP2",
+     "label": "吸排氣各 2 K 等效壓降（假設）",
+     "suction_penalty_k": 2.0,
+     "discharge_penalty_k": 2.0,
+     "exploratory": true
+    }
+   ],
+   "not_applicable": [
+    {
+     "item": "以實機管路幾何計算的吸排氣管壓降",
+     "reason": "實機管長、管徑、彎頭與閥件數量未確認；第一階段 C03 的示範管段不是實機。本案例改以「等效飽和溫度差」作條件式研究，數值是假設，不是量測。",
+     "needs": "實機管路單線圖（管徑、長度、彎頭、閥件）或吸排氣兩端壓力量測"
+    },
+    {
+     "item": "冷媒存量與運轉點耦合（封閉系統質量守恆）",
+     "reason": "實機冷媒側內容積、儲液器有效容積、停用支路與閥件、油中冷媒量都未知；模型以指定過熱度／過冷度封閉，沒有多餘自由度可由存量決定。第一階段 C04 的存量估算保留為獨立估算，不與運轉點耦合，也不推導充填量對 COP 的影響。",
+     "needs": "各元件冷媒側內容積（原廠資料或量測）、儲液器幾何、實際充填量紀錄、至少兩個充填量下的運轉資料"
+    }
+   ]
+  },
+  {
+   "case_id": "D12",
+   "title": "不確定參數掃描、綜合方案與第三階段量測優先順序",
+   "kind": "sensitivity",
+   "baseline": "D02-BASE",
+   "purpose": "對有研究掃描區間的參數逐一取上下限（一次只改一個），看整段指標的變動幅度，據以排列第三階段量測優先順序；另跑一個多項同時改變的綜合方案（其差異不能歸因於單一項目）。",
+   "variants": [
+    {
+     "variant_id": "D12-COMBO",
+     "label": "綜合方案：遲滯 9／6 °C ＋ 變頻 50–60 Hz ＋ 冰水泵 50 Hz",
+     "control": {
+      "cold_on_k": 282.15,
+      "cold_off_k": 279.15,
+      "strategy": "vfd",
+      "cold_pump_hz": 50.0
+     }
+    }
+   ],
+   "sweeps": [
+    {
+     "target": "param:P.CMP.ETA_IS_DEMO",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.CMP.ETA_V_DEMO",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.CMP.ETA_EM_DEMO",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.EVAP.UA",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.OUT.UA",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.COND.UA",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.CYC.SH_DEMO",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.CYC.SC_DEMO",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P.PUMP.PF_SCENARIO",
+     "values": "bounds"
+    },
+    {
+     "target": "param:P2.FCU.B.UA_AIR",
+     "values": "relative",
+     "factors": [
+      0.8,
+      1.2
+     ],
+     "basis": "探索 ±20 %（擬合值，沒有文獻區間）"
+    },
+    {
+     "target": "param:P2.ROOM.UA",
+     "values": "relative",
+     "factors": [
+      0.8,
+      1.2
+     ],
+     "basis": "探索 ±20 %（假設值，沒有文獻區間）"
+    },
+    {
+     "target": "param:P2.ROOM.C",
+     "values": "relative",
+     "factors": [
+      0.8,
+      1.2
+     ],
+     "basis": "探索 ±20 %（假設值，沒有文獻區間）"
+    }
+   ]
+  }
+ ]
+}
