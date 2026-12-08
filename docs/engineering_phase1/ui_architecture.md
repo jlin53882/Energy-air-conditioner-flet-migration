@@ -14,32 +14,47 @@ Flet_ui/
   ui/navigation.py                    單一路由「工程建模與驗證」
   flet_app.py                         建立頁面（EngineeringWorkspaceView + FletCalculationRunner）
   ui/views/engineering/
-    __init__.py                       匯出 EngineeringWorkspaceView、AREAS、TAB_CLASSES、TAB_KEYS
-    workspace_view.py   (392 行)      主 View：頁首狀態、進度、取消、任務區與子分頁導覽、分頁切換、背景計算協調（沒有工程計算）
-    area_nav.py         ( 99 行)      五個任務區（AREAS）、導覽列與子分頁列的控制項、狀態列排版
-    context.py          (121 行)      TabContext（共用 session、runner、request_run、notify、refresh、select_tab、edit_parameter、open_section、open_sections）與分頁基底
-    presentation.py     (296 行)      顯示格式：單位換算（重用 CanonicalUnitConverter）、W→kW 與比值→% 的顯示縮放、標籤、扁平化
-    widgets.py          (341 行)      共用元件：PagedTable、FigureSlot、FullResultView、stale_notice、kv_table、chips…
-    collapsible.py      ( 75 行)      可收合區塊（展開狀態跨分頁重建保留）
-    explain.py          (294 行)      術語與解讀：說明按鈕、術語對話框、導引卡、解讀區塊、術語瀏覽、顯示模式切換
-    parameter_table.py  (109 行)      唯讀參數表（分組、來源篩選）；點選一列切到「參數試算」
-    whatif_rows.py      ( 83 行)      試算列的差異計算與輸入解析（純函式，不含工程公式）
-    comparison_view.py  (199 行)      修改前後比較：基準列、參數差異、結果摘要
-    assumption_panel.py (146 行)      工程假設與文獻依據卡片（在「參數」分頁）
-    uncertainty_view.py ( 86 行)      不確定參數敏感度的顯示（計算由背景 session 完成）
-    guide_view.py       (169 行)      人工驗算指南與人工核對表單（在「計算驗證」分頁）
-    trace_viewer.py     (158 行)      Calculation Trace 瀏覽（每頁 30 步）
-    tab_overview.py     (351 行)  系統總覽：案例管理（新建／存檔／另存／載入／重現比對）、執行、KPI、架構圖、設備狀態、操作導引
-    tab_whatif.py       (339 行)  參數試算：主要修改入口；填新值與理由、預覽前後差異、套用並重算 C05（「參數」分頁的假設卡片另可恢復假設值）
-    tab_parameters.py   ( 74 行)  參數：來源分布、未知參數、分組篩選、工程假設與文獻依據
-    tab_equipment.py    (129 行)  設備模型：循環 C01（狀態點、P-h／T-s 圖）與 C02 各設備獨立模型
-    tab_piping.py       ( 99 行)  管路設計：C03 管段、兩相剖面、選管、掃描圖
-    tab_charge.py       ( 97 行)  冷媒存量：C04 HEM 示範、三種存量情境、分區檢查、分布圖
-    tab_steady.py       (156 行)  穩態求解：C05 四個變體、邊界、未知數與殘差、能量平衡、COP、求解器紀錄
-    tab_verification.py (203 行)  計算驗證：公式目錄與變形、逐步演算、驗證矩陣與人工核對、誤差比較
-    tab_analysis.py     (278 行)  研究分析：敏感度、設備匹配、水桶響應、歷史比對、圖表與報告匯出
+    __init__.py           匯出 EngineeringWorkspaceView、AREAS、TAB_CLASSES、TAB_KEYS
+    workspace_view.py     主 View：分頁切換、捲動位置、內容寬度、返回來源頁（沒有工程計算）
+    run_control.py        背景計算、取消、快捷鍵、桌面視窗關閉保護
+    header.py             固定頁首：案例、存檔狀態、模式、計算狀態、主要按鈕、更多選單
+    case_flow.py          新建／載入／存檔／另存／撤銷與離開前保護的對話框流程
+    area_nav.py           五個任務區與子分頁列
+    layout.py             依內容寬度決定單欄或雙欄
+    context.py            TabContext 與分頁基底
+    presentation.py       顯示格式與單位換算
+    widgets.py            PagedTable、FigureSlot、panel、kpi 等共用元件
+    collapsible.py        可收合區塊
+    explain.py            術語與解讀、顯示模式切換
+    search_box.py         延遲套用的搜尋欄（不重建輸入欄）
+    parameter_table.py    唯讀參數表：搜尋、篩選、基礎／完整欄位、詳情、「編輯／試算」
+    tab_whatif.py         試算工作區：選參數、草稿、版面
+    whatif_form.py        試算表單：預覽、暫時試算、正式套用、恢復與撤銷
+    whatif_results.py     暫時試算卡與正式前後比較
+    whatif_rows.py        比較列與輸入解析（純函式）
+    scan_view.py          單參數掃描
+    tab_overview.py       總覽：情境、適用性、KPI、流程、下一步
+    overview_flow.py      系統流程示意
+    overview_sections.py  總覽的收合區塊
+    guide_view.py         人工驗算工作區（主題清單、草稿、記錄）
+    guide_steps.py        人工驗算四步驟的畫面
+    tab_parameters.py     設備參數
+    tab_equipment.py      設備模型
+    tab_piping.py         管路設計
+    tab_charge.py         冷媒存量
+    tab_steady.py         穩態求解
+    tab_verification.py   計算驗證
+    tab_analysis.py       研究分析
+    report_view.py        報告匯出
+    comparison_view.py    修改前後比較
+    assumption_panel.py   工程假設與文獻
+    uncertainty_view.py   不確定參數敏感度
+    trace_viewer.py       Calculation Trace 瀏覽
 application/engineering/
     session.py                        共用工程案例（狀態、依賴追蹤、增量執行、執行世代、快取、存取、重現比對）
+    session_state.py                  存檔狀態與防覆寫、撤銷／恢復原值、人工草稿、單一計算槽、整體計算狀態
+    exploration.py                    暫時試算與單參數掃描（在輸入副本上計算，不寫回案例）
+    param_tools.py                    參數搜尋、範圍、影響案例、新值檢查
     catalog.py                        公式目錄與 SymPy 變形（按需、lru_cache）
     runner.py / cases.py              run_cases（增量）、CASE_DEPENDENCIES、依賴指紋
     verification.py                   V01–V22 驗證矩陣與人工核對紀錄（第一階段既有，本頁只呈現）
@@ -81,7 +96,13 @@ Flet UI（ui/views/engineering）──呼叫──> EngineeringSession（applic
   但 C08 會列出所有未知參數（`unknown_ids`），所以**任何**參數由已知改為未知（或反過來）都會使 C08 失效（測試：P.EVAP.UA 設為未知時 C08 失效）。
 - 改 `P.CYC.SH_DEMO` 會使 C01–C07 失效。
 
-修改前，表單會預覽「數值修改」與「改為未知」各會使哪些案例失效。
+修改前，表單會依目前輸入預覽會使哪些有效結果失效。正式套用經確認對話框，重算範圍由相依關係決定（不限 C05）。
+
+**暫時試算與掃描**：與正式計算共用同一個計算槽（同時只有一個模型計算）；以參數與案例的副本計算，不改正式參數、outcomes、
+比較基準、人工紀錄、dirty 與報告。結果帶工作案例 ID 與輸入指紋，不一致時標示作廢；表單輸入改變時標示「仍是舊值的結果」。
+
+**存檔狀態**：`dirty` 以內容摘要判斷（參數、案例、修改紀錄、人工核對、人工草稿、比較基準）。試算草稿只在工作階段內，頁首與存檔
+訊息會標明沒有寫入檔案。覆寫本次沒有開過的存檔需確認；寫入失敗時留在原案例並保留對話框輸入。
 
 **失效顯示**：受影響的分頁不顯示舊數值，改顯示「參數已變更，需重新計算。失效結果不顯示，請重新計算。」並附上該分頁的計算按鈕；
 分頁列標示 ⚠；頁首列出需要重算的案例。驗證列與人工核對依「列所屬案例」的指紋判斷，報告匯出要求全部有效。
@@ -208,6 +229,16 @@ Flet 網頁用戶端會拋出例外，畫面變成空白。已加入回歸測試
   01_status_and_guide、07_reading_order、08_studies、08_sensitivity_guide。檢視後修正：穩態摘要 KPI 每張佔滿一列（改為 `tight` 列，
   可換行排列）；走查關閉對話框後以分頁標籤是否可見確認已關閉。
 
+### UI/UX 重構（2026-12）
+
+- **量測**（Windows 11、Python 3.13.18、無頭、真實控制項；同一腳本跑基準 `2f36729` 與本版）：分頁重建 p95 4–33 ms、快取切換
+  p95 2.1 ms、模式切換 p95 20.5 ms、試算頁搜尋 p95 9.6 ms（不含 debounce）、存檔／載入 p95 12／8 ms；上述非計算操作的
+  CoolProp 呼叫數為 0。完整計算 30.5 s／18114 次（基準 29.8 s／18114 次）。暫時試算 p50 3.3 s（模型本身，單一參數、C01–C05）。
+- **走查**：`scripts/ui_walkthrough/walkthrough.js` 以 12 步走完 開啟→計算→分頁→搜尋→暫時試算→掃描→正式套用→離開保護→
+  人工驗算→存檔→重載→匯出，在 800×600、1000×760、1280×720、1366×768、1920×1080 的網頁模式執行。
+- **最低支援視窗**：800×600。此尺寸固定頁首約佔一半高度，建議 1280×720 以上。
+- **版面斷點**：內容寬度 900 px 以下改單欄（規格參考值 800／1200；依側欄收合後 1280、1366 視窗實測調整）。
+
 ## 7. 未解決問題與限制
 
 - **重現容差**：同一程序內 CoolProp 的呼叫歷史會帶來約 1e-13–1e-12 的雜訊，經過相減的差值可放大到約 1e-7。所以「存檔後載入
@@ -217,11 +248,13 @@ Flet 網頁用戶端會拋出例外，畫面變成空白。已加入回歸測試
 - **並行測試**：自動化測試使用同步執行器，沒有真正的多執行緒。背景計算的保護靠執行世代、工作案例 ID 與鎖的設計，加上瀏覽器實測。
 - **寬表格**：網頁版的滑鼠滾輪不會水平捲動，所以表格都有常駐水平捲軸，需拖曳捲軸查看右側欄位。
 - **取消**：只能在案例之間取消。C07 單一案例約 38 s，執行中無法中斷。
-- **只測過網頁模式**：桌面（Flet 原生視窗）沒有在本環境實測；驗收清單見 delivery.md。
+- **只測過網頁模式**：桌面（Flet 原生視窗）、Windows 125 %／150 % DPI、中文輸入法組字與真人可用性都沒有驗收；清單見 delivery.md。
+- **只有淺色主題**：本專案的 theme tokens 沒有深色版本，深色模式未做。
+- **網頁模式無法攔截關閉分頁**；沒有實作自動復原草稿。
+- **圖表寬度**只在分頁重建時更新，調整視窗大小後需切換分頁或重算。
+- **可選取文字不在 Flutter web 的語意樹中**，螢幕閱讀器與自動化只能讀到按鈕、欄位等控制項。
 - **修改前後比較**：自動基準為套用修改前擷取的結果，也可手動「設為比較基準」。比較只描述數值差異；多參數同時改變時不歸因於單一參數。
 - **瀏覽器量測不含繪製時間**：見 §5 說明。
-- **自動化限制**：Flet 網頁版的文字欄位與下拉選單沒有可用的無障礙標籤。走查腳本以「套用修改」按鈕為基準，用相對座標點擊欄位，
-  版面改變時需要調整。
 - **存檔格式**：工程案例以 `engcase_<代號>` 存在使用者工作區。前一版單一工作階段檔（`engineering_phase1_session.json`）不會自動
   轉移（第一階段之前沒有正式發布）。
 - **人工核對**仍需由人填寫；介面不會自動標示「已核對」。
