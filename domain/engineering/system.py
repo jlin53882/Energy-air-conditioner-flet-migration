@@ -137,6 +137,80 @@ class _Evaluation:
         self.cycle: Any = None
 
 
+@dataclass(frozen=True)
+class RefrigerantSide:
+    """給定 Te、Tc 時冷媒側四個設備的結果（穩態共同運轉點與第二階段動態模型共用）。"""
+
+    compressor: Any
+    cycle: Any
+    evaporator: Any
+    condenser: Any
+
+    @property
+    def cooling_w(self) -> float:
+        """冷媒側冷量 Q_e,cycle。"""
+        return float(self.cycle.refrigeration_capacity_w)
+
+    @property
+    def heat_rejection_w(self) -> float:
+        """冷媒側排熱 Q_c,cycle。"""
+        return float(self.cycle.heat_rejection_w)
+
+    @property
+    def residuals_w(self) -> tuple[float, float]:
+        """(R_evap, R_cond) = 循環熱量 − 換熱器熱量。"""
+        return self.cooling_w - self.evaporator.heat_w, self.heat_rejection_w - self.condenser.heat_w
+
+
+def refrigerant_side(
+    properties: TracedPropertyProvider, trace: CalculationTrace, *, fluid: str, reference_state: str,
+    compressor: CompressorSpec, frequency_hz: float, superheat_k: float, subcooling_k: float, evaporating_k: float,
+    condensing_k: float, evaporator_ua_w_k: float, evaporator_flow_kg_s: float, evaporator_cp_j_kgk: float,
+    evaporator_inlet_k: float, condenser_ua_w_k: float, condenser_flow_kg_s: float, condenser_cp_j_kgk: float,
+    condenser_inlet_k: float, condenser_medium: str = "水", evaporator_medium: str = "水",
+    freeze_warning_k: float | None = None,
+) -> RefrigerantSide:
+    """在指定 Te、Tc 下計算壓縮機、冷媒循環、蒸發器與冷凝器（唯一實作）。
+
+第一階段 ``solve_operating_point`` 與第二階段動態模型的每步準穩態運轉點都呼叫本函式，
+因此兩者在相同邊界下的冷媒側數值必然相同。
+
+參數：
+    properties: 物性服務。
+    trace: 演算紀錄。
+    fluid、reference_state: 冷媒與參考基準。
+    compressor、frequency_hz、superheat_k、subcooling_k: 壓縮機與循環設定。
+    evaporating_k、condensing_k: 蒸發（露點）與冷凝（泡點）溫度。
+    evaporator_*、condenser_*: 二次流體側 UA、質量流率、比熱與進口溫度。
+    condenser_medium、evaporator_medium: 二次流體名稱（水／空氣）。
+    freeze_warning_k: 蒸發器出水防凍警示（空氣側為 None）。
+
+回傳：
+    RefrigerantSide。
+
+引發：
+    ValueError：Tc 未高於 Te 至少 1 K，或設備模型拒絕輸入時。"""
+    te, tc = evaporating_k, condensing_k
+    if tc <= te + 1.0:
+        raise ValueError("Tc 必須高於 Te（至少 1 K）")
+    comp = compressor_operating_point(properties, compressor, fluid=fluid, reference_state=reference_state,
+                                      evaporating_k=te, condensing_k=tc, superheat_k=superheat_k,
+                                      frequency_hz=frequency_hz, trace=trace)
+    with trace.group("冷媒循環（以壓縮機流率為獨立輸入）", "Q_e,cycle = ṁ_r(h1 − h4)、Q_c,cycle = ṁ_r(h2 − h3)"):
+        cycle = solve_vapor_compression_cycle(properties, VaporCompressionInputs(
+            fluid, te, tc, superheat_k, subcooling_k, compressor.eta_is,
+            mass_flow_kg_s=comp.mass_flow_kg_s, reference_state=reference_state),
+            recorder=FormulaRecorder(trace, {"m_r": "壓縮機模型 ṁ_r"}))
+    evap = phase_change_hx(role="evaporator", ua_w_k=evaporator_ua_w_k, mass_flow_kg_s=evaporator_flow_kg_s,
+                           cp_j_kgk=evaporator_cp_j_kgk, secondary_inlet_k=evaporator_inlet_k,
+                           refrigerant_temperature_k=te, trace=trace, freeze_warning_k=freeze_warning_k,
+                           medium=evaporator_medium)
+    cond = phase_change_hx(role="condenser", ua_w_k=condenser_ua_w_k, mass_flow_kg_s=condenser_flow_kg_s,
+                           cp_j_kgk=condenser_cp_j_kgk, secondary_inlet_k=condenser_inlet_k,
+                           refrigerant_temperature_k=tc, trace=trace, medium=condenser_medium)
+    return RefrigerantSide(comp, cycle, evap, cond)
+
+
 # 試探點的物理範圍（超出即拒絕，不送入 exp 與物性服務；避免 OverflowError 與超出 CoolProp 範圍的查詢）
 APPROACH_BOUNDS_K = (1e-3, 80.0)  # 蒸發／冷凝 approach |T_secondary,in − T_sat|
 COLD_TANK_TRIAL_BOUNDS_K = (263.15, 323.15)
@@ -224,25 +298,15 @@ def _evaluate(spec: SystemSpec, x: np.ndarray, properties: TracedPropertyProvide
                               purpose="Te = T_e,in − exp(z_evap)；Tc = T_c,in + exp(z_cond)",
                               outputs=[TracedValue("Te", te, "K"), TracedValue("Tc", tc, "K"),
                                        TracedValue("T_e,in", t_evap_in, "K"), TracedValue("T_c,in", t_cond_in, "K")]))
-    if tc <= te + 1.0:
-        raise ValueError("Tc 必須高於 Te（至少 1 K）")
-    comp = compressor_operating_point(properties, spec.compressor, fluid=spec.fluid, reference_state=spec.reference_state,
-                                      evaporating_k=te, condensing_k=tc, superheat_k=spec.superheat_k,
-                                      frequency_hz=spec.frequency_hz, trace=trace)
-    with trace.group("冷媒循環（以壓縮機流率為獨立輸入）", "Q_e,cycle = ṁ_r(h1 − h4)、Q_c,cycle = ṁ_r(h2 − h3)"):
-        cycle = solve_vapor_compression_cycle(properties, VaporCompressionInputs(
-            spec.fluid, te, tc, spec.superheat_k, spec.subcooling_k, spec.compressor.eta_is,
-            mass_flow_kg_s=comp.mass_flow_kg_s, reference_state=spec.reference_state),
-            recorder=FormulaRecorder(trace, {"m_r": "壓縮機模型 ṁ_r"}))
-    qe_cycle = float(cycle.refrigeration_capacity_w)
-    qc_cycle = float(cycle.heat_rejection_w)
-    evap = phase_change_hx(role="evaporator", ua_w_k=spec.evaporator_ua_w_k, mass_flow_kg_s=m_cw, cp_j_kgk=cp_w,
-                           secondary_inlet_k=t_evap_in, refrigerant_temperature_k=te, trace=trace,
-                           freeze_warning_k=spec.freeze_warning_k)
-    medium = "水" if spec.condenser_side == "water" else "空氣"
-    cond = phase_change_hx(role="condenser", ua_w_k=spec.condenser_ua_w_k, mass_flow_kg_s=spec.condenser_flow_kg_s,
-                           cp_j_kgk=spec.condenser_cp_j_kgk, secondary_inlet_k=t_cond_in, refrigerant_temperature_k=tc,
-                           trace=trace, medium=medium)
+    side = refrigerant_side(
+        properties, trace, fluid=spec.fluid, reference_state=spec.reference_state, compressor=spec.compressor,
+        frequency_hz=spec.frequency_hz, superheat_k=spec.superheat_k, subcooling_k=spec.subcooling_k, evaporating_k=te,
+        condensing_k=tc, evaporator_ua_w_k=spec.evaporator_ua_w_k, evaporator_flow_kg_s=m_cw, evaporator_cp_j_kgk=cp_w,
+        evaporator_inlet_k=t_evap_in, condenser_ua_w_k=spec.condenser_ua_w_k, condenser_flow_kg_s=spec.condenser_flow_kg_s,
+        condenser_cp_j_kgk=spec.condenser_cp_j_kgk, condenser_inlet_k=t_cond_in,
+        condenser_medium="水" if spec.condenser_side == "water" else "空氣", freeze_warning_k=spec.freeze_warning_k)
+    comp, cycle, evap, cond = side.compressor, side.cycle, side.evaporator, side.condenser
+    qe_cycle, qc_cycle = side.cooling_w, side.heat_rejection_w
     ev.residuals["R_evap"] = qe_cycle - evap.heat_w
     ev.residuals["R_cond"] = qc_cycle - cond.heat_w
     q_amb_c = spec.cold_tank_ua_w_k * (spec.ambient_k - t_cold)
