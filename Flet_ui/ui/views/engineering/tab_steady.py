@@ -17,7 +17,6 @@ from .collapsible import collapsible_card
 from .comparison_view import steady_summary
 from .context import EngineeringTab
 from .explain import explanation_card, field_info, info_button, interpretation_view
-from .parameter_table import ParameterTable
 from .presentation import cop_row, fmt, label, quantity, quantity_rows
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, chips, kpi, kv_table, stale_notice, text, warnings_block
 
@@ -81,7 +80,7 @@ class SteadyTab(EngineeringTab):
         return [PagedTable(["項目", "值", "單位"], boundary, [220, 200, 80], page_size=60),
                 caption("壓縮機：" + "、".join(f"{k} {fmt(v, 5)}" for k, v in comp.items())),
                 button("隱藏參數" if self.show_params else "顯示參數表", lambda _e: self._set("show_params", not self.show_params), icon=ft.Icons.TUNE),
-                *([ParameterTable(self.ctx, ("C05",), show_filters=True)] if self.show_params else [])]
+                *([self.param_table(("C05",), show_filters=True)] if self.show_params else [])]
 
     def _advanced(self, entry: dict[str, Any], interp: list[Any]) -> list[ft.Control]:
         """進階結果：工程解讀、COP 表、警示；完整模式另含共同運轉點、能量平衡、求解紀錄與原始結果。"""
@@ -122,7 +121,7 @@ class SteadyTab(EngineeringTab):
         if (n := stale_notice(self.ctx, ("C05",))) is not None:
             params = card("C05 參數", button("隱藏參數" if self.show_params else "顯示參數表", lambda _e: self._set("show_params", not self.show_params),
                                              icon=ft.Icons.TUNE),
-                          *([ParameterTable(self.ctx, ("C05",), show_filters=True)] if self.show_params else []), icon=ft.Icons.TUNE)
+                          *([self.param_table(("C05",), show_filters=True)] if self.show_params else []), icon=ft.Icons.TUNE)
             return [*head, n, steady_summary(self.ctx, self.variant, self.touch), params]
         r = s.case_results("C05") or {}
         if self.variant not in r:

@@ -57,6 +57,7 @@ class WhatIfTab(FormMixin, EngineeringTab):
         self.page_index = 0
         self.locate = False
         self.picking = True  # 選定參數後清單收合，讓表單直接可見
+        self.trial_box: ft.Column | None = None  # 試算卡的容器（輸入改變時就地更新）
         self.workspace_id = self.session.workspace_id  # 選取與草稿所屬的工程案例
         self.search = SearchBox("搜尋名稱、英文、符號或 ID", self._on_query, hint="例如：效率、superheat、UA")
         self.results = ft.Column(spacing=TOKENS.spacing_xs)
@@ -103,7 +104,7 @@ class WhatIfTab(FormMixin, EngineeringTab):
         self._draft().reason = value or ""
 
     def unsaved_draft(self) -> str:
-        pending = [pid for pid, d in self.drafts.items() if d.value.strip() or d.unknown]
+        pending = [pid for pid, d in self.drafts.items() if d.value.strip() or d.unknown or d.reason.strip()]
         return f"試算頁尚未套用的草稿：{', '.join(pending)}" if pending else ""
 
     # ------------------------------------------------------------ 分頁狀態

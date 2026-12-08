@@ -69,11 +69,17 @@ class HeaderBar:
         self.status.value = (f"工作案例：{s.case_title}（{s.case_key}）｜有效結果 {valid}/{len(s.cases)}"
                              + (f"｜參數已變更、需重新計算：{', '.join(stale)}" if stale else ""))
         self.status.color = TOKENS.warning if stale else TOKENS.text_secondary
-        self.save_state.value = s.save_status_text()
-        self.save_state.color = TOKENS.warning if s.dirty else TOKENS.text_secondary
+        self.update_save_state()
         self.mode_row.controls = [mode_toggle(s.display_mode, self.view.set_mode)]
         self.area_row.controls = area_controls(area, self.view.is_stale, self.view.select_area)
         self._calc()
+
+    def update_save_state(self) -> None:
+        """存檔狀態；有未套用的試算草稿時一併標示（草稿不寫入案例檔）。"""
+        s = self.view.session
+        drafts = bool(self.view.flow.draft_notes())
+        self.save_state.value = s.save_status_text() + ("｜試算草稿未寫入檔案" if drafts else "")
+        self.save_state.color = TOKENS.warning if s.dirty or drafts else TOKENS.text_secondary
 
     def _calc(self) -> None:
         """計算狀態與主按鈕：尚未計算／待更新 N／計算中／已最新／失敗／取消。"""

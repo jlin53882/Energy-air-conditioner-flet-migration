@@ -139,16 +139,18 @@ uv run pytest -q
 
 ## 桌面／Windows 驗收清單（尚未測試）
 
-本環境只有 Linux 無頭瀏覽器，以下項目**全部未測**，需在 Windows 桌面模式逐項確認：
+以下項目**全部未測**（自動化走查只跑網頁模式＋無頭 Chromium），需在 Windows 桌面模式由人逐項確認：
 
 - [ ] `uv run python run.py` 開啟桌面視窗，側欄只有一個「工程建模與驗證」
 - [ ] 中文字型（系統字型，不隨附）在各分頁、對話框與圖表正確顯示
-- [ ] 「計算全部」背景執行時視窗不凍結，可切換分頁；「取消計算」在目前案例後停止
-- [ ] 基礎解讀／完整工程切換不重算，重新開啟程式後保留選擇
-- [ ] 「?」說明對話框開啟、捲動、關閉正常
+- [ ] 計算時視窗不凍結，可切換分頁；「取消計算」在目前案例後停止
+- [ ] 中文輸入法組字時，搜尋欄與理由欄不跳字；組字中按 Enter、Esc、Ctrl+S 不誤觸
+- [ ] Tab 順序與焦點可見；Esc 關閉對話框後焦點合理
+- [ ] 有未存變更時按視窗關閉鈕，出現「儲存並繼續／捨棄並繼續／取消」
 - [ ] 存檔、另存為代號、載入；工作目錄路徑含中文或空白時正常
 - [ ] 匯出報告（MD＋PDF）寫入成功，PDF 中文字型正確
 - [ ] 高 DPI（125 %／150 %）縮放下表格與卡片不重疊
+- [ ] 沒看手冊的使用者能找到主機 COP、辨識部分結果、修改 η_is、比較、完成一筆人工驗算並存檔（記錄步數與卡住的地方）
 
 ## 重現命令
 
@@ -158,5 +160,5 @@ uv run pytest -q
 uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run
 uv run python scripts/measure_engineering_ui.py --output docs/engineering_phase1/ui_performance_headless.json
 # 瀏覽器走查：先啟動 scripts/ui_walkthrough/web_launch.py，再
-UI_SHOTS_DIR=ui_shots UI_TIMING_LOG=ui_timing.log node scripts/ui_walkthrough/walkthrough.js
+UI_PORT=8551 UI_SHOTS_DIR=ui_shots UI_VIEWPORT=1366x768 node scripts/ui_walkthrough/walkthrough.js
 ```

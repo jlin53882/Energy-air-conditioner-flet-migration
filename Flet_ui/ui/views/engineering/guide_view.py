@@ -190,7 +190,17 @@ class GuidePanel:
         s.set_manual_draft(row, manual_result=self.f_result.value or "", status=self.f_status.value or "",
                            reviewer=self.f_reviewer.value or "", method=self.f_method.value or "",
                            data_source=self.f_source.value or "", comment=self.f_comment.value or "", notes=self.f_notes.value or "")
-        self.has_draft, self.draft_stale = s.manual_draft(row) is not None, False
+        draft = s.manual_draft(row)
+        self.has_draft, self.draft_stale = draft is not None, bool(draft and draft["stale"])
+
+    def confirm_draft(self) -> None:
+        """確認過期草稿已依目前結果重新核對（之後才能記錄）。"""
+        c = self._chosen(self._find(self._topics()))
+        if c is None:
+            return
+        self.ctx.session.confirm_manual_draft(c["row"])
+        self.draft_stale = False
+        self.on_changed()
 
     def record(self, next_row: bool = False) -> None:
         """按下「記錄」：以使用者輸入寫入人工核對（不代填模型值或參考值）；成功後清除此列草稿。
@@ -212,6 +222,10 @@ class GuidePanel:
             self.ctx.notify("人工計算結果必須是數值（可留空）。")
             return
         row = c["row"]
+        draft = s.manual_draft(row)
+        if draft is not None and draft["stale"]:
+            self.ctx.notify("草稿是依舊結果填寫的：請先確認已依目前結果重新核對。")
+            return
         try:
             s.set_manual_check(row, self.f_status.value or MANUAL_STATES[0], self.f_reviewer.value or "", date.today().isoformat(),
                                self.f_method.value or "", self.f_comment.value or "", manual_result=value, unit=row.unit,

@@ -17,6 +17,7 @@ from application.engineering.param_tools import change_preview, check_new_value,
 from ...theme import TOKENS, chip_button_style, style_text_field
 from .explain import info_button
 from .presentation import SOURCE_LABELS, fmt, is_absolute_temperature, to_display, to_display_value, to_si
+from .whatif_results import trial_controls
 from .whatif_rows import parse_number
 from .widgets import button, caption, card, safe_update, text
 
@@ -41,7 +42,7 @@ class FormMixin:
                                               disabled=self.draft_unknown, on_change=self._on_value), dense=True)
         unknown_box = ft.Checkbox(label="改為未知（不補值）", value=self.draft_unknown, on_change=self._on_unknown)
         reason = style_text_field(ft.TextField(label="修改理由（正式套用必填）", value=self.draft_reason, dense=True,
-                                               on_change=lambda e: setattr(self, "draft_reason", e.control.value)), dense=True)
+                                               on_change=self._on_reason), dense=True)
         reason_chips = ft.Row([ft.Button(content=r, style=chip_button_style(False), on_click=lambda _e, r=r: self._fill_reason(r))
                                for r in REASON_CHIPS], wrap=True, spacing=TOKENS.spacing_xs)
         busy = self.session.busy_kind
@@ -119,6 +120,18 @@ class FormMixin:
         if p is not None:
             self.preview.controls = self._preview_lines(p)
             safe_update(self.preview)
+        self._refresh_trial()
+        self.ctx.draft_changed()
+
+    def _refresh_trial(self) -> None:
+        """輸入改變後讓試算卡標示它已不是目前輸入的結果（不重建表單）。"""
+        if self.trial_box is not None:
+            self.trial_box.controls = trial_controls(self)
+            safe_update(self.trial_box)
+
+    def _on_reason(self, e: Any) -> None:
+        self.draft_reason = e.control.value
+        self.ctx.draft_changed()
 
     def _on_unknown(self, e: Any) -> None:
         self.draft_unknown = bool(e.control.value)

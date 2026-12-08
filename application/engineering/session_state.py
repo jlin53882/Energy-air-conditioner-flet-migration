@@ -217,7 +217,22 @@ class SessionStateMixin:
         if set(values) <= {"status"} and values.get("status") in (None, "未核對"):
             self.manual_drafts.pop(key, None)
             return
-        self.manual_drafts[key] = {**values, "fingerprint": self.row_fingerprint(row)}
+        current = self.row_fingerprint(row)
+        previous = self.manual_drafts.get(key, {}).get("fingerprint")
+        # 草稿依舊結果填寫時，改任何欄位都不能讓它變成「目前結果的草稿」；要經 confirm_manual_draft
+        self.manual_drafts[key] = {**values, "fingerprint": previous if previous not in (None, current) else current}
+
+    def confirm_manual_draft(self, row: VerificationRow) -> None:
+        """使用者確認已依目前結果重新核對：草稿改綁目前結果。
+
+參數：
+            row: 驗證列。
+
+回傳：
+            無。"""
+        draft = self.manual_drafts.get(ManualCheckBook.key(row))
+        if draft is not None:
+            draft["fingerprint"] = self.row_fingerprint(row)
 
     def clear_manual_draft(self, row: VerificationRow) -> None:
         """移除草稿。

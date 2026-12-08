@@ -13,7 +13,6 @@ from ...theme import TOKENS
 from .collapsible import collapsible_card
 from .context import EngineeringTab
 from .explain import explanation_card, interpretation_view
-from .parameter_table import ParameterTable
 from .presentation import fmt, quantity
 from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, card, kpi, stale_notice, warnings_block
 
@@ -72,7 +71,7 @@ class PipingTab(EngineeringTab):
         principle = card("物理意義與限制", head, learn, icon=ft.Icons.RULE)
         params = self._section("params", "參數與來源（C03 管徑、長度、粗糙度、局部損失）",
                                button("隱藏參數" if self.show_params else "顯示參數表", self._toggle, icon=ft.Icons.TUNE),
-                               *([ParameterTable(self.ctx, ("C03",), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
+                               *([self.param_table(("C03",), show_filters=False)] if self.show_params else []), icon=ft.Icons.TUNE)
         if (n := stale_notice(self.ctx, ("C03",))) is not None:
             return [n, principle, params]
         r = s.case_results("C03") or {}

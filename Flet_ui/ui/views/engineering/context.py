@@ -48,10 +48,26 @@ class TabContext:
     alert: Callable[[str], None] = _noop
     go_back: Callable[[], None] = _noop
     return_to: str = ""  # 由哪個分頁跳到試算（分頁鍵；空字串表示直接進入）
+    draft_changed: Callable[[], None] = _noop  # 未套用的草稿改變：只更新頁首
 
 
 class EngineeringTab:
     """分頁基底：``render`` 由子類別實作，回傳本分頁內容控制項。"""
+
+    def param_table(self, case_ids: tuple[str, ...], *, show_filters: bool) -> ft.Control:
+        """本分頁某案例的參數表；分頁重建時沿用上次的搜尋、篩選、頁碼與選取。
+
+參數：
+            case_ids: 只列這些案例使用的參數。
+            show_filters: 顯示篩選列。
+
+回傳：
+            ParameterTable。"""
+        from .parameter_table import ParameterTable  # 避免循環匯入（參數表使用 TabContext）
+
+        tables = self.__dict__.setdefault("_param_tables", {})
+        tables[case_ids] = ParameterTable(self.ctx, case_ids, show_filters=show_filters, previous=tables.get(case_ids))
+        return tables[case_ids]
 
     key = ""
     title = ""

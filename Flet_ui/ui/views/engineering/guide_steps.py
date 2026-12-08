@@ -219,7 +219,8 @@ def _notes_block(p: Any, c: Mapping[str, Any]) -> list[ft.Control]:
     控制項清單。"""
     out: list[ft.Control] = [note("草稿：隨案例存檔保存，但不算已核對（輸入會自動保存為草稿）。")]
     if p.has_draft and p.draft_stale:
-        out.append(note("草稿建立後結果已改變，請重新核對。", TOKENS.warning))
+        out.append(note("草稿建立後結果已改變：確認已依目前結果重新核對後才能記錄。", TOKENS.warning))
+        out.append(button("已依目前結果重新核對", lambda _e: p.confirm_draft(), icon=ft.Icons.FACT_CHECK_OUTLINED))
     if c["stale"]:
         rec = p.ctx.session.manual.records.get(ManualCheckBook.key(c["row"]))
         if rec is not None:
@@ -281,9 +282,9 @@ def compare_step(p: Any, t: Any, c: Mapping[str, Any] | None, can_record: bool) 
     out: list[ft.Control] = [heading(f"比較：{c['verification_id']} {c['case_id']} {c['item']}"),
                              *compare_items(c, p.reveal, (p.f_result.value or "").strip()),
                              ft.Row([p.f_status, p.f_comment], wrap=True), *_notes_block(p, c),
-                             ft.Row([button("記錄", lambda _e: p.record(False), icon=ft.Icons.TASK_ALT, disabled=not can_record),
+                             ft.Row([button("記錄", lambda _e: p.record(False), icon=ft.Icons.TASK_ALT, disabled=not can_record or p.draft_stale),
                                      button("記錄並前往下一項", lambda _e: p.record(True), icon=ft.Icons.SKIP_NEXT,
-                                            disabled=not can_record)], wrap=True)]
+                                            disabled=not can_record or p.draft_stale)], wrap=True)]
     if not can_record:
         out.append(note("結果已失效（參數已變更，需重新計算）：不能記錄為目前核對；舊紀錄僅供查看。", TOKENS.warning))
     out.append(note("只有按「記錄」才會寫入人工核對（與驗證矩陣共用）；閱讀或程式通過不代表人工已核對。"))

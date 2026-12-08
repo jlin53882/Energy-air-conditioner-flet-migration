@@ -12,10 +12,10 @@ import flet as ft
 
 from application.engineering.session_state import CaseExistsError
 
-from ...theme import style_dropdown, style_text_field
-from .widgets import caption, text
+from ...theme import TOKENS, style_dropdown, style_text_field
+from .widgets import caption, safe_update, text
 
-Action = tuple[str, Callable[[], None] | None]
+Action = tuple[str, Callable[[], Any] | None]
 
 
 class CaseFlow:
@@ -31,6 +31,7 @@ class CaseFlow:
             無。"""
         self.view = view
         self.open_dialog: ft.AlertDialog | None = None
+        self.last_error = ""  # 最近一次寫入失敗的訊息（讓另存對話框保留輸入）
 
     @property
     def session(self) -> Any:
@@ -42,7 +43,8 @@ class CaseFlow:
 
     # ------------------------------------------------------------ 對話框
     def show(self, title: str, body: Sequence[ft.Control], actions: Sequence[Action]) -> ft.AlertDialog:
-        """開啟對話框。``actions`` 的回呼為 None 表示只關閉；Esc 或點外面等同取消。
+        """開啟對話框。``actions`` 的回呼為 None 表示只關閉；回呼回傳字串表示失敗，對話框保留並顯示該訊息。
+        Esc 或點外面等同取消。
 
 參數：
             title: 標題。
@@ -52,17 +54,22 @@ class CaseFlow:
 回傳：
             AlertDialog。"""
         self.close()
+        error = text("", size=12, color=TOKENS.error)
+        error.visible = False
         dialog = ft.AlertDialog(title=text(title, weight=ft.FontWeight.W_600),
-                                content=ft.Column(list(body), tight=True, width=420, spacing=8))
+                                content=ft.Column([*body, error], tight=True, width=420, spacing=8))
 
         def dismissed(_e: Any) -> None:
             if self.open_dialog is dialog:
                 self.open_dialog = None
 
-        def choose(callback: Callable[[], None] | None) -> None:
-            self.close()
-            if callback is not None:
-                callback()
+        def choose(callback: Callable[[], Any] | None) -> None:
+            result = callback() if callback is not None else None
+            if isinstance(result, str):
+                error.value, error.visible = result, True
+                safe_update(error)
+            elif self.open_dialog is dialog:  # 回呼開了下一個對話框時不能把它關掉
+                self.close()
 
         dialog.actions = [ft.TextButton(content=label, on_click=lambda _e, c=callback: choose(c)) for label, callback in actions]
         dialog.on_dismiss = dismissed
@@ -112,6 +119,7 @@ class CaseFlow:
 
     def _write(self, key: str | None, title: str | None, then: Callable[[], None] | None, *, overwrite: bool = False) -> bool:
         s = self.session
+        self.last_error = ""
         try:
             name = s.save(key, title, overwrite=overwrite)
         except CaseExistsError as exc:
@@ -119,11 +127,13 @@ class CaseFlow:
                       [("覆寫", lambda: self._write(key, title, then, overwrite=True)), ("取消", None)])
             return False
         except (OSError, ValueError) as exc:
-            self.view.alert(f"儲存失敗：{exc}。目前案例仍在記憶體中，請檢查存檔位置後再按儲存。")
+            self.last_error = f"儲存失敗：{exc}。目前案例仍在記憶體中，請檢查存檔位置後再按儲存。"
+            self.view.alert(self.last_error)
             self.view.refresh()
             return False
         self.view.alert("")
-        self.view.notify(f"已寫入檔案：{name}（{s.saved_at}）。")
+        drafts = "".join(f"{n}（只在本次工作階段保留，沒有寫入檔案）。" for n in self.draft_notes())
+        self.view.notify(f"已寫入檔案：{name}（{s.saved_at}）。{drafts}")
         self.view.refresh()
         if then is not None:
             then()
@@ -166,13 +176,12 @@ class CaseFlow:
             無。"""
         key, title = self._fields()
 
-        def create() -> None:
+        def create() -> str | None:
             code, name = (key.value or "").strip(), title.value or ""
             try:
                 self.session.store_name(code)
             except ValueError as exc:
-                self.view.alert(f"建立失敗：{exc}")
-                return
+                return f"建立失敗：{exc}"
 
             def apply() -> None:
                 exists = self.session.case_exists(code)
@@ -182,6 +191,7 @@ class CaseFlow:
                                  + (f"代號 {code} 已有存檔，儲存時會先詢問是否覆寫。" if exists else ""))
 
             self.guard("新建案例", apply)
+            return None
 
         self.show("新建工程案例", [key, title], [("建立", create), ("取消", None)])
 
@@ -196,12 +206,14 @@ class CaseFlow:
             return
         picker = style_dropdown(ft.Dropdown(label="已存檔案例", width=400, options=[ft.dropdown.Option(k) for k in saved]))
 
-        def load() -> None:
+        def load() -> str | None:
             code = picker.value
             if not code:
-                self.view.alert("載入失敗：請選擇案例。")
-                return
+                return "載入失敗：請選擇案例。"
+            if not self.has_unsaved:
+                return None if self.load(code) else f"載入失敗：無法讀取案例 {code}（原因見頁面上方）。仍在原案例。"
             self.guard("載入案例", lambda: self.load(code))
+            return None
 
         self.show("載入工程案例", [picker], [("載入", load), ("取消", None)])
 
@@ -232,8 +244,9 @@ class CaseFlow:
             無。"""
         key, title = self._fields(title=self.session.case_title)
 
-        def write() -> None:
+        def write() -> str | None:
             self._write((key.value or "").strip(), (title.value or "").strip() or None, None)
+            return self.last_error or None
 
         self.show("另存新檔", [key, title], [("儲存", write), ("取消", None)])
 

@@ -64,7 +64,7 @@ class EngineeringWorkspaceView(RunControlMixin, ft.Column):
         self.flow = CaseFlow(self)
         self.ctx = TabContext(session, runner, self.request_run, self.notify, self.refresh, self.select,
                               edit_parameter=self.edit_parameter, open_section=self.open_section, flow=self.flow,
-                              alert=self.alert, go_back=self.go_back)
+                              alert=self.alert, go_back=self.go_back, draft_changed=self._on_draft)
         self.tabs: dict[str, EngineeringTab] = {}
         self.current = TAB_KEYS[0]
         self.area_page: dict[str, str] = {area: tabs[0] for area, _label, tabs in AREAS}  # 各區上次看的分頁
@@ -267,6 +267,11 @@ class EngineeringWorkspaceView(RunControlMixin, ft.Column):
 回傳：
             無。"""
         self.select(self.current)
+
+    def _on_draft(self) -> None:
+        """未套用的草稿改變：只更新頁首的存檔狀態。"""
+        self.header.update_save_state()
+        safe_update(self.header.save_state)
 
     def _update_header(self) -> None:
         """頁首與子分頁列。"""

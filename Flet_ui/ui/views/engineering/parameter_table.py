@@ -123,13 +123,15 @@ class _PageTable(PagedTable):
 class ParameterTable(ft.Column):
     """唯讀參數表（可搜尋、篩選；點選一列看詳情，詳情內的按鈕才切到試算修改）。"""
 
-    def __init__(self, ctx: TabContext, case_ids: Sequence[str] | None = None, *, show_filters: bool = True) -> None:
+    def __init__(self, ctx: TabContext, case_ids: Sequence[str] | None = None, *, show_filters: bool = True,
+                 previous: ParameterTable | None = None) -> None:
         """建立。
 
 參數：
             ctx: 分頁共用環境。
             case_ids: 只列出這些案例使用的參數（None = 全部參數）。
             show_filters: 顯示篩選列。
+            previous: 同一位置的上一個參數表；沿用其搜尋、篩選、頁碼與選取。
 
 回傳：
             無。"""
@@ -149,6 +151,11 @@ class ParameterTable(ft.Column):
         self.results = ft.Column(spacing=TOKENS.spacing_xs)
         self.detail = ft.Column(spacing=TOKENS.spacing_sm)
         self.table: _PageTable | None = None  # 目前的分頁表格（無結果時為 None）
+        if previous is not None:
+            self.group, self.source, self.unknown_only = previous.group, previous.source, previous.unknown_only
+            self.selected, self.page_no = previous.selected, previous.page_no
+            self.search.applied, self.search.field.value = previous.search.applied, previous.search.field.value
+            self.source_dd.value, self.unknown_box.value = previous.source, previous.unknown_only
         self.refresh(update=False)
 
     @property
