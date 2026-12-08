@@ -357,5 +357,3 @@ def replay_step(scn: Scenario, result: SimulationResult, index: int, properties:
                                         P1=a, P2=b, dt=dt)
     out.update({"stage2": ev2, "next_state": nxt, "has_step": True})
     return out
-
-
