@@ -161,6 +161,17 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
     ScenarioError：schema 或欄位不合法時。"""
     if doc.get("schema_version") != SCENARIO_SCHEMA_VERSION:
         raise ScenarioError(f"不支援的情境 schema：{doc.get('schema_version')!r}")
+    # 時間設定在建立時就檢查，讓「存檔前驗證」與「執行」看到同一個錯誤（不等到積分才失敗）
+    try:
+        duration, dt = float(doc["duration_s"]), float(doc.get("dt_s", 10.0))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ScenarioError(f"模擬時間或步長不是數值：{exc}") from None
+    if not (duration > 0 and dt > 0):  # NaN 也會落在這裡
+        raise ScenarioError("步長與模擬時間必須為正。")
+    if abs(round(duration / dt) * dt - duration) > 1e-9 * duration:
+        raise ScenarioError("模擬時間必須是步長的整數倍。")
+    if doc.get("method", "heun") not in ("heun", "euler"):
+        raise ScenarioError(f"不支援的積分法：{doc.get('method')}")
     reg = ParameterRegistry.from_dict({"schema_version": parameters["schema_version"], "case_kind": parameters["case_kind"],
                                        "parameters": parameters["parameters"]})
     reg = apply_overrides(reg, doc.get("overrides", {}), f"情境 {doc['scenario_id']} 的研究覆寫")

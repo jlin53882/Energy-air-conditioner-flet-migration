@@ -208,6 +208,7 @@ class Supervisor:
             mode = self._select_mode(t, m)
             demand = self.cool_demand or self.heat_demand
             limit = None
+            started = False
             if self.on:
                 if c.limit_discharge_k is not None and _valid(m.discharge_k) and m.discharge_k >= c.limit_discharge_k:
                     limit = f"排氣溫度 {m.discharge_k - 273.15:.1f} °C 達模型限制"
@@ -229,13 +230,14 @@ class Supervisor:
                 self.mode = mode
                 self.mode_since_s = t
                 self.frequency_hz = c.fixed_frequency_hz if c.strategy == "fixed" else c.vfd_min_hz
-                self.integral_hz = 0.0  # 無突跳：由最低頻率起步，積分項歸零
+                self.integral_hz = 0.0  # 無突跳：由最低頻率起步，積分項歸零；啟動的這個取樣不做 PI
+                started = True
                 self._event(t, "start", f"壓縮機啟動（{self.frequency_hz:g} Hz，{mode.value}）")
             if self.on and mode is not None and mode is not self.mode:
                 self._event(t, "mode", f"冷媒流路 {self.mode.value} → {mode.value}")
                 self.mode = mode
                 self.mode_since_s = t
-            if self.on and c.strategy == "vfd":
+            if self.on and c.strategy == "vfd" and not started:
                 self.frequency_hz = self._pi(t, m)
         self.last_update_s = t
         hot_needed = hot_load_on or (self.on and self.mode is not RefMode.COOL_AIR)
