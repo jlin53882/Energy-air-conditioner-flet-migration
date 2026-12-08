@@ -239,7 +239,7 @@ class ScanPanel:
                          APPLICABILITY["outside"] if out else APPLICABILITY.get(entry.get("applicability", ""), "—"),
                          *([exploration.scope_label(scope) or "—"] if is_cop else []), note])
         body.append(PagedTable([f"參數值（{x_unit or '無因次'}）", f"{label}（{unit}）", "適用性", *(["COP 邊界"] if is_cop else []), "說明"],
-                               rows, [90, 110, 90, *([200] if is_cop else []), 220], page_size=exploration.MAX_SCAN_POINTS))
+                               rows, [80, 90, 80, 130, 100] if is_cop else [90, 110, 90, 220], page_size=exploration.MAX_SCAN_POINTS))
         if scan["skipped_cases"]:
             body.append(caption(f"此參數也影響 {'、'.join(scan['skipped_cases'])}，掃描未重算這些案例。"))
         body += [caption(line) for line in scan["limits"]]
