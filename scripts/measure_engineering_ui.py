@@ -2,10 +2,10 @@
 
 量測對象為真實 session（CoolProp）與真實 Flet 控制項建立（不含瀏覽器繪製）：頁面初始化、各分頁第一次／第二次
 切換、完整計算、增量重算、大型 Trace 分頁顯示、圖表第一次產生與快取命中、公式變形。瀏覽器端（網頁模式）量測見
-docs/engineering_phase1/ui_performance.md。
+`scripts/ui_walkthrough/`。
 
 用法：
-    uv run python scripts/measure_engineering_ui.py [--output docs/engineering_phase1/ui_performance_headless.json]
+    uv run python scripts/measure_engineering_ui.py [--output outputs/engineering_phase1/ui_performance_headless.json]
 """
 
 from __future__ import annotations
@@ -206,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     result = measure()
     text = json.dumps(result, ensure_ascii=False, indent=1)
     if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0

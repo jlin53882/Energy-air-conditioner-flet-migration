@@ -152,9 +152,9 @@ Flet 網頁用戶端會拋出例外，畫面變成空白。已加入回歸測試
 
 ## 5. 效能結果（實測）
 
-環境：本工作階段的雲端容器（`nproc` = 4、x86_64、Python 3.13），使用真實 CoolProp。原始資料：
-[ui_performance_headless.json](ui_performance_headless.json)（`scripts/measure_engineering_ui.py`）、
-[ui_performance_browser.json](ui_performance_browser.json)（`scripts/ui_walkthrough/`，Flet 網頁模式＋無頭 Chromium）。
+環境：本工作階段的雲端容器（`nproc` = 4、x86_64、Python 3.13），使用真實 CoolProp。量測工具（原始輸出不入版控）：
+`scripts/measure_engineering_ui.py`（無頭）、
+`scripts/ui_walkthrough/`（Flet 網頁模式＋無頭 Chromium）。
 
 | 項目 | 無頭（Python 端，真實控制項） | 瀏覽器（網頁模式） |
 |---|---|---|
@@ -255,6 +255,7 @@ Flet 網頁用戶端會拋出例外，畫面變成空白。已加入回歸測試
 - **取消**：只能在案例之間取消。C07 單一案例約 38 s，執行中無法中斷。
 - **只測過網頁模式**：桌面（Flet 原生視窗）、Windows 125 %／150 % DPI、中文輸入法組字與真人可用性都沒有驗收；清單見 delivery.md。
 - **只有淺色主題**：本專案的 theme tokens 沒有深色版本，深色模式未做。
+- **網頁分頁崩潰根因未確認**：走查中偶發 `Page crashed`（含一次 Chromium GPU 行程 `0xC0000005`）。改用 CanvasKit 後沒再重現，但不能視為已修好；走查預設 `--disable-gpu`，硬體 GPU 路徑沒有自動測試。分頁崩潰會遺失未存檔內容。
 - **網頁模式無法攔截關閉分頁**；沒有實作自動復原草稿。
 - **圖表寬度**只在分頁重建時更新，調整視窗大小後需切換分頁或重算。
 - **可選取文字不在 Flutter web 的語意樹中**，螢幕閱讀器與自動化只能讀到按鈕、欄位等控制項。

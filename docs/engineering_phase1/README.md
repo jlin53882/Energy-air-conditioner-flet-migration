@@ -49,13 +49,11 @@ PDF 需要系統已安裝的 CJK 字型（依序尋找 WenQuanYi Zen Hei、Noto 
 
 | 文件 | 內容 |
 |---|---|
-| [audit_and_reuse.md](audit_and_reuse.md) | 主專案與 PR #17 盤點、重用矩陣、缺口 |
 | [model_specification.md](model_specification.md) | 程式架構、模型 A／B、介面、資料契約 |
 | [parameter_sources.md](parameter_sources.md) | 參數來源分類、未知參數、待核對資料 |
 | [literature_review.md](literature_review.md) | 權威文獻查證、類比推估反算、無法取得的來源、參數變更與結果差異 |
 | [verification_matrix.md](verification_matrix.md) | V01–V22 摘要與獨立性說明 |
 | [model_limitations.md](model_limitations.md) | 物理、資料與數值限制 |
-| [implementation_review.md](implementation_review.md) | 三輪審查（自審清單）、問題與修復 |
 | [delivery.md](delivery.md) | 完成度、命令與結果、後續資料需求 |
 | [ui_architecture.md](ui_architecture.md) | 工程頁 UI 架構、共用狀態、重用、效能、限制 |
 

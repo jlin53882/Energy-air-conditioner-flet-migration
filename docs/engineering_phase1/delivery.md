@@ -6,7 +6,7 @@
 
 | 工作包 | 內容 | 狀態 |
 |---|---|---|
-| WP0 | 主專案與 PR #17 盤點、重用矩陣 | 完成（[audit_and_reuse.md](audit_and_reuse.md)） |
+| WP0 | 主專案與 PR #17 盤點、重用矩陣 | 完成 |
 | WP1 | Calculation Trace、SymPy 公式目錄（57 條）、參數 registry（來源 A–F） | 完成 |
 | WP2 | 模型 A 指定設計點循環（C01） | 完成 |
 | WP3 | 壓縮機、ε-NTU 換熱器、節流、泵、FCU（C02） | 完成 |
@@ -14,7 +14,7 @@
 | WP5 | 模型 B 共同運轉點：準穩態與整體穩態；水冷與氣冷示範拓樸；COP 依邊界分列（C05） | 完成；COP 多為部分邊界 |
 | WP6 | 水桶時間響應（C06）、敏感度（C07）、歷史比對（C08） | 完成；C08 只屬內部一致性／條件式校正 |
 | WP7 | Flet 工程頁、執行腳本、四份老師文件（MD＋PDF） | 完成；只測網頁模式；介面已依追加規格改為八分頁（見下節） |
-| WP8 | 測試、三輪審查 | 完成（初版自審；UI 追加開發另做三輪獨立審查）；見 [implementation_review.md](implementation_review.md) |
+| WP8 | 測試、三輪審查 | 完成（初版自審；UI 追加開發另做三輪獨立審查） |
 
 ## 命令與結果
 
@@ -44,10 +44,10 @@ uv run pytest -q
 | 增量計算 | 依實際讀取參數的依賴指紋判斷；改 C03 管徑只重算 C03＋C04 |
 | 背景計算 | 執行世代 token＋工作案例 ID；舊工作完成不會覆寫新案例；前一案例未收尾時拒絕重疊計算 |
 | 測試 | `tests/engineering/test_workspace_ui.py` 24 項；完整回歸見「命令與結果」表 |
-| 效能（無頭） | 完整計算 43.8 s；改 C03 參數後增量 0.16 s；Trace 一頁 30 步 3.5 ms；圖表首次 0.10–0.57 s、快取 < 0.1 ms；分頁第二次切換 0.1–0.2 ms（[ui_performance_headless.json](ui_performance_headless.json)） |
-| 效能（瀏覽器） | 載入 1.55 s；完整計算 41.2 s；分頁第一次切換伺服端 0.6–24 ms、第二次 ≤ 1.9 ms；顯示模式切換伺服端 83–88 ms（[ui_performance_browser.json](ui_performance_browser.json)） |
+| 效能（無頭） | 完整計算 43.8 s；改 C03 參數後增量 0.16 s；Trace 一頁 30 步 3.5 ms；圖表首次 0.10–0.57 s、快取 < 0.1 ms；分頁第二次切換 0.1–0.2 ms |
+| 效能（瀏覽器） | 載入 1.55 s；完整計算 41.2 s；分頁第一次切換伺服端 0.6–24 ms、第二次 ≤ 1.9 ms；顯示模式切換伺服端 83–88 ms |
 | 截圖 | 34 張（八分頁、編輯表單、過期提示、增量重算、基礎／完整模式、術語對話框、驗證閱讀順序、研究頁）；不入版控 |
-| 審查 | 三輪獨立審查（子 agent）與處理結果見 [implementation_review.md](implementation_review.md) |
+| 審查 | 三輪獨立審查（子 agent），發現已處理 |
 | 狀態 | **PARTIAL**：只測網頁模式；桌面模式未測；人工核對未進行 |
 
 ## 文獻依據與工程假設（追加開發）
@@ -134,7 +134,7 @@ uv run pytest -q
 ## 狀態
 
 - 軟體：**PARTIAL**（功能與測試完成；人工核對未進行、桌面模式未測、深色主題未做）。
-- UI/UX 重構（2026-12）：網頁模式自動走查通過，**待 Windows 桌面與真人驗收**；紀錄見 [ui_ux_review.md](ui_ux_review.md)。
+- UI/UX 重構（2026-12）：網頁模式自動走查通過，**待 Windows 桌面與真人驗收**。
 - 模型：**未經實機驗證**。
 - PR #17：未修改、未合併、未關閉。PR #18 未合併。
 
@@ -159,7 +159,7 @@ uv run pytest -q
 uv sync --locked
 uv run pytest -q
 uv run python scripts/run_engineering_phase1.py --run-id reference_phase1 --reference-copy docs/engineering_phase1/reference_run
-uv run python scripts/measure_engineering_ui.py --output docs/engineering_phase1/ui_performance_headless.json
+uv run python scripts/measure_engineering_ui.py --output outputs/engineering_phase1/ui_performance_headless.json
 # 瀏覽器走查：先啟動 scripts/ui_walkthrough/web_launch.py，再
 UI_PORT=8551 UI_SHOTS_DIR=ui_shots UI_VIEWPORT=1366x768 node scripts/ui_walkthrough/walkthrough.js
 ```
