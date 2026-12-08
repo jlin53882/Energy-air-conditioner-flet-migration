@@ -189,6 +189,8 @@ class FormMixin:
 
         def done(outcome: Any) -> None:
             usable = s.release_aux(plan.job)
+            if plan.job.workspace_id != s.workspace_id:
+                return  # 案例已切換：舊工作的結果與訊息都不呈現在新案例
             if outcome.error is not None:
                 self.ctx.alert(f"暫時試算失敗：{type(outcome.error).__name__}: {outcome.error}。正式案例沒有改變；請調整數值後再試。")
                 self._report("暫時試算失敗。", ok=False)

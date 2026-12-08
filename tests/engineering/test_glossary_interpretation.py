@@ -324,7 +324,7 @@ def test_reports_include_symbol_table_and_interpretations(full_run):
     assert "建議閱讀順序" in ver and "CoolProp 物性查詢說明" in ver
 
 
-def test_analysis_studies_section_loads_in_background_once(make_session):
+def test_analysis_studies_section_computes_on_request_once(make_session):
     s = make_session()
     view = _view(s)
     view.request_run(None)
@@ -343,6 +343,8 @@ def test_analysis_studies_section_loads_in_background_once(make_session):
     s.studies_fn = studies
     ana.studies_tried = None
     ana.touch()
+    assert calls == []  # 切換分組或重繪不啟動研究計算
+    ana._run_studies()
     assert calls == [1] and "不是同一工況" in _texts(ana.root)
     ana.touch()
     assert calls == [1]  # 快取命中

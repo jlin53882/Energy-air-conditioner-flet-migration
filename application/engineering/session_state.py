@@ -193,7 +193,7 @@ class SessionStateMixin:
 
     # ------------------------------------------------------------ 人工驗算草稿
     def manual_draft(self, row: VerificationRow) -> dict[str, Any] | None:
-        """某驗證列尚未記錄的草稿（含 ``stale``：草稿建立後結果已改變）。
+        """某驗證列尚未記錄的草稿（含 ``stale``：草稿建立後結果已改變，或這一列另外記錄過核對）。
 
 參數：
             row: 驗證列。
@@ -203,7 +203,7 @@ class SessionStateMixin:
         draft = self.manual_drafts.get(ManualCheckBook.key(row))
         if draft is None:
             return None
-        return {**draft, "stale": draft.get("fingerprint") != self.row_fingerprint(row)}
+        return {**draft, "stale": bool(draft.get("superseded")) or draft.get("fingerprint") != self.row_fingerprint(row)}
 
     def set_manual_draft(self, row: VerificationRow, **fields: str) -> None:
         """保存草稿（原始輸入文字；不是人工核對紀錄）。全部欄位空白時移除草稿。
@@ -220,9 +220,12 @@ class SessionStateMixin:
             self.manual_drafts.pop(key, None)
             return
         current = self.row_fingerprint(row)
-        previous = self.manual_drafts.get(key, {}).get("fingerprint")
+        old = self.manual_drafts.get(key, {})
+        previous = old.get("fingerprint")
         # 草稿依舊結果填寫時，改任何欄位都不能讓它變成「目前結果的草稿」；要經 confirm_manual_draft
         self.manual_drafts[key] = {**values, "fingerprint": previous if previous not in (None, current) else current}
+        if old.get("superseded"):
+            self.manual_drafts[key]["superseded"] = old["superseded"]
 
     def confirm_manual_draft(self, row: VerificationRow) -> None:
         """使用者確認已依目前結果重新核對：草稿改綁目前結果。
@@ -235,6 +238,7 @@ class SessionStateMixin:
         draft = self.manual_drafts.get(ManualCheckBook.key(row))
         if draft is not None:
             draft["fingerprint"] = self.row_fingerprint(row)
+            draft.pop("superseded", None)
 
     def clear_manual_draft(self, row: VerificationRow) -> None:
         """移除草稿。

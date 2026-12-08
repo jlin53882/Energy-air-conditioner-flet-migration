@@ -45,6 +45,7 @@ class GuidePanel:
         self.reveal = False  # 獨立驗算模式預設隱藏參考答案
         self.filter = "all"
         self.has_draft = self.draft_stale = False
+        self._loaded: tuple[int, int] | None = None  # 表單載入時的 (結果版本, 人工紀錄版本)
         self._formulas: dict[str, dict[str, Any]] | None = None
         self._list_box: ft.Column | None = None
         self.search = SearchBox("搜尋主題（編號、名稱、案例、說明）", lambda _q: self._refresh_list())
@@ -155,6 +156,7 @@ class GuidePanel:
     def _sync_form(self) -> None:
         """依目前主題與列載入表單：草稿優先，其次未過期的既有紀錄；沒有選取列時清空。"""
         c = self._chosen(self._find(self._topics()))
+        self._loaded = (self.ctx.session.result_version, self.ctx.session.manual_version)
         if c is None:
             self._fill(None, {})
             self.has_draft = self.draft_stale = False
@@ -192,6 +194,19 @@ class GuidePanel:
                            data_source=self.f_source.value or "", comment=self.f_comment.value or "", notes=self.f_notes.value or "")
         draft = s.manual_draft(row)
         self.has_draft, self.draft_stale = draft is not None, bool(draft and draft["stale"])
+        self.ctx.draft_changed()
+
+    def _revalidate(self) -> None:
+        """重繪前對齊目前資料：沒有草稿而結果或紀錄已變更時重新載入表單；有草稿時保留輸入並更新過期狀態。"""
+        c = self._chosen(self._find(self._topics()))
+        if c is None:
+            return
+        s = self.ctx.session
+        draft = s.manual_draft(c["row"])
+        if draft is None and self._loaded != (s.result_version, s.manual_version):
+            self._sync_form()
+        else:
+            self.has_draft, self.draft_stale = draft is not None, bool(draft and draft["stale"])
 
     def confirm_draft(self) -> None:
         """確認過期草稿已依目前結果重新核對（之後才能記錄）。"""
@@ -215,6 +230,11 @@ class GuidePanel:
         if c is None:
             self.ctx.notify("請先選擇要核對的驗證列。")
             return
+        if s.manual_draft(c["row"]) is None and self._loaded != (s.result_version, s.manual_version):
+            self._sync_form()
+            self.ctx.notify("這一列的結果或核對紀錄已在別處改變：表單已重新載入，請確認後再記錄。")
+            self.on_changed()
+            return
         raw = (self.f_result.value or "").strip()
         try:
             value = float(raw) if raw else None
@@ -224,7 +244,7 @@ class GuidePanel:
         row = c["row"]
         draft = s.manual_draft(row)
         if draft is not None and draft["stale"]:
-            self.ctx.notify("草稿是依舊結果填寫的：請先確認已依目前結果重新核對。")
+            self.ctx.notify("草稿建立後結果或核對紀錄已改變：請先確認已依目前結果重新核對。")
             return
         try:
             s.set_manual_check(row, self.f_status.value or MANUAL_STATES[0], self.f_reviewer.value or "", date.today().isoformat(),
@@ -255,6 +275,7 @@ class GuidePanel:
         topics = self._topics()
         t = self._find(topics)
         if t is not None:
+            self._revalidate()
             return [self._workspace(t)]
         self.topic_id = None
         n = Counter(self._status(x) for x in topics)

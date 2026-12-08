@@ -61,22 +61,26 @@ def start_export(tab: AnalysisTab) -> None:
     except ValueError as exc:
         tab.ctx.alert(f"無法匯出：{exc}。下一步：{NEXT_STEP}。")
         return
-    started = (s.workspace_id, s.fingerprint)
+    started = _stamp(s)
     tab.ctx.runner.submit(work, lambda outcome: export_done(tab, outcome, started))
 
 
-def export_done(tab: AnalysisTab, outcome: Any, started: tuple[str, str]) -> None:
+def _stamp(session: Any) -> tuple[Any, ...]:
+    """報告內容的版本：(工作區, 輸入指紋, 結果版本, 人工紀錄版本)。"""
+    return (session.workspace_id, session.fingerprint, session.result_version, session.manual_version)
+
+
+def export_done(tab: AnalysisTab, outcome: Any, started: tuple[Any, ...]) -> None:
     """匯出完成：成功顯示實際路徑；失敗顯示錯誤與下一步。
 
 參數：
     tab: 研究分析分頁。
     outcome: 背景執行結果（value 或 error）。
-    started: 開始匯出時的 (工作區, 輸入指紋)。
+    started: 開始匯出時的 :func:`_stamp`。
 
 回傳：
     無。"""
-    workspace, inputs = started
-    if workspace != tab.session.workspace_id:  # 案例已切換：不把先前案例的結果掛在目前案例上
+    if started[0] != tab.session.workspace_id:  # 案例已切換：不把先前案例的結果掛在目前案例上
         if outcome.error is not None:
             tab.ctx.alert(f"切換案例前開始的匯出失敗：{type(outcome.error).__name__}: {outcome.error}")
         else:
@@ -86,9 +90,9 @@ def export_done(tab: AnalysisTab, outcome: Any, started: tuple[str, str]) -> Non
         tab.ctx.alert(f"匯出失敗：{type(outcome.error).__name__}: {outcome.error}。下一步：確認輸出位置可寫入後再按匯出；"
                       "案例內容沒有改變。")
     else:
-        tab.export_result = outcome.value
+        tab.export_result, tab.export_stamp = outcome.value, started
         tab.ctx.alert("")
-        changed = "（內容是開始匯出當時的輸入；之後輸入已改變）" if inputs != tab.session.fingerprint else ""
+        changed = "（內容是開始匯出當時的快照；之後案例內容已改變）" if started != _stamp(tab.session) else ""
         tab.ctx.notify(f"已匯出至 {outcome.value['run_dir']}{changed}")
     tab.touch()
 
@@ -118,7 +122,9 @@ def report_section(tab: AnalysisTab) -> list[ft.Control]:
     res = tab.export_result
     files: list[ft.Control] = []
     if res is not None:
-        files = [text(f"輸出目錄：{res['run_dir']}", size=TOKENS.caption),
+        if tab.export_stamp != _stamp(s):
+            files.append(caption("以下是先前匯出的舊快照：之後輸入、結果或人工核對紀錄已改變，需重新匯出。", TOKENS.warning))
+        files += [text(f"輸出目錄：{res['run_dir']}", size=TOKENS.caption),
                  *[caption(f"{stem}：{Path(p.get('pdf', '')).name or '—'}；{Path(p.get('md', '')).name if p.get('md') else ''}")
                    for stem, p in res.get("reports", {}).items()],
                  *[text(f"⚠ {w}", size=TOKENS.caption, color=TOKENS.warning) for w in res.get("warnings", [])]]

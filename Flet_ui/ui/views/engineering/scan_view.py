@@ -41,6 +41,8 @@ class ScanPanel:
         self.progress = (0, 0)
         self.message = ""
         self.images: dict[tuple[str, str], bytes | None] = {}
+        self.drawing: set[tuple[str, str]] = set()
+        self.image_errors: dict[tuple[str, str], str] = {}
         self.progress_text = caption("")
 
     def _range(self, p: dict[str, Any]) -> tuple[float, float] | None:
@@ -159,6 +161,7 @@ class ScanPanel:
                 tab.ctx.alert(f"掃描失敗：{type(outcome.error).__name__}: {outcome.error}。正式案例沒有改變。")
             else:
                 self.result, self.images = outcome.value, {}
+                self.drawing, self.image_errors = set(), {}
                 tab.ctx.notify(f"掃描完成 {outcome.value['completed_points']}／{outcome.value['requested_points']} 點（探索資料）。")
             tab.touch()
 
@@ -215,16 +218,16 @@ class ScanPanel:
             body.append(caption("各掃描點的分母範圍不同：圖上在此斷線，兩側數值不能直接比較。", color=TOKENS.warning))
         key = (tab.variant, self.metric)
         if key not in self.images and tab.session.scan_figure_fn is not None:
-            try:
-                self.images[key] = tab.session.scan_figure_fn(
-                    shown, ys, outside, f"{tab.variant} {label}（{'部分邊界，' if any(partial) else ''}探索掃描）",
-                    f"{scan['name']}（{x_unit or '無因次'}）", f"{label}（{unit}）",
-                    **({"partial": partial, "scopes": scopes} if any(partial) or mixed else {}))
-            except Exception as exc:  # noqa: BLE001 - 畫圖失敗仍可看表格
-                self.images[key] = None
-                body.append(caption(f"圖表產生失敗：{exc}", color=TOKENS.error))
+            if key not in self.drawing:
+                extra = {"partial": partial, "scopes": scopes} if any(partial) or mixed else {}
+                self._draw(key, (shown, ys, outside, f"{tab.variant} {label}（{'部分邊界，' if any(partial) else ''}探索掃描）",
+                                 f"{scan['name']}（{x_unit or '無因次'}）", f"{label}（{unit}）"), extra)
+        if key in self.image_errors:
+            body.append(caption(f"圖表產生失敗：{self.image_errors[key]}", color=TOKENS.error))
         if self.images.get(key):
             body.append(ft.Image(src=self.images[key]))
+        elif key in self.drawing:
+            body.append(ft.Row([ft.ProgressRing(width=16, height=16, stroke_width=2), caption("產生掃描圖…")]))
         else:
             body.append(caption("沒有可畫的點（未計算此指標或全部失敗）；請看下方表格。"))
         rows = []
@@ -242,6 +245,25 @@ class ScanPanel:
         body += [caption(line) for line in scan["limits"]]
         body.append(ft.Row([button("匯出探索資料（CSV）", self.export, icon=ft.Icons.FILE_DOWNLOAD_OUTLINED)]))
         return card("掃描結果", *body)
+
+    def _draw(self, key: tuple[str, str], args: tuple[Any, ...], extra: dict[str, Any]) -> None:
+        """背景繪圖（Matplotlib 有全域鎖，不可在 UI 執行緒等待）；掃描結果換掉後舊圖丟棄。"""
+        scan, tab, draw = self.result, self.tab, self.tab.session.scan_figure_fn
+        self.drawing.add(key)
+        submitting = [True]
+
+        def done(outcome: Any) -> None:
+            if self.result is not scan or scan["workspace_id"] != tab.session.workspace_id:
+                return
+            self.drawing.discard(key)
+            self.images[key] = None if outcome.error is not None else outcome.value
+            if outcome.error is not None:
+                self.image_errors[key] = str(outcome.error)
+            if not submitting[0]:  # 同步執行器在本次重繪內就完成，不需再重建
+                tab.touch()
+
+        tab.ctx.runner.submit(lambda: draw(*args, **extra), done)
+        submitting[0] = False
 
     def _set_metric(self, value: str) -> None:
         self.metric = value

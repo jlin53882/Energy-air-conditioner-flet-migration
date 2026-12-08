@@ -219,7 +219,10 @@ def _notes_block(p: Any, c: Mapping[str, Any]) -> list[ft.Control]:
     控制項清單。"""
     out: list[ft.Control] = [note("草稿：隨案例存檔保存，但不算已核對（輸入會自動保存為草稿）。")]
     if p.has_draft and p.draft_stale:
-        out.append(note("草稿建立後結果已改變：確認已依目前結果重新核對後才能記錄。", TOKENS.warning))
+        out.append(note("草稿建立後結果或核對紀錄已改變：確認已依目前結果重新核對後才能記錄。", TOKENS.warning))
+        newer = p.ctx.session.manual.records.get(ManualCheckBook.key(c["row"]))
+        if newer is not None and not c["stale"]:
+            out.append(note(f"目前的紀錄（記錄草稿會覆寫它）：{rec_text(newer)}。", TOKENS.warning))
         out.append(button("已依目前結果重新核對", lambda _e: p.confirm_draft(), icon=ft.Icons.FACT_CHECK_OUTLINED))
     if c["stale"]:
         rec = p.ctx.session.manual.records.get(ManualCheckBook.key(c["row"]))

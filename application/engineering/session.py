@@ -970,6 +970,8 @@ class EngineeringSession(SessionStateMixin):
         if manual_result is not None and row.model is not None:
             err_abs = abs(float(manual_result) - row.model)
             err_rel = err_abs / abs(row.model) if row.model != 0 else None
+        if key in self.manual_drafts:  # 同一列另有未記錄草稿：之後要經確認才能用草稿覆寫這筆新紀錄
+            self.manual_drafts[key]["superseded"] = "1"
         self.manual.records[key] = ManualCheckRecord(
             key, self.row_fingerprint(row), status, reviewer.strip(), date.strip(), method.strip(), comment.strip(),
             case_id=row.case_id, item=row.check, formula_version=row.formula_source, model_version=self.model_version,

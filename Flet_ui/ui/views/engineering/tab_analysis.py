@@ -65,6 +65,7 @@ class AnalysisTab(EngineeringTab):
         super().__init__(ctx)
         self.section = "sensitivity"
         self.export_result: dict[str, Any] | None = None
+        self.export_stamp: tuple[Any, ...] | None = None
         self.tank_series = "from_operating_point"
         self.studies_loading = False
         self.studies_tried: int | None = None
@@ -123,10 +124,40 @@ class AnalysisTab(EngineeringTab):
 
     def _retry_studies(self) -> None:
         self.studies_tried, self.studies_error = None, ""
+        self._run_studies()
+
+    def _run_studies(self) -> None:
+        """送出研究計算（佔用單一計算槽，與正式計算、試算、掃描互斥）。"""
+        s = self.session
+        try:
+            job = s.acquire_aux("studies")
+        except RuntimeError as exc:
+            self.ctx.notify(f"無法計算研究：{exc}")
+            return
+        self.studies_loading, version = True, s.result_version
+
+        def done(outcome: Any) -> None:
+            s.release_aux(job)
+            if job.workspace_id != s.workspace_id:
+                return
+            self.studies_loading = False
+            self.studies_tried = version  # 記下嘗試過的結果版本（沒有產出時顯示原因，不重複送出）
+            self.studies_error = f"{type(outcome.error).__name__}: {outcome.error}" if outcome.error is not None else ""
+            if outcome.error is not None:
+                self.ctx.notify(f"研究計算失敗：{self.studies_error}")
+            self.touch()
+
         self.touch()
+        try:
+            self.ctx.runner.submit(s.engineering_studies, done)
+        except Exception as exc:  # noqa: BLE001 - 無法送出時釋放計算槽並顯示原因
+            s.release_aux(job)
+            self.studies_loading = False
+            self.studies_tried, self.studies_error = version, f"{type(exc).__name__}: {exc}"
+            self.touch()
 
     def _studies(self) -> list[ft.Control]:
-        """壓縮機類比效率擬合與 UA 研究（依 C05 有效結果快取；第一次在背景計算）。"""
+        """壓縮機類比效率擬合與 UA 研究（依 C05 有效結果快取；按鈕啟動、佔用單一計算槽）。"""
         s = self.session
         if (n := stale_notice(self.ctx, ("C05",))) is not None:
             return [n]
@@ -137,26 +168,11 @@ class AnalysisTab(EngineeringTab):
         if cached is None and (s.studies_fn is None or self.studies_tried == s.result_version):
             return [caption("目前資料不足，無法判定（研究輸入檔不存在或計算未產生結果）。")]
         if cached is None:
-            if not self.studies_loading:
-                self.studies_loading = True
-                version = s.result_version
-
-                def done(outcome: Any) -> None:
-                    self.studies_loading = False
-                    self.studies_tried = version  # 同一組結果只嘗試一次（避免無結果時重複送出）
-                    self.studies_error = (f"{type(outcome.error).__name__}: {outcome.error}" if outcome.error is not None else "")
-                    if outcome.error is not None:
-                        self.ctx.notify(f"研究計算失敗：{self.studies_error}")
-                    self.touch()
-
-                try:
-                    self.ctx.runner.submit(s.engineering_studies, done)
-                except Exception as exc:  # noqa: BLE001 - 無法送出時復位並顯示原因
-                    self.studies_loading = False
-                    self.studies_tried, self.studies_error = version, f"{type(exc).__name__}: {exc}"
-            cached = s.peek_cached("studies", ("C05",))  # 同步執行器（測試、量測）下已完成
-        if cached is None:
-            return [card("壓縮機類比擬合與 UA 研究", caption("背景計算中（約數秒；同一組 C05 結果只算一次）…"), icon=ft.Icons.SCIENCE_OUTLINED)]
+            state = caption("背景計算中（約數秒；同一組 C05 結果只算一次）…") if self.studies_loading else \
+                caption("尚未計算。按下按鈕才會查詢物性並擬合（約數秒；同一組 C05 結果只算一次）。")
+            return [card("壓縮機類比擬合與 UA 研究", state,
+                         button("計算研究", lambda _e: self._run_studies(), icon=ft.Icons.PLAY_ARROW_ROUNDED,
+                                disabled=bool(s.busy_kind)), icon=ft.Icons.SCIENCE_OUTLINED)]
         cmp_ = cached.get("compressor_fit") or {}
         ua = cached.get("ua") or {}
         blocks: list[ft.Control] = []
