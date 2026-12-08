@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import nullcontext
 from types import SimpleNamespace
+
+import pytest
 
 from tests.engineering.conftest import ImmediateRunner
 
@@ -116,13 +120,33 @@ def test_window_close_asks_when_unsaved(make_session):
 
     s = make_session()
     view = _view(s)
-    ran, shown = [], []
-    window = SimpleNamespace(prevent_close=False, on_event=None, destroy="destroy")
-    page = SimpleNamespace(window=window, web=False, update=lambda: None, run_task=ran.append)
+    destroyed, shown = [], []
+
+    async def destroy():
+        destroyed.append(True)
+
+    window = SimpleNamespace(prevent_close=False, on_event=None, destroy=destroy)
+    page = SimpleNamespace(window=window, web=False, update=lambda: None, run_task=lambda task: asyncio.run(task()))
     view.guard_window_close(page, lambda: shown.append(True))
     assert window.prevent_close
     window.on_event(SimpleNamespace(type=ft.WindowEventType.CLOSE))
-    assert ran == ["destroy"]
+    assert destroyed == [True]
     s.set_parameter(ETA, 0.75, "測試")
     window.on_event(SimpleNamespace(type=ft.WindowEventType.CLOSE))
-    assert ran == ["destroy"] and shown == [True] and view.flow.open_dialog is not None
+    assert destroyed == [True] and shown == [True] and view.flow.open_dialog is not None
+
+
+@pytest.mark.parametrize("message, raises", [("Session closed", False), ("其他錯誤", True)])
+def test_window_close_ignores_only_the_session_closed_reply(make_session, message, raises):
+    import flet as ft
+
+    view = _view(make_session())
+
+    async def destroy():
+        raise RuntimeError(message)
+
+    window = SimpleNamespace(prevent_close=False, on_event=None, destroy=destroy)
+    page = SimpleNamespace(window=window, web=False, update=lambda: None, run_task=lambda task: asyncio.run(task()))
+    view.guard_window_close(page, lambda: None)
+    with pytest.raises(RuntimeError) if raises else nullcontext():
+        window.on_event(SimpleNamespace(type=ft.WindowEventType.CLOSE))

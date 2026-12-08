@@ -100,8 +100,16 @@ class RunControlMixin:
         if window is None or getattr(page, "web", False):
             return
 
+        async def close_window() -> None:
+            try:
+                await window.destroy()
+            except RuntimeError as exc:
+                # 視窗關閉時用戶端先斷線，destroy 收不到回覆；視窗已經關了，不是錯誤。
+                if str(exc) != "Session closed":
+                    raise
+
         def destroy() -> None:
-            page.run_task(window.destroy)
+            page.run_task(close_window)
 
         def on_event(event: Any) -> None:
             if getattr(event, "type", None) != ft.WindowEventType.CLOSE:
