@@ -36,7 +36,7 @@ def _record_elsewhere(session, row):
 
 
 def test_guide_reloads_a_record_changed_elsewhere_instead_of_overwriting_it(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     view = _view(s)
     panel, row = _guide(view)
     s.set_manual_check(row, "已核對無誤", "指南核對者", "2026-12-08", "手算", "舊", manual_result=1.0)
@@ -49,7 +49,7 @@ def test_guide_reloads_a_record_changed_elsewhere_instead_of_overwriting_it(make
 
 
 def test_guide_draft_must_be_confirmed_after_the_row_was_recorded_elsewhere(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     view = _view(s)
     panel, row = _guide(view)
     panel.f_reviewer.value = "指南草稿"
@@ -64,7 +64,7 @@ def test_guide_draft_must_be_confirmed_after_the_row_was_recorded_elsewhere(make
 
 
 def test_guide_shows_the_confirm_step_after_inputs_change_and_header_follows_drafts(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     view = _view(s)
     panel, row = _guide(view)
     view.flow.save()
@@ -180,7 +180,7 @@ def test_studies_slot_is_released_when_submission_fails(make_session):
 
 
 def test_draft_from_an_older_file_must_be_confirmed_before_overwriting(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     s.run()
     row = next(t for t in s.manual_guide() if t.topic.topic_id == "G03").comparisons[0]["row"]
     s.set_manual_draft(row, manual_result="1", reviewer="舊草稿")
@@ -231,7 +231,7 @@ def test_cancel_after_studies_already_cached_still_discards(make_session):
 
 
 def test_loading_a_case_with_drafts_can_be_saved_again_without_overwrite_prompt(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     s.run()
     row = next(t for t in s.manual_guide() if t.topic.topic_id == "G03").comparisons[0]["row"]
     s.set_manual_draft(row, reviewer="草稿")

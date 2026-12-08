@@ -37,7 +37,7 @@ def _scan(session, values):
 
 
 def test_scan_carries_cop_boundary_to_table_chart_and_csv(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     s.run()
     out = _scan(s, (0.65, 0.75))
     variant = "C05-WQ"

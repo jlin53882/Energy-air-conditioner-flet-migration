@@ -70,21 +70,30 @@ class ImmediateRunner:
 
 @pytest.fixture()
 def make_session(service, inputs, full_run):
-    """建立工作階段。``real=False``：執行函式直接回傳 full_run 的結果（不重算）；``real=True``：真實增量計算。"""
+    """建立工作階段。``real=False``：執行函式直接回傳 full_run 的結果（不重算）；``real=True``：真實增量計算。
+
+    ``reuse_c07=True``（搭配 ``real=True``）：C07 敏感度掃描沿用 full_run 的結果，其餘案例照常重算。C07 約占完整計算
+    時間的九成；只有不檢查 C07 數值的測試可以使用（改過參數後，沿用的 C07 仍是原始輸入的數值）。
+    """
     from application.engineering.session import EngineeringSession
     from application.engineering.verification import build_verification
 
     reference = [r for r in full_run["rows"] if r.verification_id == "V01"]
 
-    def factory(*, real=False, export_fn=None, figure_fn=None, figure_deps=None):
+    def factory(*, real=False, reuse_c07=False, export_fn=None, figure_fn=None, figure_deps=None):
         params, cases = copy.deepcopy(inputs[0]), copy.deepcopy(inputs[1])
         calls = []
 
         def run(p, c, case_ids, previous, progress, cancelled):
             calls.append(tuple(case_ids))
-            if real:
-                return service.run_cases(p, c, case_ids, previous, progress=progress, cancelled=cancelled)
-            return {k: full_run["outcomes"][k] for k in case_ids}
+            if not real:
+                return {k: full_run["outcomes"][k] for k in case_ids}
+            reused = reuse_c07 and "C07" in case_ids
+            wanted = tuple(k for k in case_ids if not (reused and k == "C07"))
+            outcomes = service.run_cases(p, c, wanted, previous, progress=progress, cancelled=cancelled)
+            if reused and not (cancelled and cancelled()):
+                outcomes["C07"] = full_run["outcomes"]["C07"]
+            return outcomes
 
         session = EngineeringSession(params, cases, run, lambda outs, _cases: build_verification(outs, list(reference)),
                                      export_fn or (lambda *a, **k: {"run_dir": "x", "reports": {}, "figures": {}, "warnings": []}),

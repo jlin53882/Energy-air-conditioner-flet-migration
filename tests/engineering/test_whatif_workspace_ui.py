@@ -66,7 +66,7 @@ def _formal_state(s):
 
 
 def test_trial_shows_unsaved_result_and_leaves_the_case_untouched(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     view, tab = _open(s)
     before = _formal_state(s)
     tab.draft_value = "0.78"
@@ -195,7 +195,7 @@ def test_narrow_layout_is_single_column(make_session):
 
 
 def test_scan_runs_exports_and_leaves_the_case_untouched(make_session, tmp_path):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     view, tab = _open(s)
     drawn = []
     s.scan_figure_fn = lambda xs, ys, outside, *labels: drawn.append((xs, ys, labels)) or None

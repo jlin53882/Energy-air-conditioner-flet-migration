@@ -184,7 +184,7 @@ def test_switching_case_discards_exploration(make_session):
 
 # ------------------------------------------------------------------ 暫時試算
 def test_trial_leaves_formal_state_untouched(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     s.run()
     snapshot = (copy.deepcopy(s.params), copy.deepcopy(s.cases), dict(s.outcomes), list(s.edits), s.revision, s.result_version,
                 s.baseline_auto, s.dirty, copy.deepcopy(s.manual.to_dict()))
@@ -202,7 +202,7 @@ def test_trial_leaves_formal_state_untouched(make_session):
 
 
 def test_trial_matches_formal_apply(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     s.run()
     plan = exploration.prepare(s, ETA, (0.78,), "trial")
     result = exploration.execute_trial(s, plan)
@@ -242,7 +242,7 @@ def test_scan_values_limits():
 
 
 def test_scan_points_are_independent_and_formal_case_unchanged(make_session):
-    s = make_session(real=True)
+    s = make_session(real=True, reuse_c07=True)
     s.run()
     before = (copy.deepcopy(s.params), s.revision, s.result_version, s.dirty)
 
