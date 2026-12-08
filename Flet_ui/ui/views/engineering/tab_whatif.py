@@ -56,6 +56,7 @@ class WhatIfTab(FormMixin, EngineeringTab):
         self.feedback_ok = True
         self.page_index = 0
         self.locate = False
+        self.picking = True  # 選定參數後清單收合，讓表單直接可見
         self.workspace_id = self.session.workspace_id  # 選取與草稿所屬的工程案例
         self.search = SearchBox("搜尋名稱、英文、符號或 ID", self._on_query, hint="例如：效率、superheat、UA")
         self.results = ft.Column(spacing=TOKENS.spacing_xs)
@@ -131,6 +132,7 @@ class WhatIfTab(FormMixin, EngineeringTab):
             self.feedback = ""
         self.selected = pid
         self.locate = True
+        self.picking = False
         self.local_version += 1
 
     def _pick(self, pid: str) -> None:
@@ -172,11 +174,13 @@ class WhatIfTab(FormMixin, EngineeringTab):
         group = style_dropdown(ft.Dropdown(label="分類", value=self.group, width=240, menu_height=360,
                                            options=[ft.dropdown.Option(k, v) for k, v in GROUPS],
                                            on_select=lambda e: self._on_group(e.control.value)))
-        picker = card("1 選參數", self.search.field, ft.Row([group, button("清除篩選", self._clear_filters,
-                                                                       icon=ft.Icons.FILTER_ALT_OFF_OUTLINED)], wrap=True),
-                      self.results)
-        left = ft.Column([self._form_card(), picker] if self.selected and self.ctx.viewport.narrow else [picker, self._form_card()],
-                         spacing=TOKENS.spacing_md, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+        if self.picking or self.selected is None:
+            picker = card("1 選參數", self.search.field, ft.Row([group, button("清除篩選", self._clear_filters,
+                                                                           icon=ft.Icons.FILTER_ALT_OFF_OUTLINED)], wrap=True),
+                          self.results)
+        else:
+            picker = ft.Row([button("更換參數（搜尋／清單）", self._reopen_picker, icon=ft.Icons.SEARCH)])
+        left = ft.Column([picker, self._form_card()], spacing=TOKENS.spacing_md, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
         body = comparison_panel(self) if self.section == "compare" else self.scan.render()
         right = ft.Column([chips(SECTIONS, self.section, self._set_section), *body], spacing=TOKENS.spacing_md,
                           horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
@@ -186,6 +190,10 @@ class WhatIfTab(FormMixin, EngineeringTab):
             out.append(ft.Row([button(f"返回{name}", lambda _e: self.ctx.go_back(), icon=ft.Icons.ARROW_BACK)]))
         out.append(columns(self.ctx.viewport, left, right, flex=(2, 3)))
         return out
+
+    def _reopen_picker(self, _e: Any = None) -> None:
+        self.picking, self.locate = True, True
+        self.touch()
 
     # ------------------------------------------------------------ 清單
     def _list(self) -> list[ft.Control]:

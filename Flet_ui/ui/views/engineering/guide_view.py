@@ -220,7 +220,7 @@ class GuidePanel:
             self.ctx.notify(f"無法記錄：{exc}")
             return
         s.clear_manual_draft(row)
-        self.ctx.notify("已記錄人工驗算（與驗證矩陣共用紀錄；到「系統總覽」存檔即保存）。")
+        self.ctx.notify("已記錄人工驗算（與驗證矩陣共用紀錄；按頁首「存檔」或 Ctrl+S 寫入檔案）。")
         cs = t.comparisons
         idx = next(i for i, x in enumerate(cs) if S.key_of(x) == self.row_key)
         if next_row and idx + 1 < len(cs):

@@ -20,6 +20,8 @@ from .widgets import FigureSlot, FullResultView, PagedTable, button, caption, ca
 DEVICES = (("cycle", "冷凍循環"), ("compressor", "壓縮機"), ("evaporator", "蒸發器"), ("condenser", "冷凝器"), ("expansion", "膨脹裝置"),
            ("pump", "水泵"), ("fcu", "FCU"))
 
+SUMMARY_FIRST = ["cop_cycle_cooling", "refrigeration_capacity_w", "compressor_power_w", "heat_rejection_w", "mass_flow_kg_s"]
+
 # 設備原理說明（段落, 相關術語）；文字為教學說明，數值一律來自模型結果
 PRINCIPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "cycle": (("冷媒在蒸發器低壓蒸發吸熱（冷量），經壓縮機升壓升溫，在冷凝器高壓冷凝放熱（排熱），再經膨脹裝置降壓回到蒸發器。",
@@ -68,9 +70,11 @@ class EquipmentTab(EngineeringTab):
         """預設收合的區塊（展開狀態跨重建保留）。"""
         return collapsible_card(title, *controls, section_key=f"equipment:{key}", open_sections=self.ctx.open_sections, icon=icon)
 
-    def _summary(self, title: str, rows: list[list[str]], note: str) -> ft.Control:
-        """摘要 KPI（前四項純量；名稱、數值、單位與來源）。"""
-        tiles = [kpi(r[0], r[1], r[2], note=note) for r in rows[:4]]
+    def _summary(self, title: str, data: dict[str, Any], note: str) -> ft.Control:
+        """摘要 KPI（最多四項數值結果；性能指標優先，文字欄位不當成 KPI）。"""
+        numeric = [k for k, v in data.items() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        keys = sorted(numeric, key=lambda k: SUMMARY_FIRST.index(k) if k in SUMMARY_FIRST else len(SUMMARY_FIRST))[:4]
+        tiles = [kpi(r[0], r[1], r[2]) for r in quantity_rows(data, keys)]
         return card(title, ft.Row(tiles, wrap=True, spacing=TOKENS.spacing_sm) if tiles else caption("目前資料不足，無法判定。"),
                     caption(note), icon=ft.Icons.SUMMARIZE_OUTLINED)
 
@@ -135,8 +139,8 @@ class EquipmentTab(EngineeringTab):
             if self.variant not in res:
                 self.variant = variants[0]
             r = res[self.variant]
-            rows = quantity_rows(r["summary"])
-            summary = self._summary(f"摘要 KPI（{r['label']}）", rows, f"來源：C01 {self.variant}（指定設計點，理論模型 A）")
+            summary = self._summary(f"摘要 KPI（{self.variant}）", r["summary"],
+                                    f"{r['label']}。來源：C01 {self.variant}（指定設計點，理論模型 A）")
             figures = card("公式與圖表（P-h／T-s，C01-D）", ft.Row([FigureSlot(self.ctx, "C01_ph", width=560), FigureSlot(self.ctx, "C01_ts", width=560)],
                                                                wrap=True), caption("圖表為 C01-D；同一組有效結果只產生一次。"), icon=ft.Icons.SHOW_CHART)
             advanced_body = [chips([(v, v) for v in variants], self.variant, lambda v: self._set("variant", v)), *self._cycle_parts(r)]
@@ -144,7 +148,7 @@ class EquipmentTab(EngineeringTab):
         else:
             key_data = {"fcu": "fcu_table_8_1_1", "condenser": "condenser"}.get(self.device, self.device)
             data = res.get(key_data, {}) if isinstance(res.get(key_data), dict) else {}
-            summary = self._summary(f"摘要 KPI（{dev_name}）", quantity_rows(data), f"來源：C02 理論模型（{dev_name}，獨立計算）")
+            summary = self._summary(f"摘要 KPI（{dev_name}）", data, f"來源：C02 理論模型（{dev_name}，獨立計算）")
             figures = caption("此設備沒有圖表；數值與警示見進階結果。")
             advanced_body = self._device(self.device, res)
             full_data = res

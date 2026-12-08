@@ -66,6 +66,24 @@ def card(title: str, *controls: ft.Control, subtitle: str | None = None, icon: f
     return EngineeringCard(title, ft.Column(list(controls), spacing=TOKENS.spacing_sm), subtitle, icon=icon, actions=actions)
 
 
+def panel(title: str, *controls: ft.Control, note: str = "") -> ft.Container:
+    """緊湊面板：單行標題（可附說明），用在首屏要同時看到多個區塊的地方。
+
+參數：
+    title: 標題。
+    controls: 內容。
+    note: 標題旁的說明。
+
+回傳：
+    ft.Container。"""
+    head = ft.Row([text(title, size=16, weight=ft.FontWeight.W_600), *([caption(note)] if note else [])], wrap=True,
+                  spacing=TOKENS.spacing_sm, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+    return ft.Container(content=ft.Column([head, *controls], spacing=TOKENS.spacing_xs,
+                                          horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                        padding=TOKENS.spacing_md, border=ft.Border.all(1, TOKENS.border),
+                        border_radius=ft.BorderRadius.all(TOKENS.radius_sm), bgcolor=TOKENS.surface)
+
+
 def button(label: str, on_click: Callable[[Any], None], *, icon: ft.IconData | None = None, primary: bool = False,
            disabled: bool = False) -> ft.Button:
     """按鈕。

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .tab_analysis import AnalysisTab
 
 FIGURE_NAMES = ("C01_ph", "C01_ts", "C03_scan", "C04_inventory", "C05_cop", "C06_tank", "C07_tornado", "C07_design")
-NEXT_STEP = "到「系統總覽」按頁首的「計算待更新案例」，全部案例有效後再匯出"
+NEXT_STEP = "按頁首的「計算待更新案例」，全部案例有效後再匯出"
 
 
 def export_blocker(session: Any) -> str:

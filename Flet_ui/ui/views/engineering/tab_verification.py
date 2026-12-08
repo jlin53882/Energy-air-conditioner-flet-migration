@@ -173,7 +173,7 @@ class VerificationTab(EngineeringTab):
                                manual_result=st.get("manual_result") if fresh else None,
                                data_source=(st.get("data_source") or "") if fresh else "",
                                notes=(st.get("notes") or "") if fresh else "")
-            self.ctx.notify("已記錄人工核對（綁定該列結果的依賴指紋）；到「系統總覽」存檔即保存。")
+            self.ctx.notify("已記錄人工核對（綁定該列結果的依賴指紋）；按頁首「存檔」或 Ctrl+S 寫入檔案。")
         except ValueError as exc:
             self.ctx.notify(f"無法記錄：{exc}")
         self.touch()

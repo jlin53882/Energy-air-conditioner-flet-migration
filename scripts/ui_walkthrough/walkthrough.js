@@ -1,135 +1,168 @@
-// 工程建模與驗證頁的瀏覽器走查（Playwright + Chromium）：分頁截圖（先點任務區、再點子分頁）、分頁切換／計算耗時、參數修改 → 失效 → 增量重算。
-// 用法：先啟動 web_launch.py，再執行 UI_SHOTS_DIR=... UI_TIMING_LOG=... node scripts/ui_walkthrough/walkthrough.js
-// 計時以伺服器端 log（select／run）為準；wall_s 的解析度為 50 ms 輪詢，不含瀏覽器繪製時間。
-const { chromium } = require('playwright');
-const out = (process.env.UI_SHOTS_DIR || 'ui_shots') + '/';
-const T = {};
-async function find(page, t, exact) {
+// 工程建模與驗證頁的瀏覽器走查（Playwright + Chromium）。
+// 流程：開啟 → 計算 → 總覽 → 各分頁切換 → 搜尋 → 暫時試算 → 掃描 → 正式套用（確認對話框）→ 前後比較
+//       → 新建案例的離開保護 → 人工驗算一筆 → Ctrl+S → 重新整理後載入 → 匯出報告。
+// 用法：先啟動 web_launch.py，再執行
+//   UI_PORT=8551 UI_SHOTS_DIR=ui_shots UI_TIMING_LOG=ui_timing.log UI_VIEWPORT=1366x768 node scripts/ui_walkthrough/walkthrough.js
+// 選用：PLAYWRIGHT_PATH（playwright 模組位置）、CHROMIUM_PATH（瀏覽器執行檔）。
+// 輸出：UI_SHOTS_DIR 內的截圖與 walkthrough.json（步驟結果、耗時、瀏覽器錯誤）。任何步驟失敗時結束碼為 1。
+// 耗時為瀏覽器端從點擊到目標文字出現（150 ms 輪詢）；伺服器端 select／run 耗時另見 UI_TIMING_LOG。
+// 限制：可選取的靜態文字不在 Flutter web 的語意樹中，腳本只能以按鈕、欄位標籤等控制項判斷步驟是否完成；
+//       數值、狀態文字與版面請看截圖。
+// 本腳本是自動化走查，不能代替真人可用性測試或 Windows 桌面驗收。
+const fs = require('fs');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+
+const PORT = process.env.UI_PORT || '8551';
+const OUT = (process.env.UI_SHOTS_DIR || 'ui_shots') + '/';
+const [W, H] = (process.env.UI_VIEWPORT || '1366x768').split('x').map(Number);
+const AREA = { overview: ['總覽'], whatif: ['參數試算', '試算'], parameters: ['參數試算', '設備參數'], equipment: ['系統細節', '設備模型'],
+  piping: ['系統細節', '管路設計'], charge: ['系統細節', '冷媒存量'], steady: ['系統細節', '穩態求解'], verification: ['驗證'], analysis: ['研究與報告'] };
+const result = { viewport: `${W}x${H}`, steps: {}, timings_s: {}, errors: [] };
+let page;
+
+const wait = ms => page.waitForTimeout(ms);
+async function find(t, exact = false) {
   return await page.evaluate(([t, exact]) => {
-    const els = Array.from(document.querySelectorAll('flt-semantics, input, textarea'));
-    const m = els.filter(e => { const s = (e.getAttribute('aria-label') || e.textContent || '').trim();
-      return exact ? (s === t || s.split('\n')[0] === t) : s.includes(t); });
+    const m = Array.from(document.querySelectorAll('flt-semantics, input, textarea')).filter(e => {
+      const s = (e.getAttribute('aria-label') || e.textContent || e.value || '').trim();
+      return exact ? (s === t || s.split('\n')[0] === t) : s.includes(t);
+    });
     m.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length);
     for (const e of m) { const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0) return [r.x + r.width / 2, r.y + r.height / 2]; }
-    return null; }, [t, exact]);
+    return null;
+  }, [t, exact]);
 }
-async function waitFor(page, t, ms, exact) { const s = Date.now(); while (Date.now() - s < ms) { if (await find(page, t, exact)) return (Date.now() - s) / 1000; await page.waitForTimeout(100); } return null; }
-async function click(page, t, sx, exact = true) {
-  let b = await find(page, t, exact);
-  for (let i = 0; !b && i < 50; i++) { await page.waitForTimeout(100); b = await find(page, t, exact); } // 重建後語意節點稍晚才出現
-  for (let i = 0; b && b[1] > 930 && i < 12; i++) { await page.mouse.move(sx, 600); await page.mouse.wheel(0, 400); await page.waitForTimeout(500); b = await find(page, t, exact); }
-  if (!b) throw new Error('not found ' + t); await page.mouse.click(b[0], b[1]);
+async function waitFor(t, ms = 8000, exact = false) {
+  const start = Date.now();
+  while (Date.now() - start < ms) { if (await find(t, exact)) return (Date.now() - start) / 1000; await wait(150); }
+  return null;
 }
-async function top(page) { await page.mouse.move(800, 400); for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, -2000); await page.waitForTimeout(100); } await page.waitForTimeout(400); }
-async function shot(page, name) { await page.mouse.move(1430, 950); await page.waitForTimeout(500); await page.screenshot({ path: out + name + '.png' }); }
-async function scroll(page, dy) { await page.mouse.move(800, 500); await page.mouse.wheel(0, dy); await page.waitForTimeout(800); }
-const fs = require('fs'); fs.mkdirSync(out, { recursive: true }); const LOG = process.env.UI_TIMING_LOG || 'ui_timing.log';
-const save = () => fs.writeFileSync(out + 'ui_timings.json', JSON.stringify(T, null, 1));
-const logText = () => fs.readFileSync(LOG, 'utf8');
-const count = (re) => (logText().match(re) || []).length;
-async function waitCount(page, re, n0, ms) { const s = Date.now(); while (Date.now() - s < ms) { if (count(re) > n0) return (Date.now() - s) / 1000; await page.waitForTimeout(50); } return null; }
-function lastSelect(key) { const m = logText().match(new RegExp('select ' + key + ' ([0-9.]+) s', 'g')); return m ? parseFloat(m[m.length - 1].split(' ')[2]) : null; }
-// 任務區導覽：先點任務區按鈕（區內失效時標籤帶「 ⚠」，用包含比對），再點子分頁（區內只有一頁時沒有子分頁列）
-const AREA_PATH = { overview: ['總覽'], whatif: ['參數試算', '試算'], parameters: ['參數試算', '設備參數'], equipment: ['系統細節', '設備模型'], piping: ['系統細節', '管路設計'],
-  charge: ['系統細節', '冷媒存量'], steady: ['系統細節', '穩態求解'], verification: ['驗證'], analysis: ['研究與報告'] };
-async function goTab(page, key, sx = 800) { for (const label of AREA_PATH[key]) { await top(page); await click(page, label, sx, false); await page.waitForTimeout(300); } }
-async function clickOption(page, prefix) {
-  const opt = await page.evaluate((p) => { const e = Array.from(document.querySelectorAll('flt-semantics[role=button]')).find(x => (x.textContent || '').startsWith(p)); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, prefix);
-  if (!opt) throw new Error('option not found ' + prefix); await page.mouse.click(opt[0], opt[1]);
+async function expect(t, ms = 8000) { const s = await waitFor(t, ms); if (s === null) throw new Error('畫面沒有出現：' + t); return s; }
+async function scroll(dy) { await page.mouse.move(W * 0.6, H * 0.6); await page.mouse.wheel(0, dy); await wait(700); }
+async function top() { await page.mouse.move(W * 0.6, H * 0.6); for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, -3000); await wait(60); } await wait(400); }
+// 找不到或在視窗外時向下捲動後重找
+async function locate(t, exact = false) {
+  let b = await find(t, exact);
+  for (let i = 0; !b && i < 20; i++) { await wait(150); b = await find(t, exact); }
+  for (let i = 0; (!b || b[1] > H - 20) && i < 16; i++) { await scroll(H * 0.4); b = await find(t, exact); }
+  for (let i = 0; b && b[1] < 80 && i < 8; i++) { await scroll(-H * 0.4); b = await find(t, exact); }
+  if (!b) throw new Error('找不到：' + t);
+  return b;
 }
+async function click(t, exact = false) { const b = await locate(t, exact); await page.mouse.click(b[0], b[1]); await wait(700); }
+async function type(label, value) { await click(label); await page.keyboard.press('Control+a'); await page.keyboard.type(value, { delay: 40 }); await wait(500); }
+async function shot(name) { await page.mouse.move(W - 3, H - 3); await wait(400); await page.screenshot({ path: `${OUT}${W}_${name}.png` }); }
+async function goTab(key) { await top(); for (const label of AREA[key]) { await click(label); await wait(400); } await wait(600); }
+async function step(name, fn) {
+  try { await fn(); result.steps[name] = 'ok'; } catch (e) {
+    result.steps[name] = 'FAIL: ' + e.message;
+    await shot('ERR_' + name).catch(() => {});
+    await page.keyboard.press('Escape').catch(() => {});
+  }
+}
+async function openEngineering() {
+  const start = Date.now();
+  for (let i = 0; ; i++) { try { await page.goto(`http://127.0.0.1:${PORT}/`); break; } catch (e) { if (i > 60) throw e; await wait(500); } }
+  for (let i = 0; i < 100; i++) { const sem = page.locator('flt-semantics-placeholder'); if (await sem.count()) { await sem.first().dispatchEvent('click'); break; } await wait(200); }
+  await waitFor('工程建模與驗證', 40000);
+  await page.mouse.move(130, H / 2); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 800); await wait(200); }
+  if (!(await find('工程建模與驗證'))) await click('開啟導覽');
+  await wait(1500);
+  await click('工程建模與驗證', true);
+  await expect('研究與報告', 20000);
+  return (Date.now() - start) / 1000;
+}
+
 (async () => {
-  fs.writeFileSync(LOG, '');
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-  let s = Date.now();
-  await page.goto('http://127.0.0.1:' + (process.env.UI_PORT || '8551') + '/');
-  for (let i = 0; i < 100; i++) { const sem = page.locator('flt-semantics-placeholder'); if (await sem.count()) { await sem.first().dispatchEvent('click'); break; } await page.waitForTimeout(200); }
-  await waitFor(page, '工程建模與驗證', 30000, true); T.app_load_wall_s = (Date.now() - s) / 1000;
-  let n = count(/select overview/g); await click(page, '工程建模與驗證', 130);
-  T.open_engineering_wall_s = await waitCount(page, /select overview/g, n, 20000); T.open_engineering_server_s = lastSelect('overview'); save();
-  await page.waitForTimeout(1500); await shot(page, '01_overview_before_run');
-  n = count(/run .*accepted=True/g); await click(page, '計算待更新案例', 800, false);
-  T.full_run_wall_s = await waitCount(page, /run .*accepted=True/g, n, 300000); save();
-  await page.waitForTimeout(1500); await top(page); await shot(page, '01_overview');
-  await scroll(page, 900); await shot(page, '01_overview_diagram');
-  const tabs = ['parameters', 'equipment', 'piping', 'charge', 'steady', 'verification', 'analysis', 'overview'];
-  const names = { parameters: '02_parameters', equipment: '03_equipment', piping: '04_piping', charge: '05_charge', steady: '06_steady', verification: '07_verification', analysis: '08_analysis' };
-  T.first_switch = {}; T.second_switch = {};
-  for (const key of tabs) {
-    const re = new RegExp('select ' + key + ' ', 'g'); n = count(re); await goTab(page, key);
-    T.first_switch[key] = { wall_s: await waitCount(page, re, n, 20000), server_s: lastSelect(key) };
-    await page.waitForTimeout(2500); if (names[key]) await shot(page, names[key]); save();
-  }
-  for (const key of tabs) {
-    const re = new RegExp('select ' + key + ' ', 'g'); n = count(re); await goTab(page, key);
-    T.second_switch[key] = { wall_s: await waitCount(page, re, n, 20000), server_s: lastSelect(key) }; await page.waitForTimeout(300);
-  }
-  save();
-  await top(page); await goTab(page, 'equipment'); await page.waitForTimeout(1000); await scroll(page, 1300); await page.waitForTimeout(1500); await shot(page, '03_equipment_figures');
-  await top(page); await goTab(page, 'verification'); await page.waitForTimeout(1500); await shot(page, '07_guide_overview');
-  n = count(/select verification /g); await click(page, '逐步演算', 800); T.trace_open_wall_s = await waitCount(page, /select verification /g, n, 20000); T.trace_open_server_s = lastSelect('verification'); save();
-  await page.waitForTimeout(1500); await shot(page, '07_trace');
-  n = count(/select verification /g); await click(page, '驗證矩陣與人工核對', 800); await waitCount(page, /select verification /g, n, 20000); T.matrix_open_server_s = lastSelect('verification'); save();
-  await page.waitForTimeout(1500); await shot(page, '07_matrix');
-  await click(page, '誤差比較', 800); await page.waitForTimeout(1500); await shot(page, '07_errors');
-  await top(page); await goTab(page, 'analysis'); await page.waitForTimeout(800); await click(page, '設備匹配與性能瓶頸', 800); await page.waitForTimeout(1500); await shot(page, '08_matching');
-  await top(page); await click(page, '水桶時間響應', 800); await page.waitForTimeout(2500); await shot(page, '08_tank');
-  await top(page); await click(page, '圖表與報告匯出', 800); await page.waitForTimeout(4000); await shot(page, '08_report');
-  // 顯示模式（基礎解讀／完整工程）、說明對話框、研究頁（追加規格）
-  await top(page); await goTab(page, 'steady'); await page.waitForTimeout(1500); await shot(page, '06_steady_basic');
-  await scroll(page, 900); await shot(page, '06_steady_basic_flow'); await scroll(page, 900); await shot(page, '06_steady_basic_interp');
-  await top(page); n = count(/mode full /g); await click(page, '完整工程', 800); T.mode_to_full_wall_s = await waitCount(page, /mode full /g, n, 10000);
-  T.mode_to_full_log = (logText().match(/mode full .*/g) || []).slice(-1)[0]; await page.waitForTimeout(1500); await shot(page, '06_steady_full');
-  for (let k = 0; k < 6; k++) { await scroll(page, 900); } await shot(page, '06_steady_full_solver');
-  await top(page); n = count(/mode basic /g); await click(page, '基礎解讀', 800); T.mode_to_basic_wall_s = await waitCount(page, /mode basic /g, n, 10000);
-  T.mode_to_basic_log = (logText().match(/mode basic .*/g) || []).slice(-1)[0]; save(); await page.waitForTimeout(1000);
-  await click(page, '說明：', 800, false); await page.waitForTimeout(1500); await shot(page, '06_term_dialog');
-  await click(page, '關閉', 800); await page.waitForTimeout(800);
-  // 對話框開啟時其他語意節點被遮罩；以分頁標籤是否可見判斷是否已關閉
-  if (!(await find(page, '總覽', false))) { await page.keyboard.press('Escape'); await page.waitForTimeout(800); }
-  T.term_dialog_closed = !!(await find(page, '總覽', false)); save(); await shot(page, '06_after_dialog');
-  await top(page); await goTab(page, 'overview'); await page.waitForTimeout(1500); await scroll(page, 900); await shot(page, '01_status_and_guide');
-  await top(page); await goTab(page, 'verification'); await page.waitForTimeout(800); await click(page, '驗證矩陣與人工核對', 800); await page.waitForTimeout(1500);
-  await shot(page, '07_reading_order');
-  await top(page); await goTab(page, 'analysis'); await page.waitForTimeout(800); await click(page, '壓縮機類比擬合與 UA 研究', 800);
-  await page.waitForTimeout(8000); await shot(page, '08_studies');
-  await top(page); await click(page, '敏感度分析', 800); await page.waitForTimeout(1500); await shot(page, '08_sensitivity_guide');
-  // 參數修改 → 失效 → 增量重算（改在「參數試算」頁：選列 → 填新值與理由 → 套用並重算 C05）
-  await top(page); await goTab(page, 'whatif'); await page.waitForTimeout(1000);
-  await click(page, '示範吸氣過熱度', 800, false); await page.waitForTimeout(1000);
-  await shot(page, '03_param_select');
-  const vf = await find(page, '新值（', false); const rf = await find(page, '修改理由（必填）', false);
-  if (!vf || !rf) throw new Error('whatif fields not found');
-  await page.mouse.click(vf[0], vf[1]); await page.waitForTimeout(300); await page.keyboard.type('6', { delay: 50 });
-  await page.mouse.click(rf[0], rf[1]); await page.waitForTimeout(300); await page.keyboard.type('UI test', { delay: 50 }); await page.waitForTimeout(300);
-  await shot(page, '03_edit_form');
-  const b2 = await find(page, '套用並重算', true);
-  if (!b2) throw new Error('apply button not found');
-  n = count(/select whatif /g); await page.mouse.click(b2[0], b2[1]);
-  T.edit_apply_wall_s = await waitCount(page, /select whatif /g, n, 10000); T.edit_apply_server_rerender_s = lastSelect('whatif'); save();
-  await page.waitForTimeout(800); await top(page); await shot(page, '03_after_edit');
-  await goTab(page, 'piping'); await page.waitForTimeout(1500); await shot(page, '04_stale');
-  await goTab(page, 'overview'); await page.waitForTimeout(1500); await shot(page, '01_partial_stale');
-  n = count(/run .*accepted=True/g); await click(page, '計算待更新案例', 800, false);
-  T.incremental_run_wall_s = await waitCount(page, /run .*accepted=True/g, n, 300000);
-  T.incremental_run_log = (logText().match(/run .*accepted=True.*/g) || []).slice(-1)[0]; save();
-  await page.waitForTimeout(1500); await top(page); await shot(page, '01_after_incremental');
-  // 追加規格：修改前後比較（02／06／08）與核心人工驗算指南（07）
-  await goTab(page, 'steady'); await page.waitForTimeout(1500);
-  for (let k = 0; k < 12 && !(await find(page, '修改前後比較', true)); k++) { await scroll(page, 700); }
-  await shot(page, '06_compare_summary');
-  await top(page); await goTab(page, 'analysis'); await page.waitForTimeout(800);
-  n = count(/select analysis /g); await click(page, '參數與結果比較', 800); T.compare_open_wall_s = await waitCount(page, /select analysis /g, n, 20000);
-  T.compare_open_server_s = lastSelect('analysis'); save(); await page.waitForTimeout(1500); await shot(page, '08_compare_baseline');
-  await scroll(page, 900); await shot(page, '08_compare_tables'); await scroll(page, 900); await shot(page, '08_compare_results');
-  await scroll(page, 1800); await shot(page, '08_compare_interpretation');
-  await top(page); await goTab(page, 'parameters'); await page.waitForTimeout(1500);
-  for (let k = 0; k < 12 && !(await find(page, '修改前後比較（相對比較基準）', false)); k++) { await scroll(page, 700); }
-  await shot(page, '02_compare_card');
-  await top(page); await goTab(page, 'verification'); await page.waitForTimeout(800); await click(page, '核心人工驗算指南', 800);
-  await page.waitForTimeout(1500); await scroll(page, 600); await shot(page, '07_guide_list');
-  const ex = await find(page, '展開', true);
-  if (ex) { n = count(/select verification /g); await page.mouse.click(ex[0], ex[1]); T.guide_expand_wall_s = await waitCount(page, /select verification /g, n, 20000); }
-  await page.waitForTimeout(1500); await scroll(page, 600); await shot(page, '07_guide_topic'); await scroll(page, 900); await shot(page, '07_guide_topic_compare');
-  save(); console.log(JSON.stringify(T)); await browser.close();
-})().catch(e => { save(); console.error('ERROR', e.message); process.exit(1); });
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  page = await browser.newPage({ viewport: { width: W, height: H } });
+  page.on('console', m => { if (m.type() === 'error') result.errors.push(m.text().slice(0, 200)); });
+  page.on('pageerror', e => result.errors.push('pageerror ' + e.message.slice(0, 200)));
+
+  await step('01_open', async () => { result.timings_s.open = await openEngineering(); await shot('01_before_run'); });
+  await step('02_run_all', async () => {
+    await click('計算待更新案例');
+    result.timings_s.full_run = await expect('結果為最新', 240000);
+    await wait(1200); await top(); await shot('02_overview');
+  });
+  await step('03_tabs', async () => {
+    for (const pass of ['first', 'second']) {
+      for (const key of ['whatif', 'parameters', 'equipment', 'piping', 'charge', 'steady', 'verification', 'analysis', 'overview']) {
+        const start = Date.now(); await goTab(key);
+        result.timings_s[`${pass}_switch_${key}`] = (Date.now() - start) / 1000;
+        if (pass === 'first') await shot('03_tab_' + key);
+      }
+    }
+  });
+  await step('04_search', async () => {
+    await goTab('whatif');
+    await type('搜尋名稱、英文、符號或 ID', 'ETA_IS');
+    await expect('壓縮機等熵效率'); await shot('04_search');
+    await click('壓縮機等熵效率'); await wait(1200); await shot('04_selected');
+  });
+  await step('05_trial', async () => {
+    await type('新值', '0.78'); await shot('05_typed');
+    await click('暫時試算（不改案例）');
+    result.timings_s.trial = await expect('暫時試算（未保存）', 90000);
+    await top(); await shot('05_trial');
+  });
+  await step('06_scan', async () => {
+    await top(); await click('單參數掃描', true); await wait(800);
+    await click('執行掃描');
+    result.timings_s.scan = await expect('匯出探索資料', 200000);
+    await wait(1000); await locate('匯出探索資料'); await shot('06_scan');
+    await click('匯出探索資料'); await wait(2000); await top(); await shot('06_scan_exported');
+    await click('前後比較', true);
+  });
+  await step('07_formal_apply', async () => {
+    await type('修改理由（正式套用必填）', 'UI walkthrough');
+    await click('套用並重算', true);
+    await expect('套用', 8000); await expect('取消'); await shot('07_confirm');
+    await click('套用', true);
+    result.timings_s.apply_and_rerun = await expect('結果為最新', 240000);
+    await wait(1200); await top(); await shot('07_after_apply');
+  });
+  await step('08_guard', async () => {
+    await click('案例與計算選項'); await click('新建案例…'); await expect('案例代號');
+    await type('案例代號', 'walk2'); await click('建立', true);
+    await expect('捨棄並繼續'); await shot('08_guard');
+    await click('取消', true); await wait(800);
+    await expect('案例與計算選項');
+  });
+  await step('09_manual', async () => {
+    await goTab('verification'); await click('G02'); await wait(1500);
+    await click('3 人工計算'); await wait(1000);
+    await click('V03 C01-D'); await wait(1200);
+    await type('人工計算結果', '450000'); await type('核對者', 'walkthrough'); await shot('09_manual_input');
+    await top(); await click('4 結果比對'); await wait(1200); await shot('09_manual_compare');
+    await click('記錄', true); await wait(1500); await shot('09_manual_recorded');
+  });
+  await step('10_save', async () => {
+    await top(); await page.keyboard.press('Control+s');
+    await wait(2000);
+    // 工作目錄已有同代號存檔時會先詢問是否覆寫
+    if (await find('覆寫', true)) { result.overwrite_prompt = true; await shot('10_overwrite'); await click('覆寫', true); await wait(1500); }
+    await shot('10_saved');
+  });
+  await step('11_reload', async () => {
+    await openEngineering();
+    await click('案例與計算選項'); await click('載入案例…'); await expect('取消');
+    // 下拉選單的標籤不在語意樹中：以「載入」按鈕的位置推算下拉箭頭
+    const load = await locate('載入', true);
+    await page.mouse.click(load[0] + 54, load[1] - 68); await wait(1000); await shot('11_options');
+    await page.mouse.click(load[0] - 283, load[1] - 10); await wait(800); await shot('11_picked'); await click('載入', true);
+    await expect('計算待更新案例', 15000); await wait(1500); await shot('11_loaded');
+    if (await find('知道了', true)) throw new Error('載入後出現錯誤訊息');
+  });
+  await step('12_export', async () => {
+    await click('計算待更新案例'); await expect('結果為最新', 240000);
+    await goTab('analysis'); await click('報告匯出', true); await wait(3000); await shot('12_report_page');
+    await click('匯出報告（MD + PDF）'); await wait(8000); await shot('12_export');
+  });
+
+  fs.writeFileSync(`${OUT}${W}_walkthrough.json`, JSON.stringify(result, null, 1));
+  console.log(JSON.stringify(result));
+  await browser.close();
+  process.exit(Object.values(result.steps).every(v => v === 'ok') ? 0 : 1);
+})().catch(e => { console.error('ERROR', e.message); process.exit(1); });
