@@ -678,6 +678,18 @@ class EngineeringSession(SessionStateMixin):
             self._cache[key] = value
         return value
 
+    def discard_cached(self, kind: str) -> None:
+        """移除某一種快取（取消的背景工作可能已在取消前寫入結果）。
+
+參數：
+            kind: 快取種類。
+
+回傳：
+            無。"""
+        with self._lock:
+            for key in [k for k in self._cache if k[0] == kind]:
+                del self._cache[key]
+
     def set_display_mode(self, mode: str, *, persist: bool = True) -> None:
         """切換資訊顯示模式（basic 基礎解讀／full 完整工程）。只改顯示：不改輸入版本、不使結果失效、不重新計算。
 
@@ -1161,9 +1173,9 @@ class EngineeringSession(SessionStateMixin):
         self._restore_baselines(doc.get("comparison_baselines"))
         drafts = doc.get("manual_drafts")
         self.manual_drafts = {str(k): dict(v) for k, v in drafts.items() if isinstance(v, dict)} if isinstance(drafts, dict) else {}
-        for key, draft in self.manual_drafts.items():
+        for draft_key, draft in self.manual_drafts.items():
             # 舊存檔的草稿沒有追蹤標記，無法知道它是否早於同一列的紀錄：要求重新確認後才能覆寫
-            if not draft.get("tracked") and key in self.manual.records:
+            if not draft.get("tracked") and draft_key in self.manual.records:
                 draft["superseded"] = "1"
         self._owned_key = key
         saved_at = doc.get("saved_at")

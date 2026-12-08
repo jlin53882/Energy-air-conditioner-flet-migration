@@ -142,6 +142,7 @@ class AnalysisTab(EngineeringTab):
                 return
             self.studies_loading = False
             if not usable:
+                s.discard_cached("studies")  # 取消可能發生在結果寫入快取之後
                 self.ctx.notify("研究計算已取消，結果丟棄。")
                 self.touch()
                 return

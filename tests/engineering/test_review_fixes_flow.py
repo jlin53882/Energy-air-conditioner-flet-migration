@@ -209,3 +209,33 @@ def test_scan_figure_submission_failure_does_not_stay_drawing(make_session):
     panel.images.clear()
     tab.touch()
     assert not panel.drawing and "圖表產生失敗" in _texts(tab.root)
+
+
+def test_cancel_after_studies_already_cached_still_discards(make_session):
+    s = make_session()
+    s.studies_fn = lambda _p, _c05: {"compressor_fit": None, "ua": None}
+    view = _view(s)
+    view.select("analysis")
+    tab = view.tabs["analysis"]
+    tab._select_group("assumption")
+    held = HeldRunner()
+    view.ctx.runner = held
+    tab._run_studies()
+    work, on_done = held.jobs.pop()
+    from Flet_ui.ui.calculation_runner import run_work
+
+    outcome = run_work(work)  # 結果已寫入快取，完成回呼還沒執行
+    view.cancel(None)
+    on_done(outcome)
+    assert s.peek_cached("studies", ("C05",)) is None and "計算研究" in _texts(tab.root)
+
+
+def test_loading_a_case_with_drafts_can_be_saved_again_without_overwrite_prompt(make_session):
+    s = make_session(real=True)
+    s.run()
+    row = next(t for t in s.manual_guide() if t.topic.topic_id == "G03").comparisons[0]["row"]
+    s.set_manual_draft(row, reviewer="草稿")
+    s.save()
+    view = EngineeringWorkspaceView(s, runner=ImmediateRunner())
+    assert s.load(s.case_key)
+    assert view.flow.save() and view.flow.open_dialog is None
