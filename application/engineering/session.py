@@ -673,9 +673,11 @@ class EngineeringSession(SessionStateMixin):
             self.cache_stats["misses"] += 1
             snapshot = ResultSnapshot(self.outcomes)
             snapshot.params = copy.deepcopy(self.params)  # 與指紋同一把鎖內取得的輸入快照
+            workspace = self.workspace_id
         value = build(snapshot)
         with self._lock:
-            self._cache[key] = value
+            if workspace == self.workspace_id:  # 計算期間切換案例：舊案例的值不進新案例的快取
+                self._cache[key] = value
         return value
 
     def discard_cached(self, kind: str) -> None:

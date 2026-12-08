@@ -239,3 +239,16 @@ def test_loading_a_case_with_drafts_can_be_saved_again_without_overwrite_prompt(
     view = EngineeringWorkspaceView(s, runner=ImmediateRunner())
     assert s.load(s.case_key)
     assert view.flow.save() and view.flow.open_dialog is None
+
+
+def test_a_value_built_for_a_previous_case_is_not_cached_into_the_next(make_session):
+    s = make_session()
+    s.run()
+
+    def build(_snap):
+        s.new_case("switched", "切換用案例")
+        return "舊案例的值"
+
+    assert s.cached("probe", ("C05",), build) == "舊案例的值"
+    s.run()
+    assert s.peek_cached("probe", ("C05",)) is None
