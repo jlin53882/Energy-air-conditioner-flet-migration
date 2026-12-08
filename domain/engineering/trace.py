@@ -142,6 +142,9 @@ class CalculationStep:
 class CalculationTrace:
     """一次計算的演算紀錄（步驟依執行順序編號，ID 穩定可重現）。"""
 
+    # False 表示這份紀錄不保存任何步驟（見 NullTrace）；公式與物性查詢據此略過步驟的建立，數值不受影響
+    enabled = True
+
     def __init__(self, trace_id: str, title: str = "", detail: DetailLevel = DetailLevel.FULL) -> None:
         """建立空紀錄。
 
@@ -338,3 +341,35 @@ class CalculationTrace:
         trace._counter = len(trace.steps)
         trace.suppressed_steps = int(payload.get("suppressed_steps", 0))
         return trace
+
+
+class NullTrace(CalculationTrace):
+    """快速模式用的演算紀錄：計算路徑、公式、物性查詢與檢查完全相同，但不保存任何步驟。
+
+    只省略紀錄，不改變任何數值。需要完整演算時，以同一組輸入改用一般的 :class:`CalculationTrace` 重新計算即可
+    得到相同數值與完整步驟（動態模擬對選定時間點重現單步演算即採此做法）。
+    """
+
+    enabled = False
+
+    def __init__(self, trace_id: str = "fast") -> None:
+        """建立。
+
+參數：
+    trace_id: ID 前綴。
+
+回傳：
+    無。"""
+        super().__init__(trace_id, detail=DetailLevel.SUMMARY)
+
+    def add(self, step: CalculationStep, *, essential: bool = False) -> CalculationStep:
+        """不保存步驟，只計數。
+
+參數：
+    step: 步驟。
+    essential: 忽略。
+
+回傳：
+    原步驟（未指定 ID）。"""
+        self.suppressed_steps += 1
+        return step

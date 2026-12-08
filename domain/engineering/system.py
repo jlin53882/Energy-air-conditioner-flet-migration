@@ -37,7 +37,7 @@ from .cycle import FormulaRecorder
 from .cop import CopResult, PowerTerm, compute_cop, dual_effect_cop
 from .equipment import CompressorSpec, compressor_operating_point, fcu_dry_coil, phase_change_hx
 from .properties import TracedPropertyProvider
-from .trace import CalculationStep, CalculationTrace, DetailLevel, StepKind, TracedValue
+from .trace import CalculationStep, CalculationTrace, NullTrace, StepKind, TracedValue
 
 
 @dataclass(frozen=True)
@@ -456,7 +456,7 @@ def _norm(r: np.ndarray) -> float:
 
 def _scratch(properties: TracedPropertyProvider, trace: CalculationTrace) -> tuple[TracedPropertyProvider, CalculationTrace]:
     """求解器試探點用的暫存 trace（不寫入正式演算書；試探點的未知數與殘差另記於 SOLVER 步驟資料）。"""
-    scratch = CalculationTrace(f"{trace.trace_id}.iter", detail=DetailLevel.SUMMARY)
+    scratch = NullTrace(f"{trace.trace_id}.iter")
     return properties.with_trace(scratch), scratch
 
 
