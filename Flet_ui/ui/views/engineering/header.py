@@ -52,7 +52,10 @@ class HeaderBar:
                            tooltip=DISCLAIMER, bgcolor=TOKENS.warning_soft, padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                            border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
         # 自動換行的 Row 內不可放 expand 的佔位（Flet 會整塊畫成灰色錯誤框）：左右兩組用 SPACE_BETWEEN 分開
-        self.status_row = bar(group(tag, self.status, self.save_state), group(self.mode_row, caption("本頁固定 SI 單位")))
+        self.units_note = caption("本頁固定 SI 單位")
+        # 一個可換行的列：窄視窗時存檔狀態與模式併到下一行，不會被擠出畫面，固定區也只佔兩行
+        self.status_row = ft.Row([tag, self.status, self.save_state, self.mode_row, self.units_note], wrap=True,
+                                 spacing=TOKENS.spacing_sm, run_spacing=2, vertical_alignment=ft.CrossAxisAlignment.CENTER)
         self.nav_row = bar(self.area_row, group(self.run_state, self.run_button, self.cancel_button, self.save_button, self.more_menu))
 
     def update(self, area: str) -> None:
@@ -66,7 +69,10 @@ class HeaderBar:
         s = self.view.session
         valid = sum(1 for c in s.cases if s.case_validity(c) == "valid")
         stale = s.stale_cases()
-        self.status.value = (f"工作案例：{s.case_title}（{s.case_key}）｜有效結果 {valid}/{len(s.cases)}"
+        narrow = self.view.ctx.viewport.narrow
+        self.units_note.visible = not narrow  # 窄視窗壓縮固定區的高度
+        self.status.value = ((f"{s.case_title}（{s.case_key}）｜有效 {valid}/{len(s.cases)}" if narrow else
+                              f"工作案例：{s.case_title}（{s.case_key}）｜有效結果 {valid}/{len(s.cases)}")
                              + (f"｜參數已變更、需重新計算：{', '.join(stale)}" if stale else ""))
         self.status.color = TOKENS.warning if stale else TOKENS.text_secondary
         self.update_save_state()

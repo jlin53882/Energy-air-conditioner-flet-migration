@@ -65,10 +65,17 @@ async function openEngineering() {
   for (let i = 0; ; i++) { try { await page.goto(`http://127.0.0.1:${PORT}/`); break; } catch (e) { if (i > 60) throw e; await wait(500); } }
   for (let i = 0; i < 100; i++) { const sem = page.locator('flt-semantics-placeholder'); if (await sem.count()) { await sem.first().dispatchEvent('click'); break; } await wait(200); }
   await waitFor('工程建模與驗證', 40000);
-  await page.mouse.move(130, H / 2); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 800); await wait(200); }
-  if (!(await find('工程建模與驗證'))) await click('開啟導覽');
-  await wait(1500);
-  await click('工程建模與驗證', true);
+  // 視窗較窄時側欄收合成圖示列（寬約 75 px）；在側欄上捲到底後再點入口
+  let entry = null;
+  for (let i = 0; i < 12; i++) {
+    entry = await find('工程建模與驗證', true);
+    if (entry && entry[1] < H - 20 && entry[1] > 80) break;
+    await page.mouse.move(45, H / 2); await page.mouse.wheel(0, 600); await wait(500);
+  }
+  if (!entry) throw new Error('找不到側欄入口');
+  await wait(1200);
+  entry = await find('工程建模與驗證', true);
+  await page.mouse.click(entry[0], entry[1]); await wait(700);
   await expect('研究與報告', 20000);
   return (Date.now() - start) / 1000;
 }
@@ -113,10 +120,12 @@ async function openEngineering() {
     result.timings_s.scan = await expect('匯出探索資料', 200000);
     await wait(1000); await locate('匯出探索資料'); await shot('06_scan');
     await click('匯出探索資料'); await wait(2000); await top(); await shot('06_scan_exported');
-    await click('前後比較', true);
+    await top(); await click('前後比較', true);
   });
   await step('07_formal_apply', async () => {
+    await top();
     await type('修改理由（正式套用必填）', 'UI walkthrough');
+    await shot('07_form');
     await click('套用並重算', true);
     await expect('套用', 8000); await expect('取消'); await shot('07_confirm');
     await click('套用', true);
@@ -132,8 +141,8 @@ async function openEngineering() {
   });
   await step('09_manual', async () => {
     await goTab('verification'); await click('G02'); await wait(1500);
-    await click('3 人工計算'); await wait(1000);
-    await click('V03 C01-D'); await wait(1200);
+    await top(); await click('3 人工計算'); await wait(1000);
+    await top(); await click('V03 C01-D'); await wait(1200);
     await type('人工計算結果', '450000'); await type('核對者', 'walkthrough'); await shot('09_manual_input');
     await top(); await click('4 結果比對'); await wait(1200); await shot('09_manual_compare');
     await click('記錄', true); await wait(1500); await shot('09_manual_recorded');

@@ -276,6 +276,9 @@ class EngineeringWorkspaceView(RunControlMixin, ft.Column):
     def _update_header(self) -> None:
         """頁首與子分頁列。"""
         self.progress.visible = bool(self.session.busy_kind)
+        self.message.max_lines = 1 if self.ctx.viewport.narrow else None  # 窄視窗固定區只留一行訊息
+        self.message.overflow = ft.TextOverflow.ELLIPSIS
+        self.message.tooltip = self.message.value if self.ctx.viewport.narrow else None
         self.header.update(AREA_OF_TAB[self.current])
         tabs = self._tab_bar()
         self.tab_bar.controls = tabs
