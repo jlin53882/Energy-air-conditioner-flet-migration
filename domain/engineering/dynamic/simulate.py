@@ -4,7 +4,10 @@
 - 固定步長的顯式單步法（預設 Heun 兩段法，可選 Euler）。控制輸出、流路與啟停只在步與步之間改變，
   步內為常數，因此右端在每一步內是平滑的；不使用自適應步長，避免求解器的試探步重複觸發啟停計時與事件。
 - 累積能量以與狀態相同的權重積分（Heun：兩段功率的平均），所以「水桶儲能變化 = 淨熱流積分」在浮點誤差內成立。
-- 任何一步的運轉點求解失敗即終止，回報失敗原因與有效時間範圍；不以上一步結果填補。
+- 任何一步的運轉點求解失敗即終止，回報失敗原因與有效時間範圍；不以上一步結果填補。累積能量與適用性計時
+  一律停在最後一個有資料列的時間點，與有效時間範圍一致。
+- 模型限制（排氣、冷凝、防凍）以本步步初的運轉點判斷：超限的運轉點不被接受，本步改以停機（或可用的替代流路）
+  重算。結果因此不隨步長改變，時間序列中也不會出現超限的運轉點。
 - 每一步保存狀態、控制輸出與求解初值，選定時間步可用 :func:`replay_step` 以完整演算模式重算，數值與快速模式相同。
 """
 
@@ -29,7 +32,7 @@ STATE_RANGE_K = {"cold_tank_k": (273.65, 313.15), "hot_tank_k": (278.15, 353.15)
 # 功率項：欄位 → 顯示名稱。值為 None 的時間步記為「未知時段」，該項整段能量即為未知（不以 0 代替）。
 POWER_TERMS = {"P_comp_el_w": "壓縮機（含驅動）", "P_cold_pump_w": "冰水泵", "P_hot_pump_w": "熱水泵",
                "P_fcu_fan_w": "FCU 風機", "P_outdoor_fan_w": "室外風機", "P_other_w": "其他用電"}
-_NOTE_VALUE = re.compile(r"(蒸發溫度|出水) -?\d+(?:\.\d+)? °C")
+_NOTE_VALUE = re.compile(r"(蒸發溫度|出水|頻率) -?\d+(?:\.\d+)? (°C|Hz)")
 HEAT_TERMS = ("Q_cool_useful_w", "Q_heat_useful_w", "Q_fcu_sensible_w", "Q_fcu_latent_w", "Q_e_water_w", "Q_c_water_w",
               "Q_outdoor_reject_w", "Q_outdoor_source_w", "Q_cold_pump_heat_w", "Q_hot_pump_heat_w", "Q_cold_tank_ambient_w",
               "Q_hot_tank_loss_w", "Q_hot_load_w", "cold_tank_net_w", "hot_tank_net_w", "W_r_w", "Q_e_cycle_w", "Q_c_cycle_w",
@@ -125,15 +128,20 @@ class SimulationResult:
         return self.termination == COMPLETED
 
 
-def _controls(scn: Scenario, sup: Supervisor | None, t: float, state: State, last: StepEval | None) -> Controls:
+class _NoRows(dict):
+    """沒有任何時間點的結果（第一個時間點就失敗）：任何欄位都是空清單，讓下游的顯示與匯出走「沒有資料」的路徑。"""
+
+    def __missing__(self, key: str) -> list[Any]:
+        return []
+
+
+def _controls(scn: Scenario, sup: Supervisor | None, t: float, state: State) -> Controls:
     fcu_on, hot_on = scn.fcu_on.at(t) >= 0.5, scn.hot_load_on.at(t) >= 0.5
     if scn.manual is not None:
         return replace(scn.manual, fcu_on=fcu_on and scn.manual.fcu_on, hot_load_on=hot_on or scn.manual.hot_load_on)
     assert sup is not None
     invalid = any(a <= t < b for a, b in scn.sensor_invalid)
-    lv = last.values if last is not None and last.ok else {}
-    m = Measurements(None if invalid else state.cold_tank_k, None if invalid else state.hot_tank_k,
-                     lv.get("T_discharge_k"), lv.get("Tc_k"), lv.get("T_evap_water_out_k") if lv.get("Te_k") is not None else None, state.room_k)
+    m = Measurements(None if invalid else state.cold_tank_k, None if invalid else state.hot_tank_k, room_k=state.room_k)
     return sup.update(t, m, fcu_on, hot_on)
 
 
@@ -199,22 +207,34 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
     unknown_s = {k: 0.0 for k in POWER_TERMS}
     notes: dict[str, float] = {}
     guess: tuple[float, float] | None = None
-    last: StepEval | None = None
     nfev = 0
     termination, message = COMPLETED, TERMINATION_LABELS[COMPLETED]
+    accepted: tuple[dict[str, float], dict[str, float], dict[str, float]] | None = None
     t = 0.0
     n = 0
     while True:
         t = n * scn.dt_s
-        u = _controls(scn, sup, t, state, last)
+        u = _controls(scn, sup, t, state)
         used_guess = guess if u.compressor_on else None
         ev1 = evaluate(scn.plant, state, u, scn.boundary(t), props, fast, used_guess)
         nfev += ev1.nfev
+        # 模型限制以本步步初的運轉點判斷：超限時這個運轉點不被接受，改以替代流路或停機重算（最多兩次：流路 → 停機）
+        for _ in range(2):
+            if sup is None or not (u.compressor_on and ev1.ok):
+                break
+            changed = sup.enforce_limits(t, ev1.values, state.cold_tank_k)
+            if changed is None:
+                break
+            u = changed
+            used_guess = guess if u.compressor_on else None
+            ev1 = evaluate(scn.plant, state, u, scn.boundary(t), props, fast, used_guess)
+            nfev += ev1.nfev
         if not ev1.ok:
             termination, message = SOLVER_FAILED, f"t = {t:g} s：{ev1.message}"
+            if accepted is not None:  # 上一步積分到這個時間點，但這個時間點沒有資料列：能量退回最後一列
+                energy, unknown_s, notes = accepted
             break
         _row(cols, t, state, u, ev1, used_guess, energy)
-        last = ev1
         guess = ev1.z if ev1.z is not None else guess
         if n == steps:
             break
@@ -240,6 +260,7 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
             termination, message = OUT_OF_RANGE, f"t = {(n + 1) * scn.dt_s:g} s：" + "；".join(bad)
             break
         state = new_state
+        accepted = (dict(energy), dict(unknown_s), dict(notes))
         for key in energy:
             a, b = ev1.values.get(key), ev2.values.get(key)
             if a is None or b is None:
@@ -253,6 +274,8 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
         if progress is not None and (n % 20 == 0 or n == steps):
             progress(n * scn.dt_s, scn.duration_s)
     valid = cols["time_s"][-1] if cols.get("time_s") else 0.0
+    if not cols:
+        cols = _NoRows()
     if termination != COMPLETED and progress is not None:
         progress(valid, scn.duration_s)
     result = SimulationResult(

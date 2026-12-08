@@ -48,7 +48,8 @@ def test_unknown_fan_power_makes_system_cop_partial_and_names_the_gap(base_run):
 def test_fan_power_override_closes_the_boundary_and_adds_room_heat(dyn):
     run = dyn.run(doc(duration_s=300, overrides={"P2.FCU.B.FAN": 125.0, "P.OUT.FAN_POWER": 300.0}))
     cop = run.metrics.cop["系統冷房"]
-    assert cop.status == "complete" and not cop.missing
+    assert cop.status == "partial" and cop.missing == ("其他用電",)  # 風機補上後只剩沒有資料的其他用電（不以 0 代入）
+    assert "假設值" in cop.statement
     assert run.result.columns["P_fcu_fan_w"][0] == pytest.approx(125.0 * (1 + 2 / 3))
     p = run.registry.parameters["P2.FCU.B.FAN"]
     assert p.source_type is SourceType.ASSUMPTION  # 覆寫值標為研究假設，不會被當成已知值

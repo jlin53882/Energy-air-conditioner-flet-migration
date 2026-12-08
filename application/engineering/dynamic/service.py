@@ -35,7 +35,13 @@ TIMESERIES_SCHEMA_VERSION = "dynamic-timeseries/1.0"
 BOUNDARY_KEYS = (("fluid", "冷媒"), ("fcu_model", "FCU 模型"), ("duration_s", "模擬時間"), ("initial", "初始狀態"),
                  ("outdoor_k", "室外溫度"), ("outdoor_rh", "室外濕度"), ("ambient_k", "機房環境溫度"),
                  ("internal_sensible_w", "室內顯熱負載"), ("moisture_gain_kg_s", "室內產濕量"), ("hot_load_on", "熱水負載時間表"),
-                 ("fcu_on", "FCU 時間表"), ("room", "房間模型"))
+                 ("fcu_on", "FCU 時間表"), ("room", "房間模型"), ("air_in_k", "FCU 進風溫度"), ("air_in_rh", "FCU 進風濕度"),
+                 ("sensor_invalid", "感測器失效時段"), ("tank_mass_factor", "水桶水量"))
+# 屬於外界、負載或初始條件的參數：經 overrides 改動後兩個情境不可直接比較
+BOUNDARY_PARAMETER_PREFIXES = ("P2.ROOM.", "P2.OUT.", "P.AMB.", "P.HOT.LOAD", "P2.COLD.T0", "P2.HOT.T0", "P.FCU.AIR_IN", "P.FCU.AIR_RH")
+# 服務目標：不同時「未滿足度」是各自對自己的目標計算，不可直接比較
+SERVICE_TARGET_FIELDS = (("room_thermostat", "室溫恆溫器"), ("room_setpoint_k", "室溫設定"), ("room_band_k", "室溫帶寬"),
+                         ("hot_on_k", "熱水啟動溫度"), ("hot_off_k", "熱水停機溫度"))
 # 水桶期末儲能差超過基準有效能量的這個比例時，整段耗電與 COP 不可直接比較（事前定義）
 STORAGE_FAIRNESS_FRACTION = 0.05
 J_PER_KWH = 3.6e6
@@ -146,7 +152,11 @@ class DynamicService:
             if isinstance(exc, ScenarioError):
                 raise
             raise ScenarioError(f"情境 {doc.get('scenario_id', '?')} 無法建立：{exc}") from exc
-        result = simulate(scn, self.properties, progress=progress, cancelled=cancelled)
+        try:
+            result = simulate(scn, self.properties, progress=progress, cancelled=cancelled)
+        except (ValueError, ArithmeticError, LookupError) as exc:
+            # 公式定義域、除以零等：屬於這個情境的輸入不合理，回報為情境錯誤（掃描與案例研究會保留原因、繼續其他點）
+            raise ScenarioError(f"情境 {doc.get('scenario_id', '?')} 無法計算：{exc}") from exc
         metrics = period_metrics(result, scn.plant, setpoint_k=_setpoint(doc, scn))
         return ScenarioRun(doc, scn, reg, result, metrics, scenario_fingerprint(self.parameters, doc))
 
@@ -209,6 +219,12 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
             ok, reasons = False, [*reasons, f"{label}不同"]
     if base.scenario.control.service != other.scenario.control.service:
         ok, reasons = False, [*reasons, "控制服務目標不同（冷房／供熱／冷熱同時）"]
+    for name, label in SERVICE_TARGET_FIELDS:
+        if getattr(base.scenario.control, name) != getattr(other.scenario.control, name):
+            ok, reasons = False, [*reasons, f"{label}不同（服務目標不同）"]
+    for pid in sorted({*base.doc.get("overrides", {}), *other.doc.get("overrides", {})}):
+        if pid.startswith(BOUNDARY_PARAMETER_PREFIXES) and base.registry.optional(pid) != other.registry.optional(pid):
+            ok, reasons = False, [*reasons, f"外界／負載參數 {pid} 不同"]
     mb, mo = base.metrics, other.metrics
     rows: list[dict[str, Any]] = []
 
@@ -243,11 +259,24 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
             if abs(a - b) > 1e-6 * max(abs(a), abs(b), 1.0):
                 disclosures.append(f"{label}期末儲能不同（相差 {_kwh(b - a):+.4f} kWh）：只比耗電會失真")
             cool = mb.energies_j.get("Q_cool_useful_w") or mb.energies_j.get("Q_heat_useful_w")
-            if key != "room" and cool and abs(a - b) > STORAGE_FAIRNESS_FRACTION * abs(cool):
+            if cool and abs(a - b) > STORAGE_FAIRNESS_FRACTION * abs(cool):
                 ok = False
                 reasons.append(f"{label}期末儲能差超過基準有效能量的 {STORAGE_FAIRNESS_FRACTION:.0%}：耗電與 COP 差異含儲能效應")
+    wa, wb = mb.service.get("room_w_final"), mo.service.get("room_w_final")
+    if wa is not None and wb is not None:
+        row("期末室內含濕量", "kg/kg", wa, wb, "潛熱服務：含濕量不同時除濕量不同")
     if base.result.termination != COMPLETED or other.result.termination != COMPLETED:
         disclosures.append("至少一方未跑完：指標只代表各自的有效時間範圍")
+    if mb.limit_events or mo.limit_events:
+        row("模型限制事件（停機＋啟動不成立）", "次", float(mb.limit_events), float(mo.limit_events))
+        row("因模型限制而停機的時間占比", "1", mb.limit_hold_fraction, mo.limit_hold_fraction)
+        disclosures.append(f"模型限制事件：基準 {mb.limit_events} 次、方案 {mo.limit_events} 次。"
+                           "被限制停機的時段不耗電也不供冷，耗電較低不代表效率較好")
+    for run, tag in ((base, "基準"), (other, "方案")):
+        seconds = sum(v for k, v in run.result.notes.items() if "不在已確認範圍" in k)
+        if seconds > 0:
+            disclosures.append(f"{tag}有 {seconds:g} s 運轉在已確認的壓縮機頻率範圍之外（探索情境）："
+                               "結果建立在效率不隨頻率改變的假設上，不是設備允許的運轉策略")
     return Comparison(base.run_id, other.run_id, ok, tuple(dict.fromkeys(reasons)), tuple(rows), tuple(disclosures))
 
 

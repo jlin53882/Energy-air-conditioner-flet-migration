@@ -117,7 +117,9 @@ def derive(columns: dict[str, list[Any]]) -> dict[str, list[Any]]:
         cycle.append(q_e / w_r if columns["compressor_on"][i] and w_r and w_r > 0 else None)
         q = columns["Q_cool_useful_w"][i]
         system.append(q / total if columns["compressor_on"][i] and total > 0 and q and q > 0 else None)
-    return {**columns, "P_known_w": known, "cop_cycle": cycle, "cop_system_cooling": system}
+    out = type(columns)(columns)  # 沒有任何時間點的結果保留「任何欄位都是空清單」的行為
+    out.update({"time_s": list(columns.get("time_s", [])), "P_known_w": known, "cop_cycle": cycle, "cop_system_cooling": system})
+    return out
 
 
 def schema(keys: list[str]) -> list[dict[str, str]]:

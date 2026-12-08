@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from .plant import Controls, RefMode
 
@@ -61,7 +63,10 @@ class ControlConfig:
 
 @dataclass(frozen=True)
 class Measurements:
-    """控制器看到的量測（None 或非有限值表示感測器無效）。後三項來自上一個時間步的運轉點。"""
+    """控制器看到的量測（None 或非有限值表示感測器無效）。
+
+排氣、冷凝與蒸發器出水三項保留給單獨測試控制器時使用；模擬時模型限制由 :meth:`Supervisor.enforce_limits`
+以本步步初的運轉點判斷，不經這裡。"""
 
     cold_tank_k: float | None
     hot_tank_k: float | None
@@ -106,6 +111,8 @@ class Supervisor:
     starts: int = 0
     events: list[ControlEvent] = field(default_factory=list)
     _held: Controls | None = None
+    _started_at: float | None = None  # 最近一次啟動的時間（判斷「啟動當下就超限」）
+    evap_return_k: float | None = None  # 防凍改走室外取熱後，冰水桶回到這個溫度才重新使用板式蒸發器
 
     def _event(self, t: float, code: str, message: str) -> None:
         self.events.append(ControlEvent(t, code, message))
@@ -139,8 +146,9 @@ class Supervisor:
             self.plate_evap_ok = True
         elif self.plate_evap_ok and m.cold_tank_k <= c.cold_limit_k:
             self.plate_evap_ok = False
-        elif not self.plate_evap_ok and m.cold_tank_k >= c.cold_return_k and dwell:
+        elif not self.plate_evap_ok and m.cold_tank_k >= (self.evap_return_k or c.cold_return_k) and dwell:
             self.plate_evap_ok = True
+            self.evap_return_k = None
         if self.plate_evap_ok and self.plate_cond_ok:
             return RefMode.DUAL
         if self.plate_evap_ok:
@@ -207,16 +215,8 @@ class Supervisor:
             self._hysteresis(m)
             mode = self._select_mode(t, m)
             demand = self.cool_demand or self.heat_demand
-            limit = None
             started = False
-            if self.on:
-                if c.limit_discharge_k is not None and _valid(m.discharge_k) and m.discharge_k >= c.limit_discharge_k:
-                    limit = f"排氣溫度 {m.discharge_k - 273.15:.1f} °C 達模型限制"
-                elif c.limit_condensing_k is not None and _valid(m.condensing_k) and m.condensing_k >= c.limit_condensing_k:
-                    limit = f"冷凝溫度 {m.condensing_k - 273.15:.1f} °C 達模型限制"
-                elif (c.limit_freeze_k is not None and self.mode is not RefMode.HEAT_AIR and _valid(m.evaporator_water_out_k)
-                      and m.evaporator_water_out_k <= c.limit_freeze_k):
-                    limit = f"蒸發器出水 {m.evaporator_water_out_k - 273.15:.1f} °C 低於防凍限制"
+            limit = self._limit(m.discharge_k, m.condensing_k, m.evaporator_water_out_k)[0] if self.on else None
             if limit is not None:  # 限制優先於一般控制與最短運轉時間
                 self._stop(t, "limit_stop", f"{limit}：停機（模型適用範圍條件，非設備保護規格）")
             elif self.on and mode is None:
@@ -232,6 +232,7 @@ class Supervisor:
                 self.frequency_hz = c.fixed_frequency_hz if c.strategy == "fixed" else c.vfd_min_hz
                 self.integral_hz = 0.0  # 無突跳：由最低頻率起步，積分項歸零；啟動的這個取樣不做 PI
                 started = True
+                self._started_at = t
                 self._event(t, "start", f"壓縮機啟動（{self.frequency_hz:g} Hz，{mode.value}）")
             if self.on and mode is not None and mode is not self.mode:
                 self._event(t, "mode", f"冷媒流路 {self.mode.value} → {mode.value}")
@@ -240,6 +241,60 @@ class Supervisor:
             if self.on and c.strategy == "vfd" and not started:
                 self.frequency_hz = self._pi(t, m)
         self.last_update_s = t
+        return self._outputs(fcu_on, hot_load_on)
+
+    def _limit(self, discharge_k: float | None, condensing_k: float | None, water_out_k: float | None) -> tuple[str | None, bool]:
+        """超出模型限制的原因（沒有則 None）與是否為防凍限制。"""
+        c = self.config
+        if c.limit_discharge_k is not None and _valid(discharge_k) and discharge_k >= c.limit_discharge_k:
+            return f"排氣溫度 {discharge_k - 273.15:.1f} °C 達模型限制", False
+        if c.limit_condensing_k is not None and _valid(condensing_k) and condensing_k >= c.limit_condensing_k:
+            return f"冷凝溫度 {condensing_k - 273.15:.1f} °C 達模型限制", False
+        if (c.limit_freeze_k is not None and self.mode is not RefMode.HEAT_AIR and _valid(water_out_k)
+                and water_out_k <= c.limit_freeze_k):
+            return f"蒸發器出水 {water_out_k - 273.15:.1f} °C 低於防凍限制", True
+        return None, False
+
+    def enforce_limits(self, t: float, values: Mapping[str, Any], cold_tank_k: float) -> Controls | None:
+        """以本步步初的運轉點檢查模型限制；超限時改變控制輸出並回傳，否則回傳 None。
+
+超限的運轉點不被接受（呼叫端以回傳的控制輸出重算本步）：
+    - 防凍限制、目前為冷熱同時流路、且不是純冷房服務：改走室外取熱（板式蒸發器停用），壓縮機不停。
+      冰水桶回升到「觸發時的桶溫＋流路回復帶寬」才重新使用板式蒸發器，避免在限制邊緣反覆切換。
+    - 其餘：停機。若是啟動當下就超限，這次啟動不成立（不計入啟動次數，事件為 limit_blocked）；
+      之後每隔最短停機時間重試，限制成因未解除就不會運轉。
+
+參數：
+    t: 本步開頭的時間（s）。
+    values: 本步步初評估的輸出（T_discharge_k、Tc_k、Te_k、T_evap_water_out_k）。
+    cold_tank_k: 冰水桶溫度（K）。"""
+        if not self.on or self._held is None:
+            return None
+        c = self.config
+        water_out = values.get("T_evap_water_out_k") if values.get("Te_k") is not None else None
+        reason, freeze = self._limit(values.get("T_discharge_k"), values.get("Tc_k"), water_out)
+        if reason is None:
+            return None
+        if freeze and self.mode is RefMode.DUAL and c.service != "cooling" and self.plate_cond_ok:
+            self.plate_evap_ok = False
+            self.evap_return_k = max(c.cold_return_k, cold_tank_k + (c.cold_return_k - c.cold_limit_k))
+            self._event(t, "mode", f"{reason}：冷媒流路 {self.mode.value} → {RefMode.HEAT_AIR.value}"
+                                   f"（冰水桶回到 {self.evap_return_k - 273.15:.1f} °C 才重新使用板式蒸發器）")
+            self.mode = RefMode.HEAT_AIR
+            self.mode_since_s = t
+        elif self._started_at == t:
+            self.on = False
+            self.frequency_hz = 0.0
+            self.starts -= 1
+            self.events.pop()  # 撤回這個時間點的啟動事件
+            self._event(t, "limit_blocked", f"{reason}：啟動條件下的運轉點已超出限制，不啟動"
+                                            "（模型適用範圍條件，非設備保護規格）")
+        else:
+            self._stop(t, "limit_stop", f"{reason}：停機（模型適用範圍條件，非設備保護規格）")
+        return self._outputs(self._held.fcu_on, self._held.hot_load_on)
+
+    def _outputs(self, fcu_on: bool, hot_load_on: bool) -> Controls:
+        c = self.config
         hot_needed = hot_load_on or (self.on and self.mode is not RefMode.COOL_AIR)
         cold_needed = fcu_on or (self.on and self.mode is not RefMode.HEAT_AIR)
         cold_hz = c.cold_pump_hz if (cold_needed or not c.idle_pump_off) else 0.0

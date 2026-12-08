@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,6 +24,8 @@ D01_KEYS = (("Te_k", "Te_k", "蒸發溫度", "K"), ("Tc_k", "Tc_k", "冷凝溫�
             ("Q_c_cycle_w", "Q_c_cycle_w", "冷媒側排熱", "W"), ("P_comp_el_w", "P_comp_el_w", "壓縮機電功率", "W"),
             ("m_r_kg_s", "m_r_kg_s", "冷媒質量流率", "kg/s"), ("Q_fcu_total_w", "Q_fcu_w", "FCU 熱量", "W"),
             ("cold_tank_net_w", "cold_tank_net_w", "冰水桶淨熱流", "W"))
+# 掃描端點與基準「因模型限制而停機的時間占比」相差超過這個值時，不列入敏感度排序（與比較公平性同一門檻）
+LIMIT_HOLD_TOLERANCE = 0.05
 SENSITIVITY_METRICS = (("cop_system_cooling", "系統冷房整段 COP", "1"), ("known_electric_kwh", "已知電能", "kWh"),
                        ("cooling_kwh", "有效冷量", "kWh"), ("starts", "啟動次數", "次"), ("room_final_k", "期末室溫", "K"))
 
@@ -74,6 +77,7 @@ class StudyOutcome:
     cases: list[CaseOutcome]
     runs: dict[str, ScenarioRun]
     limited_duration_s: float | None = None
+    cancelled: bool = False  # 研究被取消：沒跑到的情境與掃描點不在結果內
 
     def case(self, case_id: str) -> CaseOutcome:
         """依 ID 取案例結果。"""
@@ -104,7 +108,7 @@ def _limit(doc: Mapping[str, Any], limit_s: float | None) -> dict[str, Any]:
     out = copy.deepcopy(dict(doc))
     if limit_s is not None and out["duration_s"] > limit_s:
         dt = float(out.get("dt_s", 10.0))
-        out["duration_s"] = max(dt, round(limit_s / dt) * dt)
+        out["duration_s"] = max(dt, math.floor(limit_s / dt + 1e-9) * dt)  # 向下取整：不超過指定的上限（至少一步）
     return out
 
 
@@ -202,7 +206,7 @@ def run_study(service: DynamicService, cases: Sequence[CaseDef], *, select: Sequ
         outcomes.append(out)
     if progress is not None:
         progress("", done, total)
-    return StudyOutcome(outcomes, runs, limit_duration_s)
+    return StudyOutcome(outcomes, runs, limit_duration_s, stop())
 
 
 def sensitivity_ranking(base: ScenarioRun, sweeps: Sequence[SweepOutcome]) -> list[dict[str, Any]]:
@@ -219,6 +223,10 @@ def sensitivity_ranking(base: ScenarioRun, sweeps: Sequence[SweepOutcome]) -> li
                 row["failures"].append(f"{p.value:g}：{p.error}")
             elif p.run.result.termination != COMPLETED:
                 row["failures"].append(f"{p.value:g}：{p.run.result.message}")
+            elif abs(p.run.metrics.limit_hold_fraction - base.metrics.limit_hold_fraction) > LIMIT_HOLD_TOLERANCE:
+                # 端點落在「被模型限制停機」的狀態：指標差異反映的是有沒有跨過限制，不是參數的連續影響
+                row["failures"].append(f"{p.value:g}：因模型限制而停機的時間占 {p.run.metrics.limit_hold_fraction:.0%}"
+                                       f"（基準 {base.metrics.limit_hold_fraction:.0%}），不列入排序")
         for key, label, unit in SENSITIVITY_METRICS:
             base_value = run_metric(base, key)
             values = [s.metric(p, key) for p in s.points]
@@ -229,7 +237,11 @@ def sensitivity_ranking(base: ScenarioRun, sweeps: Sequence[SweepOutcome]) -> li
             row["spans"][key] = {"label": label, "unit": unit, "base": base_value, "values": values, "span": span,
                                  "relative": span / abs(base_value) if base_value else None}
         rows.append(row)
-    rows.sort(key=lambda r: -(r["spans"]["cop_system_cooling"]["relative"] or -1.0))
+    def relative(r: Mapping[str, Any]) -> float | None:
+        return r["spans"]["cop_system_cooling"]["relative"]
+
+    rows.sort(key=lambda r: -1.0 if relative(r) is None else -relative(r) - 1.0)  # 可排序的在前（相對變動 0 也算可排序）
+    rows.sort(key=lambda r: relative(r) is None)
     for rank, row in enumerate(rows, 1):
-        row["rank"] = rank if row["spans"]["cop_system_cooling"]["relative"] is not None else None
+        row["rank"] = rank if relative(row) is not None else None
     return rows

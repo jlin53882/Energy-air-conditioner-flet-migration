@@ -7,6 +7,7 @@ import math
 
 import pytest
 
+from application.engineering.dynamic.build import ScenarioError
 from application.engineering.dynamic.cases import find_variant
 from application.engineering.dynamic.study import D01_RELATIVE_TOLERANCE, run_study
 from domain.engineering.dynamic import plant
@@ -81,8 +82,8 @@ def test_pipe_penalty_conserves_cycle_energy_and_costs_capacity(dyn, cases, suct
 
 
 def test_negative_pipe_penalty_is_rejected(dyn, cases):
-    run = dyn.run({**find_variant(cases, "D01-WQ"), "suction_penalty_k": -1.0})
-    assert run.result.termination == "solver_failed" and run.result.valid_duration_s == 0.0
+    with pytest.raises(ScenarioError, match="suction_penalty_k"):
+        dyn.run({**find_variant(cases, "D01-WQ"), "suction_penalty_k": -1.0})
 
 
 def test_compressor_off_plant_has_no_refrigerant_values(dyn):

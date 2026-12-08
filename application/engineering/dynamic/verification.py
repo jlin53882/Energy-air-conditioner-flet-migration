@@ -150,6 +150,11 @@ def collect(service: DynamicService, cases: list[CaseDef], phase1: Mapping[str, 
                     "cop_system": fixed.metrics.cop["系統冷房"].value, "starts": fixed.metrics.starts}
     # --- 失敗、取消、未知功率
     failed = service.run(_base(control={"cold_pump_hz": 15.0}))
+    # 中途失敗：關閉模型限制、室外 76.85 °C，冰水桶降溫幾步後冷媒側無解（第 3 個時間點）
+    midway = service.run(_base(room=False, duration_s=600, outdoor_k=350.0, limits=False,
+                               initial={"cold_tank_k": 280.2, "hot_tank_k": 303.15},
+                               control={"room_thermostat": False, "heat_recovery": False}))
+    mcols = midway.result.columns
     calls = {"n": 0}
 
     def cancelled() -> bool:
@@ -161,6 +166,11 @@ def collect(service: DynamicService, cases: list[CaseDef], phase1: Mapping[str, 
     data["partial"] = {
         "failed": {"termination": failed.result.termination, "valid": failed.result.valid_duration_s, "rows": failed.result.steps,
                    "cop": failed.metrics.cop["系統冷房"].value},
+        "midway": {"termination": midway.result.termination, "valid": midway.result.valid_duration_s,
+                   "last_time": mcols["time_s"][-1] if mcols["time_s"] else None, "rows": len(mcols["time_s"]),
+                   "energy_gap": max((abs(v - mcols["E_" + k[:-2] + "_j"][-1]) for k, v in midway.result.energies_j.items()
+                                      if v is not None and mcols["time_s"]), default=None),
+                   "residual": max((abs(v) for v in midway.metrics.balance_residual_j.values()), default=None)},
         "cancel": {"termination": cancel.result.termination, "valid": cancel.result.valid_duration_s, "coverage": cancel.metrics.coverage,
                    "E_end": cancel.result.energies_j["P_comp_el_w"], "E_col": cancel.result.columns["E_P_comp_el_j"][-1]},
         "unknown": {"E_pump": unknown.metrics.energies_j["P_cold_pump_w"], "status": unknown.metrics.cop["系統冷房"].status,
@@ -339,10 +349,12 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     v1 = s1["values"]
     m_da = p["air_flow_b"] * (1.0 + p["a_to_b"])
     add(_row("DV07", "FCU 全熱 = 顯熱 + 潛熱", expected=v1["Q_fcu_sensible_w"] + v1["Q_fcu_latent_w"], model=v1["Q_fcu_total_w"], unit="W",
-             formula="Q_total = Q_s + Q_l", inputs={}, method="直接計算"))
+             formula="Q_total = Q_s + Q_l", inputs={}, method="輸出欄位加總（模型的顯熱就是全熱減潛熱，這一列只檢查輸出欄位一致）",
+             vtype="一致性", independence=CONSISTENCY))
     add(_row("DV07", "水側能量：全熱 = ṁ_w·cp·(T_out − T_in)", expected=v1["m_cw_kg_s"] * 4186.0 * (v1["T_fcu_water_out_k"] - v1["T_cw_after_pump_k"]),
              model=v1["Q_fcu_total_w"], unit="W", formula="Q = ṁ_w·cp_w·ΔT_w", inputs={"ṁ_w": v1["m_cw_kg_s"], "cp_w（盤管模型）": 4186.0},
-             method="以進出水溫手算", tol_rel=1e-9, assumptions="盤管模型的水比熱為 4186 J/(kg·K)（PR17 歷史值）；系統其餘部分用參數表的 cp，兩者差 < 0.1 %"))
+             method="以進出水溫還原（模型的出水溫由全熱算出，這一列只檢查出水溫欄位與全熱一致）", tol_rel=1e-9,
+             assumptions="盤管模型與參數表的水比熱同為 4186 J/(kg·K)", vtype="一致性", independence=CONSISTENCY))
     add(_row("DV07", "凝結水量 = 乾空氣流率 × 含濕量降", expected=m_da * (v1["W_air_in"] - v1["W_supply_air"]), model=v1["condensate_kg_s"],
              unit="kg/s", formula="ṁ_cond = ṁ_da·(W_in − W_out)", inputs={"ṁ_da（A＋B）": m_da}, method="水蒸氣質量守恆", tol_rel=1e-9))
     add(_row("DV07", "潛熱 = 凝結水量 × 汽化潛熱（0 °C 基準）", expected=v1["condensate_kg_s"] * H_FG_0C, model=v1["Q_fcu_latent_w"], unit="W",
@@ -478,23 +490,33 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
                  method="兩段功率手算", tol_rel=1e-12, tol_basis="同一輸入的浮點運算（相對 1e-12）"))
     e = lg["energies"]
     add(_row("DV15", "循環整段 COP = 冷媒側冷量 ÷ 冷媒側壓縮功", expected=e["Q_e_cycle_w"] / e["W_r_w"], model=lg["cop_cycle"], unit="1",
-             formula="COP = E_e,cycle / W_r（能量比，不是瞬時 COP 的平均）", inputs={"E_e": e["Q_e_cycle_w"], "W_r": e["W_r_w"]}, method="直接計算"))
+             formula="COP = E_e,cycle / W_r（能量比，不是瞬時 COP 的平均）", inputs={"E_e": e["Q_e_cycle_w"], "W_r": e["W_r_w"]},
+             method="以模型的累積能量相除：檢查 COP 是能量比的定義；分子分母的邊界選取另由 DV16、DV17 與單元測試檢查",
+             vtype="定義", independence=CONSISTENCY))
     known = sum(e[k] for k in ("P_comp_el_w", "P_cold_pump_w", "P_hot_pump_w", "P_fcu_fan_w", "P_outdoor_fan_w", "P_other_w") if e[k] is not None)
     add(_row("DV15", "系統冷房整段 COP = 有效冷量 ÷ 已知電能（部分邊界）", expected=e["Q_cool_useful_w"] / known, model=lg["cop_system"], unit="1",
-             formula="COP = E_cool / ΣE_el,已知", inputs={"E_cool": e["Q_cool_useful_w"], "ΣE_el": known}, method="直接計算",
-             assumptions="FCU 風機與室外風機功率未知，未含在分母"))
+             formula="COP = E_cool / ΣE_el,已知", inputs={"E_cool": e["Q_cool_useful_w"], "ΣE_el": known},
+             method="以模型的累積能量相除（定義檢查）", assumptions="FCU 風機、室外風機與其他用電的功率未知，未含在分母",
+             vtype="定義", independence=CONSISTENCY))
     de = du["energies"]
     dknown = sum(de[k] for k in ("P_comp_el_w", "P_cold_pump_w", "P_hot_pump_w", "P_fcu_fan_w", "P_outdoor_fan_w", "P_other_w") if de[k] is not None)
     add(_row("DV15", "雙效整段 COP = (有效冷量 + 有效熱量) ÷ 已知電能", expected=(de["Q_cool_useful_w"] + de["Q_heat_useful_w"]) / dknown,
              model=du["cop_dual"], unit="1", formula="COP_dual = (E_cool + E_heat) / ΣE_el", inputs={"E_heat（負載取熱）": de["Q_heat_useful_w"],
-             "同時使用時間 s": du["simultaneous_s"]}, method="直接計算", assumptions="排到室外的熱與熱水桶儲能變化不算有效熱"))
+             "同時使用時間 s": du["simultaneous_s"]}, method="以模型的累積能量相除（定義檢查）",
+             assumptions="排到室外的熱與熱水桶儲能變化不算有效熱", vtype="定義", independence=CONSISTENCY))
     add(_row("DV15", "冷凝熱去向不重複：Q_c = 進熱水 + 排室外", expected=e["Q_c_water_w"] + e["Q_outdoor_reject_w"], model=e["Q_c_cycle_w"], unit="J",
              formula="E_c,cycle = E_c,水 + E_室外", inputs={}, method="能量帳加總"))
     # ---------------- DV16 部分結果
     pt = d["partial"]
     add(_cond("DV16", "求解失敗：終止原因為 solver_failed、有效時間 0、沒有補值的時間點、COP 未定義",
               pt["failed"]["termination"] == "solver_failed" and pt["failed"]["valid"] == 0.0 and pt["failed"]["rows"] == 0 and pt["failed"]["cop"] is None,
-              formula="失敗時間步不以上一步填補", inputs=pt["failed"], method="刻意讓冰水泵在沒有資料的頻率運轉"))
+              formula="第一個時間點就無法計算時沒有任何資料列", inputs=pt["failed"], method="刻意讓冰水泵在沒有資料的頻率運轉"))
+    mw = pt["midway"]
+    add(_cond("DV16", "中途求解失敗：有效時間 = 最後一列的時間、累積能量停在最後一列、水桶能量平衡殘差 ≤ 1e-6 J",
+              mw["termination"] == "solver_failed" and mw["rows"] >= 2 and mw["valid"] == mw["last_time"] and mw["energy_gap"] == 0.0
+              and mw["residual"] is not None and mw["residual"] <= 1e-6,
+              formula="失敗時間步不以上一步填補；能量與有效時間同一範圍", inputs=mw,
+              method="關閉模型限制並把室外溫度設為 76.85 °C，冷媒側在第 3 個時間點無解"))
     add(_cond("DV16", "取消：終止原因為 cancelled、覆蓋率 = 有效時間 ÷ 要求時間、能量只累積到有效時間",
               pt["cancel"]["termination"] == "cancelled" and abs(pt["cancel"]["coverage"] - pt["cancel"]["valid"] / 600.0) < 1e-12
               and pt["cancel"]["E_end"] == pt["cancel"]["E_col"], formula="覆蓋率 = t_valid / t_requested", inputs=pt["cancel"],

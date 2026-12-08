@@ -57,6 +57,14 @@ class PeriodMetrics:
     balance_residual_j: dict[str, float]
     service: dict[str, float | None] = field(default_factory=dict)
     applicability_s: dict[str, float] = field(default_factory=dict)
+    # 模型限制：事件次數（停機＋啟動不成立），以及「因限制而停著」的時間（限制事件起，到下一次成功啟動或期末）
+    limit_events: int = 0
+    limit_hold_s: float = 0.0
+
+    @property
+    def limit_hold_fraction(self) -> float:
+        """因模型限制而停機的時間占有效時間的比例。"""
+        return self.limit_hold_s / self.valid_duration_s if self.valid_duration_s else 0.0
 
     @property
     def cop(self) -> dict[str, PeriodCop]:
@@ -89,6 +97,8 @@ def _cop(boundary: str, label: str, numerator: float | None, terms: list[tuple[s
                                    E_useful=numerator, E_el=denominator)
     statement = f"{boundary}整段 COP = {value:.4f}（分子：{label}；分母：{' + '.join(n for n, _ in known)}）"
     statement += f"；未含未知項：{'、'.join(missing)}，僅為部分邊界" if missing else "；邊界完整（不代表各功率已實測）"
+    if any("泵" in n for n, _ in known):
+        statement += "；泵實功率為假設值（量測的視在功率 × 情境功率因數；熱水泵沒有量測，沿用冰水泵資料）"
     if proxy:
         statement += "；分子為代理口徑（乾盤管適用範圍外的顯熱，不是總冷房能力）"
     if trace is not None:
@@ -117,15 +127,29 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
     by_key = dict(zip(POWER_TERMS, terms))
     proxy = any(DRY_PROXY_NOTE in note for note in result.notes)
     cool, heat = e.get("Q_cool_useful_w"), e.get("Q_heat_useful_w")
+    empty = "有效時間為 0（沒有已接受的時間步）" if valid <= 0 else None
     simultaneous = sum(dt for i in range(n) if (c["Q_cool_useful_w"][i] or 0) > 0 and (c["Q_heat_useful_w"][i] or 0) > 0)
     cops = [
-        _cop("循環", "E_e,cycle（冷媒側冷量）", e.get("Q_e_cycle_w"), [("W_r 冷媒側壓縮功", e.get("W_r_w"))], trace),
-        _cop("主機", "E_e,cycle（冷媒側冷量）", e.get("Q_e_cycle_w"), [by_key["P_comp_el_w"], by_key["P_outdoor_fan_w"]], trace),
-        _cop("系統冷房", "E_cool,useful（FCU 自空氣移除的熱）", cool, terms, trace, proxy),
-        _cop("系統供熱", "E_heat,useful（熱水負載取熱）", heat, terms, trace),
+        _cop("循環", "E_e,cycle（冷媒側冷量）", e.get("Q_e_cycle_w"), [("W_r 冷媒側壓縮功", e.get("W_r_w"))], trace, reason=empty),
+        _cop("主機", "E_e,cycle（冷媒側冷量）", e.get("Q_e_cycle_w"), [by_key["P_comp_el_w"], by_key["P_outdoor_fan_w"]], trace,
+             reason=empty),
+        _cop("系統冷房", "E_cool,useful（FCU 自空氣移除的熱）", cool, terms, trace, proxy, reason=empty),
+        _cop("系統供熱", "E_heat,useful（熱水負載取熱）", heat, terms, trace, reason=empty),
         _cop("雙效", "E_cool,useful + E_heat,useful", (cool or 0.0) + (heat or 0.0), terms, trace, proxy,
-             reason=None if (cool or 0) > 0 and (heat or 0) > 0 else "冷量與熱量未同時被有效使用（排到室外的熱不計）"),
+             reason=empty or (None if (cool or 0) > 0 and (heat or 0) > 0 else "這段時間內有效冷量或有效熱量為 0（排到室外的熱不計）")),
     ]
+    limit_events, limit_hold, hold_from = 0, 0.0, None
+    for event in result.events:
+        if event.time_s > valid:
+            break
+        if event.code in ("limit_stop", "limit_blocked"):
+            limit_events += 1
+            hold_from = event.time_s if hold_from is None else hold_from
+        elif event.code == "start" and hold_from is not None:
+            limit_hold += event.time_s - hold_from
+            hold_from = None
+    if hold_from is not None:
+        limit_hold += valid - hold_from
     on = c.get("compressor_on", [])
     run_s = sum(dt for i in range(n) if on[i])
     known_power = [sum(c[k][i] for k in POWER_TERMS if c[k][i] is not None) for i in range(len(on))]
@@ -160,14 +184,14 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
         result.scenario_id, result.termination, valid, valid / result.requested_duration_s if result.requested_duration_s else 0.0,
         dict(e), dict(result.unknown_power_s), tuple(cops), simultaneous, result.starts, run_s / valid if valid else 0.0,
         result.starts / (valid / 3600.0) if valid else 0.0, max(known_power) if known_power else None, storage, residual, service,
-        dict(result.notes))
+        dict(result.notes), limit_events, limit_hold)
 
 
 def comparable(a: PeriodMetrics, b: PeriodMetrics, *, tolerance_k_h: float = 0.25) -> tuple[bool, list[str]]:
     """兩個情境的整段指標能否直接比較（公平性檢查）。
 
 回傳 (可否, 原因)。不可直接比較的原因包括：終止原因不同或未跑完、有效時間不同、缺項不同、
-代理分子、服務品質（達設定點與未滿足度時）差異超過容許值。"""
+代理分子、服務品質（達設定點與未滿足度時）差異超過容許值、因模型限制而停機的時間占比相差超過 5 個百分點。"""
     reasons: list[str] = []
     for m, tag in ((a, "基準"), (b, "方案")):
         if m.termination != COMPLETED:
@@ -178,6 +202,9 @@ def comparable(a: PeriodMetrics, b: PeriodMetrics, *, tolerance_k_h: float = 0.2
         reasons.append("未知功率項不同（COP 分母邊界不同）")
     if a.cop["系統冷房"].proxy_numerator != b.cop["系統冷房"].proxy_numerator:
         reasons.append("冷量口徑不同（一方為乾盤管適用範圍外的顯熱代理值）")
+    if abs(a.limit_hold_fraction - b.limit_hold_fraction) > 0.05:
+        reasons.append(f"因模型限制而停機的時間占比不同（{a.limit_hold_fraction:.0%} 對 {b.limit_hold_fraction:.0%}）："
+                       "耗電差異主要來自被限制停機，不是效率")
     ua, ub = a.service.get("unmet_k_h"), b.service.get("unmet_k_h")
     if (ua is None) != (ub is None):
         reasons.append("一方未達室溫設定")
@@ -197,5 +224,6 @@ def as_dict(m: PeriodMetrics) -> dict[str, Any]:
                   "missing": list(x.missing), "proxy_numerator": x.proxy_numerator, "statement": x.statement} for x in m.cops],
         "simultaneous_s": m.simultaneous_s, "starts": m.starts, "run_fraction": m.run_fraction, "cycles_per_hour": m.cycles_per_hour,
         "peak_known_power_w": m.peak_known_power_w, "storage_change_j": m.storage_change_j, "balance_residual_j": m.balance_residual_j,
-        "service": m.service, "applicability_s": m.applicability_s,
+        "service": m.service, "applicability_s": m.applicability_s, "limit_events": m.limit_events, "limit_hold_s": m.limit_hold_s,
+        "limit_hold_fraction": m.limit_hold_fraction,
     }

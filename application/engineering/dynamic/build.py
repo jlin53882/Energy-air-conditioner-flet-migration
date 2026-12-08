@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import fields, replace
 from typing import Any
@@ -28,7 +29,7 @@ from domain.engineering.dynamic.plant import (
     RoomSpec,
     State,
 )
-from domain.engineering.dynamic.simulate import Scenario, Schedule
+from domain.engineering.dynamic.simulate import STATE_RANGE_K, Scenario, Schedule
 from domain.engineering.dynamic.wet_coil import CoilParameters
 from domain.engineering.equipment import CompressorSpec
 from domain.engineering.parameters import Parameter, ParameterRegistry, SourceType
@@ -122,16 +123,112 @@ def build_plant(reg: ParameterRegistry, doc: Mapping[str, Any]) -> PlantSpec:
         cold_pump=cold_pump, hot_pump=hot_pump, cold_tank_mass_kg=mass * float(doc.get("tank_mass_factor", 1.0)),
         hot_tank_mass_kg=mass * float(doc.get("tank_mass_factor", 1.0)), cold_tank_ua_w_k=v("P.TANK.UA"),
         hot_tank_ua_w_k=v("P.TANK.UA"), fcu=fcu, freeze_warning_k=v("P.FREEZE.WARN"), hot_load_ua_w_k=v("P.HOT.LOAD_UA_DEMO"),
-        hot_load_sink_k=v("P.HOT.LOAD_SINK_DEMO"), fcu_fan_power_w=fan, outdoor_fan_power_w=opt("P.OUT.FAN_POWER"), other_power_w=0.0,
+        hot_load_sink_k=v("P.HOT.LOAD_SINK_DEMO"), fcu_fan_power_w=fan, outdoor_fan_power_w=opt("P.OUT.FAN_POWER"),
+        other_power_w=None,  # 控制器、待機、變頻器損失沒有資料：未知，不以 0 代入
         room=room, evaporator_ua_flow_exponent=exponent,
         evaporator_rated_flow_kg_s=v("P.CW.FLOW_60HZ") if exponent is not None else None,
         suction_penalty_k=float(doc.get("suction_penalty_k", 0.0)), discharge_penalty_k=float(doc.get("discharge_penalty_k", 0.0)))
 
 
-def _schedule(value: Any) -> Schedule:
+def _schedule(value: Any, name: str = "時間表") -> Schedule:
     if isinstance(value, Mapping):
-        return Schedule(tuple((float(t), float(x)) for t, x in value["points"]), value.get("kind", "step"))
+        points = tuple((float(t), float(x)) for t, x in value.get("points", ()))
+        kind = value.get("kind", "step")
+        if kind not in ("step", "linear"):
+            raise ScenarioError(f"{name} 的 kind 只能是 step 或 linear：{kind!r}")
+        if not points or any(b[0] <= a[0] for a, b in zip(points, points[1:])):
+            raise ScenarioError(f"{name} 需要至少一個時間點，且時間必須嚴格遞增。")
+        if not all(math.isfinite(x) for point in points for x in point):
+            raise ScenarioError(f"{name} 含非有限值。")
+        return Schedule(points, kind)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ScenarioError(f"{name} 需要有限的數值或時間表：{value!r}")
     return Schedule.constant(float(value))
+
+
+# 情境文件允許的欄位（其餘視為錯字，不靜默忽略）
+DOC_KEYS = frozenset({
+    "schema_version", "scenario_id", "title", "purpose", "duration_s", "dt_s", "method", "overrides", "control", "limits", "initial",
+    "manual", "pump_pf", "fcu_model", "fcu_air_flow_factor", "fcu_air_ua_exponent", "fcu_units", "room", "evaporator_ua_flow_exponent",
+    "fluid", "reference_state", "tank_mass_factor", "suction_penalty_k", "discharge_penalty_k", "outdoor_k", "outdoor_rh", "ambient_k",
+    "air_in_k", "air_in_rh", "fcu_on", "hot_load_on", "internal_sensible_w", "moisture_gain_kg_s", "sensor_invalid", "setpoint_k"})
+INITIAL_KEYS = frozenset({"cold_tank_k", "hot_tank_k", "room_k", "room_rh"})
+MANUAL_KEYS = frozenset({"compressor_on", "frequency_hz", "mode", "cold_pump_hz", "hot_pump_hz", "fcu_on", "hot_load_on"})
+
+
+def validate_document(doc: Mapping[str, Any]) -> None:
+    """檢查情境文件的欄位名稱、型別與範圍（不合法時拋 ScenarioError 並點名欄位）。"""
+    def unknown(mapping: Any, allowed: frozenset[str], where: str) -> None:
+        if not isinstance(mapping, Mapping):
+            raise ScenarioError(f"{where} 必須是物件。")
+        extra = sorted(set(mapping) - allowed)
+        if extra:
+            raise ScenarioError(f"{where} 有未知欄位：{', '.join(extra)}")
+
+    def number(mapping: Mapping[str, Any], key: str, where: str, *, low: float | None = None, strict: bool = False) -> None:
+        if key not in mapping or mapping[key] is None:
+            return
+        x = mapping[key]
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+            raise ScenarioError(f"{where}{key} 需要有限的數值：{x!r}")
+        if low is not None and (x <= low if strict else x < low):
+            raise ScenarioError(f"{where}{key} 必須{'大於' if strict else '不小於'} {low:g}：{x!r}")
+
+    unknown(doc, DOC_KEYS, "情境文件")
+    unknown(doc.get("initial", {}), INITIAL_KEYS, "initial")
+    unknown(doc.get("manual", {}), MANUAL_KEYS, "manual")
+    unknown(doc.get("overrides", {}), frozenset(doc.get("overrides", {})) if isinstance(doc.get("overrides", {}), Mapping) else frozenset(),
+            "overrides")
+    for key in ("room", "limits"):
+        if key in doc and not isinstance(doc[key], bool):
+            raise ScenarioError(f"{key} 必須是 true 或 false：{doc[key]!r}")
+    if doc.get("pump_pf", "scenario") not in ("scenario", "measured"):
+        raise ScenarioError(f"pump_pf 只能是 scenario 或 measured：{doc.get('pump_pf')!r}")
+    for key in ("fcu_air_flow_factor", "tank_mass_factor"):
+        number(doc, key, "", low=0.0, strict=True)
+    for key in ("suction_penalty_k", "discharge_penalty_k", "fcu_air_ua_exponent", "evaporator_ua_flow_exponent"):
+        number(doc, key, "", low=0.0)
+    units = doc.get("fcu_units", ("A", "B"))
+    if not isinstance(units, (list, tuple)) or not units or set(units) - {"A", "B"}:
+        raise ScenarioError(f"fcu_units 需要是 A、B 的非空清單：{units!r}")
+    for key, value in doc.get("initial", {}).items():
+        number(doc["initial"], key, "initial.")
+        if key in STATE_RANGE_K and value is not None and not STATE_RANGE_K[key][0] <= value <= STATE_RANGE_K[key][1]:
+            raise ScenarioError(f"initial.{key} 超出模型範圍 {STATE_RANGE_K[key][0]:g}–{STATE_RANGE_K[key][1]:g} K：{value!r}")
+    manual = doc.get("manual", {})
+    for key in ("frequency_hz", "cold_pump_hz", "hot_pump_hz"):
+        number(manual, key, "manual.", low=0.0)
+    for pair in doc.get("sensor_invalid", ()):
+        if not (isinstance(pair, (list, tuple)) and len(pair) == 2 and pair[0] < pair[1]):
+            raise ScenarioError(f"sensor_invalid 的每一段需要是 [開始, 結束]，且開始早於結束：{pair!r}")
+
+
+def validate_control(c: ControlConfig) -> None:
+    """控制設定的範圍與一致性。"""
+    def fail(text: str) -> None:
+        raise ScenarioError(f"控制設定不合理：{text}")
+
+    if c.service not in ("cooling", "heating", "dual"):
+        fail(f"service 只能是 cooling、heating、dual：{c.service!r}")
+    if c.strategy not in ("fixed", "vfd"):
+        fail(f"strategy 只能是 fixed、vfd：{c.strategy!r}")
+    for name in ("min_off_s", "min_on_s", "mode_dwell_s", "sample_s", "vfd_ti_s", "vfd_deadband_k", "room_band_k", "cold_pump_hz",
+                 "hot_pump_hz"):
+        x = getattr(c, name)
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x < 0:
+            fail(f"{name} 必須是不小於 0 的有限數值：{x!r}")
+    for name in ("fixed_frequency_hz", "vfd_min_hz", "vfd_max_hz", "vfd_rate_hz_per_s"):
+        x = getattr(c, name)
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0:
+            fail(f"{name} 必須是大於 0 的有限數值：{x!r}")
+    if c.vfd_min_hz > c.vfd_max_hz:
+        fail("vfd_min_hz 不可大於 vfd_max_hz")
+    if c.cold_on_k <= c.cold_off_k:
+        fail("冷房啟動溫度 cold_on_k 必須高於停機溫度 cold_off_k")
+    if c.hot_on_k >= c.hot_off_k:
+        fail("供熱啟動溫度 hot_on_k 必須低於停機溫度 hot_off_k")
+    if c.hot_return_k > c.hot_limit_k or c.cold_return_k < c.cold_limit_k:
+        fail("流路回復溫度必須在限制溫度的回復側（hot_return_k ≤ hot_limit_k、cold_return_k ≥ cold_limit_k）")
 
 
 def build_control(reg: ParameterRegistry, doc: Mapping[str, Any]) -> ControlConfig:
@@ -161,13 +258,14 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
     ScenarioError：schema 或欄位不合法時。"""
     if doc.get("schema_version") != SCENARIO_SCHEMA_VERSION:
         raise ScenarioError(f"不支援的情境 schema：{doc.get('schema_version')!r}")
+    validate_document(doc)
     # 時間設定在建立時就檢查，讓「存檔前驗證」與「執行」看到同一個錯誤（不等到積分才失敗）
     try:
         duration, dt = float(doc["duration_s"]), float(doc.get("dt_s", 10.0))
     except (KeyError, TypeError, ValueError) as exc:
         raise ScenarioError(f"模擬時間或步長不是數值：{exc}") from None
-    if not (duration > 0 and dt > 0):  # NaN 也會落在這裡
-        raise ScenarioError("步長與模擬時間必須為正。")
+    if not (duration > 0 and dt > 0 and math.isfinite(duration) and math.isfinite(dt)):  # NaN 也會落在這裡
+        raise ScenarioError("步長與模擬時間必須是有限的正數。")
     if abs(round(duration / dt) * dt - duration) > 1e-9 * duration:
         raise ScenarioError("模擬時間必須是步長的整數倍。")
     if doc.get("method", "heun") not in ("heun", "euler"):
@@ -178,6 +276,7 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
     v = reg.value
     plant = build_plant(reg, doc)
     control = build_control(reg, doc)
+    validate_control(control)
     init = doc.get("initial", {})
     room_k = init.get("room_k", v("P2.ROOM.T0")) if plant.room is not None else None
     room_w = psy.humidity_ratio(room_k, init.get("room_rh", v("P2.ROOM.RH0"))) if room_k is not None else None
@@ -190,11 +289,11 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
                           bool(m.get("hot_load_on", False)))
     scn = Scenario(
         scenario_id=doc["scenario_id"], title=doc.get("title", ""), plant=plant, control=control, duration_s=float(doc["duration_s"]),
-        dt_s=float(doc.get("dt_s", 10.0)), initial=state, outdoor_k=_schedule(doc.get("outdoor_k", v("P2.OUT.T"))),
-        outdoor_rh=_schedule(doc.get("outdoor_rh", v("P2.OUT.RH"))), ambient_k=_schedule(doc.get("ambient_k", v("P.AMB.T"))),
-        air_in_k=_schedule(doc.get("air_in_k", v("P.FCU.AIR_IN_DEMO"))), air_in_rh=_schedule(doc.get("air_in_rh", v("P.FCU.AIR_RH_DEMO"))),
-        fcu_on=_schedule(doc.get("fcu_on", 1.0)), hot_load_on=_schedule(doc.get("hot_load_on", 0.0)),
-        internal_sensible_w=_schedule(doc.get("internal_sensible_w", 0.0)), moisture_gain_kg_s=_schedule(doc.get("moisture_gain_kg_s", 0.0)),
+        dt_s=float(doc.get("dt_s", 10.0)), initial=state, outdoor_k=_schedule(doc.get("outdoor_k", v("P2.OUT.T")), "outdoor_k"),
+        outdoor_rh=_schedule(doc.get("outdoor_rh", v("P2.OUT.RH")), "outdoor_rh"), ambient_k=_schedule(doc.get("ambient_k", v("P.AMB.T")), "ambient_k"),
+        air_in_k=_schedule(doc.get("air_in_k", v("P.FCU.AIR_IN_DEMO")), "air_in_k"), air_in_rh=_schedule(doc.get("air_in_rh", v("P.FCU.AIR_RH_DEMO")), "air_in_rh"),
+        fcu_on=_schedule(doc.get("fcu_on", 1.0), "fcu_on"), hot_load_on=_schedule(doc.get("hot_load_on", 0.0), "hot_load_on"),
+        internal_sensible_w=_schedule(doc.get("internal_sensible_w", 0.0), "internal_sensible_w"), moisture_gain_kg_s=_schedule(doc.get("moisture_gain_kg_s", 0.0), "moisture_gain_kg_s"),
         method=doc.get("method", "heun"), manual=manual,
         sensor_invalid=tuple((float(a), float(b)) for a, b in doc.get("sensor_invalid", ())), purpose=doc.get("purpose", ""))
     return scn, reg
