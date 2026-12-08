@@ -38,6 +38,8 @@ from .cases import (
     fingerprint,
 )
 from .comparison import Baseline, Comparison, compare, extract_metrics, make_baseline
+from .param_tools import check_new_value
+from .session_state import AuxJob, CaseExistsError, SessionStateMixin
 from .verification import MANUAL_STATES, ManualCheckBook, ManualCheckRecord, VerificationRow
 
 SESSION_SCHEMA_VERSION = "engineering-session/1.1"
@@ -105,7 +107,7 @@ class CommitResult:
 
 
 @dataclass
-class EngineeringSession:
+class EngineeringSession(SessionStateMixin):
     """單一工程案例的共用狀態（八個分頁共用）。"""
 
     params: dict[str, Any]
@@ -149,11 +151,18 @@ class EngineeringSession:
     _formula_cache: dict[tuple[str, str], Any] = field(default_factory=dict)
     cache_stats: dict[str, int] = field(default_factory=lambda: {"hits": 0, "misses": 0})
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    manual_drafts: dict[str, dict[str, str]] = field(default_factory=dict)  # 尚未記錄的人工驗算輸入
+    saved_at: str | None = None
+    _clean_digest: str = ""
+    _owned_key: str | None = None  # 本工作階段載入或儲存過的案例代號（可直接覆寫）
+    _aux: AuxJob | None = None
+    scan_export_fn: Callable[[dict[str, Any]], dict[str, str]] | None = None
 
     def __post_init__(self) -> None:
         """保存預設輸入（「新建案例」用）。"""
         if self._defaults is None:
             self._defaults = (copy.deepcopy(self.params), copy.deepcopy(self.cases))
+        self.mark_clean(None)
 
     # ------------------------------------------------------------ 指紋與失效
     @property
@@ -312,6 +321,7 @@ class EngineeringSession:
             ValueError：理由空白、參數不存在或新值不合法時。"""
         if not reason.strip():
             raise ValueError("修改參數必須填寫理由。")
+        check_new_value(self, parameter_id, value)
         return self._apply_value(parameter_id, value, f"使用者修改：{reason.strip()}", SourceType.ASSUMPTION, reason.strip())
 
     def _apply_value(self, parameter_id: str, value: float | None, locator: str, source_type: SourceType, reason: str,
@@ -326,7 +336,8 @@ class EngineeringSession:
         payload = updated.get(parameter_id).to_dict()
         Parameter.from_dict(payload)
         self._write_back(parameter_id, payload)
-        self.edits.append({"parameter_id": parameter_id, "from": original.si_value, "to": value, "reason": reason, **extra})
+        self.edits.append({"parameter_id": parameter_id, "from": original.si_value, "to": value, "reason": reason,
+                           "before": original.to_dict(), **extra})
         self.revision += 1
         return [c for c in valid_before if self.case_validity(c) != VALID]
 
@@ -429,15 +440,21 @@ class EngineeringSession:
             ValueError：未設定計算函式或已在執行時。"""
         if self.uncertainty_fn is None:
             raise ValueError("未設定不確定參數敏感度計算")
+        if self.uncertainty_running:
+            raise ValueError("不確定參數敏感度正在計算中")
+        try:
+            aux = self.acquire_aux("uncertainty")
+        except RuntimeError as exc:
+            raise ValueError(str(exc)) from exc
         with self._lock:
-            if self.uncertainty_running:
-                raise ValueError("不確定參數敏感度正在計算中")
             self.uncertainty_running = True
             workspace, fp = self.workspace_id, self.uncertainty_input_fingerprint()
             params, cases = copy.deepcopy(self.params), copy.deepcopy(self.cases)
         try:
-            result = self.uncertainty_fn(params, cases, progress or (lambda _m: None), cancelled or (lambda: False))
+            result = self.uncertainty_fn(params, cases, progress or (lambda _m: None),
+                                         lambda: aux.cancelled or bool(cancelled and cancelled()))
         finally:
+            self.release_aux(aux)
             with self._lock:
                 self.uncertainty_running = False
         with self._lock:
@@ -515,6 +532,8 @@ class EngineeringSession:
                 if self._active.workspace_id != self.workspace_id:
                     raise RuntimeError("前一個工作案例的計算仍在背景收尾（會在目前案例完成後停止），請稍候再計算")
                 raise RuntimeError("已有計算在執行中")
+            if self._aux is not None:
+                raise RuntimeError("暫時試算、掃描或敏感度分析執行中，請等它完成或取消後再計算")
             targets = self.plan(case_ids)
             if force and case_ids is not None:
                 targets = tuple(c for c in CASE_DEPENDENCIES if c in set(targets) | (set(case_ids) & set(self.cases)))
@@ -599,6 +618,8 @@ class EngineeringSession:
             無。"""
         if self._active is not None:
             self._active.cancelled = True
+        if self._aux is not None:
+            self._aux.cancelled = True
 
     @property
     def progress_case(self) -> str:
@@ -986,7 +1007,7 @@ class EngineeringSession:
             dict。"""
         return {"schema_version": SESSION_SCHEMA_VERSION, "case_key": self.case_key, "case_title": self.case_title,
                 "parameters": self.params, "cases": self.cases, "edits": self.edits, "manual_checks": self.manual.to_dict(),
-                "result_digests": self.result_digests(),
+                "result_digests": self.result_digests(), "manual_drafts": self.manual_drafts,
                 "comparison_baselines": {k: b.to_dict() for k, b in (("auto", self.baseline_auto), ("manual", self.baseline_manual))
                                          if b is not None}}  # 顯示模式只存在使用者偏好（單一來源），不隨案例保存
 
@@ -1006,18 +1027,25 @@ class EngineeringSession:
             raise ValueError("案例代號只允許小寫英數、底線、連字號（1–41 字元，英數開頭）。")
         return CASE_STORE_PREFIX + case_key
 
-    def save(self, case_key: str | None = None, case_title: str | None = None) -> str:
+    def save(self, case_key: str | None = None, case_title: str | None = None, *, overwrite: bool = False) -> str:
         """存檔（可另存為新代號）。
 
 參數：
             case_key: 案例代號（None = 目前代號）。
             case_title: 顯示名稱（None = 不變）。
+            overwrite: 允許覆寫本工作階段沒有載入或儲存過的既有存檔。
 
 回傳：
-            文件名稱。"""
+            文件名稱。
+
+引發：
+            CaseExistsError：代號已有其他存檔且未允許覆寫。"""
         if self.store is None:
             raise ValueError("未設定存檔位置")
-        name = self.store_name(case_key or self.case_key)
+        target = case_key or self.case_key
+        name = self.store_name(target)
+        if not overwrite and target != self._owned_key and self.case_exists(target):
+            raise CaseExistsError(f"案例代號 {target} 已有存檔；覆寫會取代原檔內容。請確認覆寫，或改用其他代號。")
         before = (self.case_key, self.case_title, self.baseline_auto, self.baseline_manual)
         if case_key and case_key != self.case_key:
             self.case_key = case_key
@@ -1027,13 +1055,16 @@ class EngineeringSession:
             self._comparison_memo = None
         if case_title is not None and case_title.strip():
             self.case_title = case_title.strip()
+        now = self.timestamp()
         try:
-            self.store.write(name, self.to_document())
+            self.store.write(name, {**self.to_document(), "saved_at": now})
         except Exception:
             # 寫入失敗：還原代號與基準，記憶體狀態與磁碟一致
             self.case_key, self.case_title, self.baseline_auto, self.baseline_manual = before
             self._comparison_memo = None
             raise
+        self._owned_key = target
+        self.mark_clean(now)
         return name
 
     def saved_cases(self) -> list[str]:
@@ -1091,6 +1122,11 @@ class EngineeringSession:
         self.manual_version += 1
         self.saved_result_digests = dict(doc.get("result_digests", {}))
         self._restore_baselines(doc.get("comparison_baselines"))
+        drafts = doc.get("manual_drafts")
+        self.manual_drafts = {str(k): dict(v) for k, v in drafts.items() if isinstance(v, dict)} if isinstance(drafts, dict) else {}
+        self._owned_key = key
+        saved_at = doc.get("saved_at")
+        self.mark_clean(str(saved_at) if saved_at else "時間未記錄（舊格式）")
         return True
 
     def new_case(self, case_key: str, case_title: str) -> None:
@@ -1107,6 +1143,8 @@ class EngineeringSession:
         self._switch_workspace(copy.deepcopy(self._defaults[0]), copy.deepcopy(self._defaults[1]))
         self.case_key, self.case_title = case_key, case_title.strip() or case_key
         self.edits, self.manual, self.saved_result_digests = [], ManualCheckBook(), {}
+        self._owned_key = None
+        self.mark_clean(None)
 
     # ------------------------------------------------------------ 修改前後比較
     def _valid_results(self) -> dict[str, Any]:
@@ -1258,6 +1296,9 @@ class EngineeringSession:
             if self._active is not None:  # 舊執行標為取消；保留到它回報（commit）為止，避免兩個模型計算同時進行
                 self._active.cancelled = True
             self._cache.clear()
+            self.manual_drafts = {}
+            if self._aux is not None:
+                self._aux.cancelled = True
             self.revision += 1
             self.result_version += 1
 
