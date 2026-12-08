@@ -38,6 +38,8 @@ class AuxJob:
 class SessionStateMixin:
     """``EngineeringSession`` 的存檔狀態、撤銷、草稿與計算槽。"""
 
+    baseline_clears = 0  # 使用者清除自動比較基準的次數（計算自動產生的基準不算變更）
+
     # ------------------------------------------------------------ 存檔狀態
     def content_digest(self) -> str:
         """會寫進案例檔、且由使用者決定的內容指紋。
@@ -46,7 +48,7 @@ class SessionStateMixin:
             字串。"""
         manual_base = self.baseline_manual.baseline_id if self.baseline_manual is not None else None
         return fingerprint(self.case_title, self.params, self.cases, self.edits, self.manual.to_dict(), self.manual_drafts,
-                           manual_base)
+                           manual_base, self.baseline_clears)
 
     def mark_clean(self, saved_at: str | None) -> None:
         """記下目前內容為「與檔案一致」（或新建案例的起點）。

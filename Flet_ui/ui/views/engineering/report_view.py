@@ -56,25 +56,40 @@ def start_export(tab: AnalysisTab) -> None:
     note = "" if s.uncertainty_valid else "（不確定參數敏感度未計算或已過期，報告 05 第 6、7 節將註明需要重新計算）"
     tab.ctx.alert("")
     tab.ctx.notify(f"匯出中：圖表、五份報告（Markdown + PDF），約 30 秒…{note}")
-    tab.ctx.runner.submit(s.export, lambda outcome: export_done(tab, outcome))
+    try:
+        work = s.prepare_export()  # 按下按鈕當下的快照；之後的修改不進入這份報告
+    except ValueError as exc:
+        tab.ctx.alert(f"無法匯出：{exc}。下一步：{NEXT_STEP}。")
+        return
+    started = (s.workspace_id, s.fingerprint)
+    tab.ctx.runner.submit(work, lambda outcome: export_done(tab, outcome, started))
 
 
-def export_done(tab: AnalysisTab, outcome: Any) -> None:
+def export_done(tab: AnalysisTab, outcome: Any, started: tuple[str, str]) -> None:
     """匯出完成：成功顯示實際路徑；失敗顯示錯誤與下一步。
 
 參數：
     tab: 研究分析分頁。
     outcome: 背景執行結果（value 或 error）。
+    started: 開始匯出時的 (工作區, 輸入指紋)。
 
 回傳：
     無。"""
+    workspace, inputs = started
+    if workspace != tab.session.workspace_id:  # 案例已切換：不把先前案例的結果掛在目前案例上
+        if outcome.error is not None:
+            tab.ctx.alert(f"切換案例前開始的匯出失敗：{type(outcome.error).__name__}: {outcome.error}")
+        else:
+            tab.ctx.notify(f"切換案例前開始的匯出已完成（不屬於目前案例）：{outcome.value['run_dir']}")
+        return
     if outcome.error is not None:
         tab.ctx.alert(f"匯出失敗：{type(outcome.error).__name__}: {outcome.error}。下一步：確認輸出位置可寫入後再按匯出；"
                       "案例內容沒有改變。")
     else:
         tab.export_result = outcome.value
         tab.ctx.alert("")
-        tab.ctx.notify(f"已匯出至 {outcome.value['run_dir']}")
+        changed = "（內容是開始匯出當時的輸入；之後輸入已改變）" if inputs != tab.session.fingerprint else ""
+        tab.ctx.notify(f"已匯出至 {outcome.value['run_dir']}{changed}")
     tab.touch()
 
 

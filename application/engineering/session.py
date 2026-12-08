@@ -897,12 +897,32 @@ class EngineeringSession(SessionStateMixin):
 
 引發：
             ValueError：結果不完整或已失效時。"""
-        if not self.all_valid:
-            missing = [c for c in self.cases if self.case_validity(c) != VALID]
-            raise ValueError(f"以下案例未計算或參數已變更，需重新計算後才能匯出：{', '.join(missing)}")
-        return self.export_fn(self.params, self.cases, dict(self.outcomes), list(self.verification), self.manual,
-                              progress or (lambda _m: None), self.row_fingerprint,
-                              uncertainty=self.uncertainty if self.uncertainty_valid else None)
+        return self.prepare_export()(progress)
+
+    def prepare_export(self) -> Callable[..., dict[str, Any]]:
+        """在呼叫當下取得輸入、結果、人工紀錄與各列指紋的快照，回傳只使用快照的匯出工作。
+
+背景匯出期間使用者仍可修改或切換案例，因此報告不可再讀取目前的工作階段。
+
+回傳：
+            ``work(progress=None) -> 寫出摘要``。
+
+引發：
+            ValueError：結果不完整或已失效時。"""
+        with self._lock:
+            if not self.all_valid:
+                missing = [c for c in self.cases if self.case_validity(c) != VALID]
+                raise ValueError(f"以下案例未計算或參數已變更，需重新計算後才能匯出：{', '.join(missing)}")
+            params, cases, manual = copy.deepcopy((self.params, self.cases, self.manual))
+            outcomes, rows = dict(self.outcomes), list(self.verification)
+            prints = {(r.verification_id, r.case_id, r.check): self.row_fingerprint(r) for r in rows}
+            uncertainty = copy.deepcopy(self.uncertainty) if self.uncertainty_valid else None
+
+        def work(progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+            return self.export_fn(params, cases, outcomes, rows, manual, progress or (lambda _m: None),
+                                  lambda r: prints[(r.verification_id, r.case_id, r.check)], uncertainty=uncertainty)
+
+        return work
 
     def set_manual_check(self, row: VerificationRow, status: str, reviewer: str, date: str, method: str, comment: str, *,
                          manual_result: float | None | object = KEEP, unit: str | object = KEEP, data_source: str | object = KEEP,
@@ -1208,6 +1228,8 @@ class EngineeringSession(SessionStateMixin):
         if kind in ("manual", "all"):
             self.baseline_manual = None
         if kind in ("auto", "all"):
+            if self.baseline_auto is not None:
+                self.baseline_clears += 1  # 自動基準會寫入案例檔：使用者清除它是未儲存的變更
             self.baseline_auto = None
         self.baseline_notice = ""
         self._comparison_memo = None

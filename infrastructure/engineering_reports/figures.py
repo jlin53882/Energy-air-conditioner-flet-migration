@@ -396,7 +396,8 @@ def compressor_fit_png(study: Mapping[str, Any]) -> bytes | None:
             raise
 
 
-def scan_png(xs: list[float], ys: list[float | None], outside: list[bool], title: str, xlabel: str, ylabel: str) -> bytes | None:
+def scan_png(xs: list[float], ys: list[float | None], outside: list[bool], title: str, xlabel: str, ylabel: str,
+             partial: list[bool] | None = None, scopes: list[Any] | None = None) -> bytes | None:
     """單參數掃描圖：缺值為缺口（不插值、不連線），超出適用範圍的點以空心方形標示。
 
 參數：
@@ -406,6 +407,8 @@ def scan_png(xs: list[float], ys: list[float | None], outside: list[bool], title
     title: 標題。
     xlabel: X 軸（含單位）。
     ylabel: Y 軸（含單位）。
+    partial: 該點是否為部分邊界 COP（以三角形標示）。
+    scopes: 該點的分母範圍；相鄰兩點範圍不同時斷線（不能直接比較）。
 
 回傳：
     PNG bytes；沒有任何可畫的點時 None。"""
@@ -417,9 +420,19 @@ def scan_png(xs: list[float], ys: list[float | None], outside: list[bool], title
         configure_fonts()
         try:
             fig, ax = plt.subplots(figsize=(7.2, 4.0))
-            ax.plot(xs, line, color=SERIES[0], linewidth=1.6)
-            for flag, marker, face, label in ((False, "o", SERIES[0], "適用範圍內"), (True, "s", "white", "超出適用範圍")):
-                pts = [(x, y) for x, y, o in zip(xs, ys, outside) if y is not None and o is flag]
+            cut_x, cut_y = [], []
+            for i, (x, y) in enumerate(zip(xs, line)):
+                if i and scopes is not None and scopes[i] != scopes[i - 1]:
+                    cut_x.append(x)
+                    cut_y.append(nan)
+                cut_x.append(x)
+                cut_y.append(y)
+            ax.plot(cut_x, cut_y, color=SERIES[0], linewidth=1.6)
+            flags = partial or [False] * len(xs)
+            styles = ((False, False, "o", SERIES[0], "適用範圍內"), (True, False, "s", "white", "超出適用範圍"),
+                      (False, True, "^", SERIES[0], "部分邊界 COP（分母不完整）"), (True, True, "^", "white", "部分邊界 COP，且超出適用範圍"))
+            for out_flag, part_flag, marker, face, label in styles:
+                pts = [(x, y) for x, y, o, p in zip(xs, ys, outside, flags) if y is not None and o is out_flag and p is part_flag]
                 if pts:
                     ax.plot([p[0] for p in pts], [p[1] for p in pts], marker, color=SERIES[0], markerfacecolor=face,
                             linestyle="none", markersize=7, label=label)

@@ -196,6 +196,9 @@ class ScanPanel:
         label, unit = next((lab, u) for key, lab, u in exploration.SCAN_METRICS if key == self.metric)
         xs, ys, outside = exploration.scan_series(scan, tab.variant, self.metric)
         shown = [to_display_value(p, x) for x in xs]
+        scopes = exploration.scan_scopes(scan, tab.variant, self.metric)
+        partial = [s is not None and s[0] != "complete" for s in scopes]
+        mixed = len({s for s in scopes if s is not None}) > 1
         _disp, x_unit = to_display(p)
         picker = style_dropdown(ft.Dropdown(label="Y 軸", value=self.metric, width=220,
                                             options=[ft.dropdown.Option(k, lab) for k, lab, _u in exploration.SCAN_METRICS],
@@ -205,12 +208,18 @@ class ScanPanel:
             body.append(caption("掃描之後正式輸入已改變：這是舊輸入下的探索資料。", color=TOKENS.warning))
         if scan["cancelled"]:
             body.append(caption(f"已取消：只完成 {scan['completed_points']}／{scan['requested_points']} 點。", color=TOKENS.warning))
+        if any(partial):
+            missing = sorted({name for s in scopes if s is not None for name in s[2]})
+            body.append(caption(f"部分邊界 COP：分母未含 {'、'.join(missing) or '部分項目'}，不是完整 COP。", color=TOKENS.warning))
+        if mixed:
+            body.append(caption("各掃描點的分母範圍不同：圖上在此斷線，兩側數值不能直接比較。", color=TOKENS.warning))
         key = (tab.variant, self.metric)
         if key not in self.images and tab.session.scan_figure_fn is not None:
             try:
                 self.images[key] = tab.session.scan_figure_fn(
-                    shown, ys, outside, f"{tab.variant} {label}（探索掃描）", f"{scan['name']}（{x_unit or '無因次'}）",
-                    f"{label}（{unit}）")
+                    shown, ys, outside, f"{tab.variant} {label}（{'部分邊界，' if any(partial) else ''}探索掃描）",
+                    f"{scan['name']}（{x_unit or '無因次'}）", f"{label}（{unit}）",
+                    **({"partial": partial, "scopes": scopes} if any(partial) or mixed else {}))
             except Exception as exc:  # noqa: BLE001 - 畫圖失敗仍可看表格
                 self.images[key] = None
                 body.append(caption(f"圖表產生失敗：{exc}", color=TOKENS.error))
@@ -219,13 +228,15 @@ class ScanPanel:
         else:
             body.append(caption("沒有可畫的點（未計算此指標或全部失敗）；請看下方表格。"))
         rows = []
-        for point, x, y, out in zip(scan["points"], shown, ys, outside):
+        is_cop = self.metric.startswith("cop:")
+        for point, x, y, out, scope in zip(scan["points"], shown, ys, outside, scopes):
             entry = point["variants"].get(tab.variant) or {}
             note = point["error"] or ("" if y is not None else "缺值（無法定義、未知或求解失敗）")
             rows.append([fmt(x, 5), "—" if y is None else fmt(y, 5),
-                         APPLICABILITY["outside"] if out else APPLICABILITY.get(entry.get("applicability", ""), "—"), note])
-        body.append(PagedTable([f"參數值（{x_unit or '無因次'}）", f"{label}（{unit}）", "適用性", "說明"], rows, [90, 110, 90, 220],
-                               page_size=exploration.MAX_SCAN_POINTS))
+                         APPLICABILITY["outside"] if out else APPLICABILITY.get(entry.get("applicability", ""), "—"),
+                         *([exploration.scope_label(scope) or "—"] if is_cop else []), note])
+        body.append(PagedTable([f"參數值（{x_unit or '無因次'}）", f"{label}（{unit}）", "適用性", *(["COP 邊界"] if is_cop else []), "說明"],
+                               rows, [90, 110, 90, *([200] if is_cop else []), 220], page_size=exploration.MAX_SCAN_POINTS))
         if scan["skipped_cases"]:
             body.append(caption(f"此參數也影響 {'、'.join(scan['skipped_cases'])}，掃描未重算這些案例。"))
         body += [caption(line) for line in scan["limits"]]

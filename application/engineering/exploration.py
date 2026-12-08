@@ -259,6 +259,10 @@ def execute_scan(session: Any, plan: Plan, progress: Callable[[int, int], None] 
                     entry["success"] = bool(context.get("success"))
                 elif name in {k for k, _l, _u in SCAN_METRICS}:
                     entry["values"][name] = metric.get("value")
+                    if name.startswith("cop:"):  # 部分邊界 COP 必須帶著分母範圍走到圖、表與 CSV
+                        entry.setdefault("cops", {})[name] = {"status": context.get("status") or "",
+                                                              "included": list(context.get("included") or []),
+                                                              "missing": list(context.get("missing") or [])}
         except Exception as exc:  # noqa: BLE001 - 單點失敗不中斷掃描，原因記在該點
             point["error"] = f"{type(exc).__name__}: {exc}"
         points.append(point)
@@ -303,6 +307,40 @@ def scan_series(scan: Mapping[str, Any], variant: str, metric: str) -> tuple[lis
     return xs, ys, outside
 
 
+def scan_scopes(scan: Mapping[str, Any], variant: str, metric: str) -> list[tuple[str, tuple[str, ...], tuple[str, ...]] | None]:
+    """各點的 COP 邊界範圍 (狀態, 已計入項, 未含項)；非 COP 指標或沒有數值的點為 None。
+
+參數：
+    scan: ``execute_scan`` 結果。
+    variant: C05 變體。
+    metric: ``SCAN_METRICS`` 的鍵。
+
+回傳：
+    清單。"""
+    ys = scan_series(scan, variant, metric)[1]
+    scopes: list[tuple[str, tuple[str, ...], tuple[str, ...]] | None] = []
+    for point, y in zip(scan["points"], ys):
+        cop = ((point["variants"].get(variant) or {}).get("cops") or {}).get(metric)
+        scopes.append(None if y is None or cop is None else (cop["status"], tuple(cop["included"]), tuple(cop["missing"])))
+    return scopes
+
+
+def scope_label(scope: tuple[str, tuple[str, ...], tuple[str, ...]] | None) -> str:
+    """邊界範圍文字。
+
+參數：
+    scope: ``scan_scopes`` 的一項。
+
+回傳：
+    字串（沒有 COP 數值時為空）。"""
+    if scope is None:
+        return ""
+    status, _included, missing = scope
+    if status == "complete":
+        return "完整"
+    return f"部分（未含：{'、'.join(missing) or '未列明'}）"
+
+
 def scan_csv(scan: Mapping[str, Any]) -> str:
     """探索資料 CSV（含指紋與限制；缺值留空）。
 
@@ -318,11 +356,16 @@ def scan_csv(scan: Mapping[str, Any]) -> str:
     writer.writerow(["# 案例", scan["case_key"], "模型版本", scan["model_version"], "輸入指紋", scan["input_fingerprint"]])
     for line in scan["limits"]:
         writer.writerow(["# 限制", line])
-    writer.writerow(["參數值(SI)", "變體", "求解成功", "適用性", *[f"{label}({unit})" for _k, label, unit in SCAN_METRICS], "錯誤"])
-    for point in scan["points"]:
+    cop_metrics = [(k, label) for k, label, _u in SCAN_METRICS if k.startswith("cop:")]
+    writer.writerow(["參數值(SI)", "變體", "求解成功", "適用性", *[f"{label}({unit})" for _k, label, unit in SCAN_METRICS],
+                     *[f"{label} 邊界" for _k, label in cop_metrics], "錯誤"])
+    scopes = {(variant, k): scan_scopes(scan, variant, k)
+              for variant in {v for point in scan["points"] for v in point["variants"]} for k, _label in cop_metrics}
+    for index, point in enumerate(scan["points"]):
         for variant, entry in (point["variants"] or {"—": {}}).items():
             values = entry.get("values", {})
             writer.writerow([point["value"], variant, entry.get("success", False), entry.get("applicability", ""),
                              *["" if values.get(k) is None or not entry.get("success") else values[k] for k, _l, _u in SCAN_METRICS],
+                             *[scope_label(scopes[(variant, k)][index]) if (variant, k) in scopes else "" for k, _l in cop_metrics],
                              point["error"]])
     return out.getvalue()
