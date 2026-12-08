@@ -69,6 +69,7 @@ async function step(name, fn) {
     result.steps[name] = 'FAIL: ' + e.message;
     await shot('ERR_' + name).catch(() => {});
     await page.keyboard.press('Escape').catch(() => {});
+    if (crashed) abortOnCrash(name);  // 截圖或復原期間才崩潰
   }
 }
 async function openEngineering() {

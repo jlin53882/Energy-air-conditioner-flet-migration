@@ -2072,7 +2072,8 @@ def test_mass_unit_unexpected_error_is_logged_and_rolls_back(
 def test_web_mode_prefers_canvaskit_but_keeps_an_explicit_choice(monkeypatch):
     from Flet_ui.flet_app import prefer_canvaskit
 
-    monkeypatch.delenv("FLET_WEB_RENDERER", raising=False)
+    monkeypatch.setenv("FLET_WEB_RENDERER", "")  # 先讓 monkeypatch 記下原狀（含「不存在」），結束時才能完整還原
+    monkeypatch.delenv("FLET_WEB_RENDERER")
     prefer_canvaskit()
     assert os.environ["FLET_WEB_RENDERER"] == "canvaskit"
     monkeypatch.setenv("FLET_WEB_RENDERER", "skwasm")
