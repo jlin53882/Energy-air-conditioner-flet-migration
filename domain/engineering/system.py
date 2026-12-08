@@ -168,7 +168,7 @@ def refrigerant_side(
     condensing_k: float, evaporator_ua_w_k: float, evaporator_flow_kg_s: float, evaporator_cp_j_kgk: float,
     evaporator_inlet_k: float, condenser_ua_w_k: float, condenser_flow_kg_s: float, condenser_cp_j_kgk: float,
     condenser_inlet_k: float, condenser_medium: str = "水", evaporator_medium: str = "水",
-    freeze_warning_k: float | None = None,
+    freeze_warning_k: float | None = None, suction_penalty_k: float = 0.0, discharge_penalty_k: float = 0.0,
 ) -> RefrigerantSide:
     """在指定 Te、Tc 下計算壓縮機、冷媒循環、蒸發器與冷凝器（唯一實作）。
 
@@ -184,13 +184,21 @@ def refrigerant_side(
     evaporator_*、condenser_*: 二次流體側 UA、質量流率、比熱與進口溫度。
     condenser_medium、evaporator_medium: 二次流體名稱（水／空氣）。
     freeze_warning_k: 蒸發器出水防凍警示（空氣側為 None）。
+    suction_penalty_k、discharge_penalty_k: 吸氣、排氣管壓降的等效飽和溫度差（預設 0＝設備端口即壓縮機端口，
+        第一階段一律為 0）。大於 0 時壓縮機與循環用壓縮機端口的飽和溫度（Te − Δ、Tc + Δ），換熱器仍用自身的
+        Te、Tc；管內視為等溫（過熱度、過冷度隨之加大），所以 Q_c,cycle = Q_e,cycle + W_r 仍成立。
 
 回傳：
     RefrigerantSide。
 
 引發：
     ValueError：Tc 未高於 Te 至少 1 K，或設備模型拒絕輸入時。"""
-    te, tc = evaporating_k, condensing_k
+    if suction_penalty_k < 0 or discharge_penalty_k < 0:
+        raise ValueError("管路等效飽和溫度差不可為負")
+    hx_te, hx_tc = evaporating_k, condensing_k
+    # 加 0.0 不改變浮點值：未指定管路壓降時與第一階段逐位元相同
+    te, tc = evaporating_k - suction_penalty_k, condensing_k + discharge_penalty_k
+    superheat_k, subcooling_k = superheat_k + suction_penalty_k, subcooling_k + discharge_penalty_k
     if tc <= te + 1.0:
         raise ValueError("Tc 必須高於 Te（至少 1 K）")
     comp = compressor_operating_point(properties, compressor, fluid=fluid, reference_state=reference_state,
@@ -203,11 +211,11 @@ def refrigerant_side(
             recorder=FormulaRecorder(trace, {"m_r": "壓縮機模型 ṁ_r"}))
     evap = phase_change_hx(role="evaporator", ua_w_k=evaporator_ua_w_k, mass_flow_kg_s=evaporator_flow_kg_s,
                            cp_j_kgk=evaporator_cp_j_kgk, secondary_inlet_k=evaporator_inlet_k,
-                           refrigerant_temperature_k=te, trace=trace, freeze_warning_k=freeze_warning_k,
+                           refrigerant_temperature_k=hx_te, trace=trace, freeze_warning_k=freeze_warning_k,
                            medium=evaporator_medium)
     cond = phase_change_hx(role="condenser", ua_w_k=condenser_ua_w_k, mass_flow_kg_s=condenser_flow_kg_s,
                            cp_j_kgk=condenser_cp_j_kgk, secondary_inlet_k=condenser_inlet_k,
-                           refrigerant_temperature_k=tc, trace=trace, medium=condenser_medium)
+                           refrigerant_temperature_k=hx_tc, trace=trace, medium=condenser_medium)
     return RefrigerantSide(comp, cycle, evap, cond)
 
 
