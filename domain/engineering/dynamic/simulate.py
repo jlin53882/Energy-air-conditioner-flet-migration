@@ -25,7 +25,7 @@ from . import formulas as DF
 from . import moist_air as psy
 from .control import ControlConfig, ControlEvent, Measurements, Supervisor
 from .plant import Boundary, Controls, PlantSpec, RefMode, State, StepEval, evaluate
-from domain.number_text import plain
+from domain.number_text import equals, plain
 
 COMPLETED, CANCELLED, SOLVER_FAILED, OUT_OF_RANGE = "completed", "cancelled", "solver_failed", "model_out_of_range"
 TERMINATION_LABELS = {COMPLETED: "完成", CANCELLED: "使用者取消（部分結果）", SOLVER_FAILED: "運轉點求解失敗（部分結果）",
@@ -267,7 +267,7 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
                 ev1 = evaluate(scn.plant, state, u, scn.boundary(t), props, fast, None)
                 nfev += ev1.nfev
         if not ev1.ok:
-            termination, message = SOLVER_FAILED, f"t = {plain(t)} s：{ev1.message}"
+            termination, message = SOLVER_FAILED, f"t {equals(t)} s：{ev1.message}"
             if accepted is not None:  # 上一步積分到這個時間點，但這個時間點沒有資料列：能量退回最後一列
                 energy, unknown_s, notes = accepted
             if sup is not None and n > 0:  # 這個時間點的控制事件與啟動也不算（沒有對應的資料列）
@@ -288,7 +288,7 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
                            ev1.z)
             nfev += ev2.nfev
             if not ev2.ok:
-                termination, message = SOLVER_FAILED, f"t = {plain(t)} s 的預測點：{ev2.message}"
+                termination, message = SOLVER_FAILED, f"t {equals(t)} s 的預測點：{ev2.message}"
                 break
         rates = {k: 0.5 * (ev1.rates[k] + ev2.rates[k]) for k in ev1.rates}
         new_state = state.advanced(rates, scn.dt_s)
@@ -299,7 +299,7 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
             bad.append("室內含濕量超出 0–飽和")
         if bad:
             # 這一步不被接受：狀態、累積能量與有效時間都停在上一個時間點
-            termination, message = OUT_OF_RANGE, f"t = {plain((n + 1) * scn.dt_s)} s：" + "；".join(bad)
+            termination, message = OUT_OF_RANGE, f"t {equals((n + 1) * scn.dt_s)} s：" + "；".join(bad)
             break
         state = new_state
         accepted = (dict(energy), dict(unknown_s), dict(notes))
@@ -362,7 +362,7 @@ def replay_step(scn: Scenario, result: SimulationResult, index: int, properties:
     state, u, g = step_snapshot(result, index)
     t = result.columns["time_s"][index]
     props = properties.with_trace(trace)
-    with trace.group(f"時間步 {index}（t = {plain(t)} s）步初評估", "狀態與控制輸出取自模擬紀錄"):
+    with trace.group(f"時間步 {index}（t {equals(t)} s）步初評估", "狀態與控制輸出取自模擬紀錄"):
         ev1 = evaluate(scn.plant, state, u, scn.boundary(t), props, trace, g)
     out: dict[str, Any] = {"time_s": t, "stage1": ev1, "stage2": None, "next_state": None, "has_step": False}
     if index >= result.steps or not ev1.ok:

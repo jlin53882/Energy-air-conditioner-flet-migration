@@ -23,7 +23,7 @@
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals, plain
 import math
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -244,7 +244,7 @@ def _check_trial_point(u: dict[str, float]) -> None:
     lo, hi = (math.log(b) for b in APPROACH_BOUNDS_K)
     for name in ("z_evap", "z_cond"):
         if not lo <= u[name] <= hi:
-            raise TrialPointRejected(f"試探點 {name} = {plain(u[name], 4)} 超出 approach 範圍 {plain(APPROACH_BOUNDS_K[0])}–{plain(APPROACH_BOUNDS_K[1])} K")
+            raise TrialPointRejected(f"試探點 {name} {equals(u[name], 4)} 超出 approach 範圍 {plain(APPROACH_BOUNDS_K[0])}–{plain(APPROACH_BOUNDS_K[1])} K")
     for name, (lo_k, hi_k) in (("T_cold", COLD_TANK_TRIAL_BOUNDS_K), ("T_hot", HOT_TANK_TRIAL_BOUNDS_K)):
         if name in u and not lo_k <= u[name] <= hi_k:
             raise TrialPointRejected(f"試探點 {name} = {u[name] - 273.15:.3f} °C 超出範圍 {plain(lo_k - 273.15)}–{plain(hi_k - 273.15)} °C")
@@ -425,7 +425,7 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
 
         for key, value in ev.residuals.items():
             check(f"殘差 {key}", abs(value) <= acceptance,
-                  f"|{key}| = {plain(abs(value), 4)} W ≤ max({settings.absolute_tolerance_w} W, {plain(settings.relative_tolerance)} × {plain(scale, 6)} W) = {plain(acceptance, 6)} W")
+                  f"|{key}| {equals(abs(value), 4)} W ≤ max({settings.absolute_tolerance_w} W, {plain(settings.relative_tolerance)} × {plain(scale, 6)} W) {equals(acceptance, 6)} W")
         v = ev.values
         check("Te < Tc", v["Te_k"] < v["Tc_k"], f"Te = {v['Te_k'] - 273.15:.4f} °C，Tc = {v['Tc_k'] - 273.15:.4f} °C")
         check("冷量與排熱為正", v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0, "Q_e > 0、Q_c > 0")
@@ -443,13 +443,13 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
             trace.note("頻率範圍", f"{plain(spec.frequency_hz)} Hz {'在' if lo <= spec.frequency_hz <= hi else '不在'}已確認範圍 {plain(lo)}–{plain(hi)} Hz")
         # 冷媒循環能量帳（絕熱）
         r_cycle = F.CYC_RESID.evaluate(trace, title="冷媒循環能量殘差（絕熱邊界）", Q_c=v["Q_c_cycle_w"], Q_e=v["Q_e_cycle_w"], W=v["W_r_w"])
-        check("冷媒循環能量守恆", abs(r_cycle) <= 1e-6 * scale, f"Q_c − Q_e − W_r = {plain(r_cycle, 4)} W")
+        check("冷媒循環能量守恆", abs(r_cycle) <= 1e-6 * scale, f"Q_c − Q_e − W_r {equals(r_cycle, 4)} W")
         tank_net = v["Q_fcu_w"] + spec.cold_pump_heat_w + v["Q_cold_tank_ambient_w"] - v["Q_e_cycle_w"]
         tank_rate = tank_net / (spec.tank_mass_kg * spec.water_cp_j_kgk)
         values: dict[str, float | None] = dict(v)
         values.update({"cold_tank_net_w": tank_net, "cold_tank_dTdt_K_per_h": tank_rate * 3600.0})
         if spec.mode == "quasi_steady":
-            trace.note("準穩態聲明", f"冰水桶溫度為固定邊界；桶淨熱量 Q_FCU + Q_pump + Q_amb − Q_e = {plain(tank_net, 6)} W，"
+            trace.note("準穩態聲明", f"冰水桶溫度為固定邊界；桶淨熱量 Q_FCU + Q_pump + Q_amb − Q_e {equals(tank_net, 6)} W，"
                        f"對應 dT/dt ≈ {plain(tank_rate * 3600, 4)} K/h（{plain(spec.tank_mass_kg)} kg）。這不是整體穩態。")
         if spec.condenser_side == "water":
             hot_net = v["Q_c_cycle_w"] + spec.hot_pump_heat_w - (0.0 if math.isnan(v["Q_hot_load_w"]) else v["Q_hot_load_w"]) - v["Q_hot_tank_loss_w"]
@@ -564,7 +564,7 @@ def _screen_candidate(spec: SystemSpec, s: dict[str, Any], properties: TracedPro
     acceptance = max(settings.absolute_tolerance_w, settings.relative_tolerance * scale)
     out["final_residuals_w"] = {k: float(r) for k, r in ev.residuals.items()}
     out["residual_norm"] = _norm(np.array(list(ev.residuals.values())) / settings.heat_scale_w)
-    problems = [f"|{k}| = {plain(abs(r), 4)} W > {plain(acceptance, 3)} W" for k, r in ev.residuals.items() if not abs(r) <= acceptance]
+    problems = [f"|{k}| {equals(abs(r), 4)} W > {plain(acceptance, 3)} W" for k, r in ev.residuals.items() if not abs(r) <= acceptance]
     if not v["Te_k"] < v["Tc_k"]:
         problems.append("Te ≥ Tc")
     if not (v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0 and v["W_r_w"] > 0):

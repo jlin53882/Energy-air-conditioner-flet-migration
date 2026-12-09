@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals
 import copy
 import math
 import time
@@ -222,7 +222,7 @@ def _scan(record: AssumptionRecord, run_cases: RunCases, params: Mapping[str, An
     points: dict[str, dict[str, float | None]] = {}
     failures: list[str] = []
     for side, value in (("low", record.range_low), ("high", record.range_high)):
-        say(f"{label} {record.assumption_id} {side} = {plain(value) if isinstance(value, (int, float)) else value}")
+        say(f"{label} {record.assumption_id} {side} {equals(value) if isinstance(value, (int, float)) else f'= {value}'}")
         if not targets:
             points[side] = dict(baseline)
             continue

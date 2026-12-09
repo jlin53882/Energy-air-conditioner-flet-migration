@@ -218,4 +218,4 @@ def test_messages_and_tables_have_no_exponent_notation(dyn, verification_rows):
     texts += [display.fmt(x, 4) for r in verification_rows for x in (r.expected, r.model, r.abs_error, r.rel_error)]
     bad = [t for t in texts if exponent.search(t)]
     assert not bad, bad[:5]
-    assert display.inputs_text({"a": 1e-9, "b": [0.5, 2e-7], "c": None}) == "a = 1×10^-9、b = [0.5, 2×10^-7]、c = " + display.UNKNOWN
+    assert display.inputs_text({"a": 1e-9, "b": [0.5, 2e-7], "c": None}) == "a = 0.000000001、b = [0.5, 0.0000002]、c = " + display.UNKNOWN

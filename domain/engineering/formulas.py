@@ -14,6 +14,7 @@ SymPy 的 ``solve`` 只用於列出合法的移項方向（:meth:`Formula.solve_
 
 from __future__ import annotations
 
+from domain.number_text import equals
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -244,7 +245,7 @@ class Formula:
                 equation_latex=self.latex,
                 equation_text=self.text,
                 rearranged_text=self.original_text,
-                substitution_text=f"{result_symbol or self.result.name} = {substituted} = {format_full(result)} {self.result.unit}",
+                substitution_text=f"{result_symbol or self.result.name} = {substituted} {equals(result, 12)} {self.result.unit}",
                 inputs=[
                     TracedValue(v.name, float(values[v.name]), v.unit, sources.get(v.name, ""), v.description)
                     for v in self.variables
@@ -401,7 +402,7 @@ lmtd = _v("LMTD", r"\Delta T_{lm}", "K", "對數平均溫差")
 
 
 def _lmtd(dT1: float, dT2: float) -> float:
-    """LMTD；兩端溫差相對差 < 1×10^-9 時取極限值（算術平均），避免 0/0。"""
+    """LMTD；兩端溫差相對差小於十億分之一 時取極限值（算術平均），避免 0/0。"""
     if abs(dT1 - dT2) <= 1e-9 * max(abs(dT1), abs(dT2)):
         return 0.5 * (dT1 + dT2)
     return (dT1 - dT2) / math.log(dT1 / dT2)

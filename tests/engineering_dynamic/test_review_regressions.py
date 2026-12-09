@@ -527,9 +527,9 @@ def test_adjacent_time_steps_are_not_merged_by_the_switch_tolerance(dyn):
 
 # ---- 顯示：不使用程式的科學記號 ----
 @pytest.mark.parametrize("value, digits, text", [
-    (1e-6, 6, "0.000001"), (13198, 4, "13198"), (1234567.891, 4, "1234568"), (0.000243, 2, "0.00024"), (3.2e-13, 2, "3.2×10^-13"),
-    (1.5e15, 3, "1.5×10^15"), (0.1 + 0.2, 6, "0.3"), (-2.4e-4, 4, "-0.00024"), (60.0, 6, "60"), (0.0, 4, "0"), (9.999, 3, "10"),
-    (299.15, 4, "299.1"), (5e-7, 3, "5×10^-7")])
+    (1e-6, 6, "0.000001"), (13198, 4, "13198"), (1234567.891, 4, "1234568"), (0.000243, 2, "0.00024"), (3.2e-13, 2, "≈0"),
+    (1.5e15, 3, "1500000000000000"), (-2.7e-11, 4, "≈0"), (8.15462722598e-07, 4, "0.0000008155"), (0.1 + 0.2, 6, "0.3"), (-2.4e-4, 4, "-0.00024"), (60.0, 6, "60"), (0.0, 4, "0"), (9.999, 3, "10"),
+    (299.15, 4, "299.1"), (5e-7, 3, "0.0000005"), (1e-9, 3, "0.000000001")])
 def test_plain_number_text_has_no_exponent_notation(value, digits, text):
     from domain.number_text import plain
     assert plain(value, digits) == text == display.fmt(value, digits)
@@ -543,4 +543,11 @@ def test_plain_matches_general_format_where_that_has_no_exponent(value):
         if "e" not in general:
             assert plain(value, digits) == general and signed(value, digits) == "+" + general
         assert "e" not in plain(value, digits)
-    assert signed(-1.5, 3) == "-1.5" and signed(0.0) == "+0"
+    assert signed(-1.5, 3) == "-1.5" and signed(0.0) == "+0" and signed(3e-12) == "≈0"
+
+
+@pytest.mark.parametrize("value, text", [(1e-9, "十億分之一"), (1e-12, "兆分之一"), (5e-3, "千分之五"), (1e-6, "百萬分之一"),
+                                         (0.1, "十分之一"), (2.5e-3, "0.0025"), (0.05, "百分之五"), (1e-7, "千萬分之一")])
+def test_ratio_is_written_as_a_chinese_fraction(value, text):
+    from domain.number_text import ratio
+    assert ratio(value) == text

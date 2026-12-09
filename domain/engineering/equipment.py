@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals, plain
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -194,7 +194,7 @@ def phase_change_hx(
         dT_max = refrigerant_temperature_k - secondary_inlet_k
         label = f"冷凝器（{medium}側）"
     if dT_max <= 0:
-        raise ValueError(f"{label}：溫度方向錯誤（ΔT_max = {plain(dT_max, 4)} K ≤ 0），無法傳熱。")
+        raise ValueError(f"{label}：溫度方向錯誤（ΔT_max {equals(dT_max, 4)} K ≤ 0），無法傳熱。")
     with trace.group(f"{label} ε-NTU", "等溫相變側有效 UA；求熱量與出口溫度"):
         C = F.HX_CAP.evaluate(trace, title=f"{medium}側熱容量率", sources=sources, m_w=mass_flow_kg_s, cp=cp_j_kgk)
         ntu = F.HX_NTU.evaluate(trace, sources=sources, UA=ua_w_k, C_min=C)
