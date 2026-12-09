@@ -28,7 +28,7 @@ uv sync --locked
 uv run python scripts/run_engineering_phase2.py --run-id repro
 ```
 
-完整執行約 17 分鐘（57 次情境執行；最近一次 1001 s、11042 個時間步、每步約 53 ms）。成果在 `outputs/engineering_phase2/repro/`。
+完整執行約 17 分鐘（58 次情境執行；最近一次 1030 s、11402 個時間步、每步約 53 ms，當時同一台機器另有測試在跑）。成果在 `outputs/engineering_phase2/repro/`。
 
 同一份程式、同一份參數與情境檔，數值結果逐位相同：
 
@@ -42,7 +42,7 @@ uv run python scripts/run_engineering_phase2.py --run-id repro
 
 - 涵蓋模型版本字串、全部參數與情境內容；改任何一個值指紋都會變。
 - 不含 `--cases`、`--limit-duration`、`--skip-sweeps`。縮短的執行另以 `limited_duration_s` 標示，各情境自己的指紋也會不同。
-- 模型版本 `DYN2.QS/2.2.0` 是手動維護的常數。**改了計算程式就要升版**，否則舊快照與人工核對紀錄不會標為過期。git commit 記在每份輸出的中繼資料裡。
+- 模型版本 `DYN2.QS/2.2.1` 是手動維護的常數。**改了計算程式就要升版**，否則舊快照與人工核對紀錄不會標為過期。git commit 記在每份輸出的中繼資料裡。
 
 同一個 `--run-id` 的輸出目錄已有檔案時，命令列會拒絕執行（避免舊檔混進新的清冊）。重現命令不記錄 `--output-root`。
 
