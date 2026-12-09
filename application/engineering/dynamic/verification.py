@@ -220,7 +220,8 @@ def collect(service: DynamicService, cases: list[CaseDef], phase1: Mapping[str, 
 
 
 def _control_data(run: Any) -> dict[str, Any]:
-    c = run.result.columns
+    n = run.result.steps  # 整段檢查不含最後一列的期末取樣（終點的控制決定，事件另列於 end_events）
+    c = {key: run.result.columns[key][:n] for key in ("compressor_on", "frequency_hz", "cold_tank_k", "mode")}
     cfg = run.scenario.control
     return {"events": [(e.time_s, e.code) for e in run.result.events], "dt": run.result.dt_s, "starts": run.result.starts,
             "on": list(c["compressor_on"]), "frequency": list(c["frequency_hz"]), "cold": list(c["cold_tank_k"]), "mode": list(c["mode"]),
@@ -448,8 +449,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     add(_cond("DV13", "啟動時冰水桶 ≥ 啟動溫度、一般停機時 ≤ 停機溫度", start_ok and stop_ok,
               formula="T_cold(t_start) ≥ T_on；T_cold(t_stop) ≤ T_off", inputs={"T_on": fx["cold_on"], "T_off": fx["cold_off"]},
               method="事件時間對時間序列"))
-    # 最後一列是期末取樣：那個時間點的啟動之後沒有已接受的時間步，不計入啟動次數，所以上升緣不看最後一列
-    edges = sum(1 for a, b in zip([False, *on[:-1]], on[:-1]) if b and not a)
+    edges = sum(1 for a, b in zip([False, *on], on) if b and not a)  # on 已不含最後一列的期末取樣
     add(_row("DV13", "啟動次數 = 時間序列的上升緣數 = 啟動事件數", expected=float(edges), model=float(fx["starts"]), unit="次",
              formula="計數", inputs={"啟動事件數": len(starts)}, method="三種計數互相比對", tol_abs=0.0, tol_rel=None,
              tol_basis="整數計數"))

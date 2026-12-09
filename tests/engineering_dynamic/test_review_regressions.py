@@ -484,3 +484,42 @@ def test_limit_values_must_be_positive_numbers_or_null(dyn, name, bad):
     with pytest.raises(ScenarioError, match=name):
         dyn.run(doc(duration_s=30, control={name: bad}))
     assert getattr(dyn.run(doc(duration_s=30, control={name: None})).scenario.control, name) is None
+
+
+# ---- 外部審查（Codex）第 4 輪：複核 ----
+def test_service_metrics_use_the_configured_room_band(dyn):
+    narrow = dyn.run(doc(duration_s=600, control={"room_thermostat": True, "room_band_k": 0.5}))
+    wide = dyn.run(doc(duration_s=600, control={"room_thermostat": True, "room_band_k": 3.0}))
+    temps, sp = wide.result.columns["room_k"], wide.metrics.service["setpoint_k"]
+    expected = sum(max(0.0, t - (sp + 3.0)) * 30 for t in temps[:-1]) / 3600
+    assert wide.metrics.service["over_band_k_h"] == pytest.approx(expected, rel=1e-12)
+    assert wide.metrics.service["over_band_k_h"] < narrow.metrics.service["over_band_k_h"]
+    _, traced = dyn.metrics_trace(wide)
+    assert traced.service == wide.metrics.service
+
+
+def test_end_sample_is_not_in_period_peak_or_frequency_range(dyn):
+    run = dyn.run(doc(), cancelled=lambda: True)  # 第一個時間點之後立刻取消：只有期末取樣
+    assert run.result.valid_duration_s == 0 and run.result.columns["compressor_on"][-1]
+    assert run.metrics.starts == 0 and run.metrics.peak_known_power_w is None
+    rows = {r[0]: r[1] for r in display.control_rows(run)}
+    assert rows["運轉頻率範圍"] == "未運轉"
+    # 匯出：最後一列有 end_sample 標記，JSON 帶期末事件
+    lines = timeseries_csv(run).splitlines()
+    keys = lines[0].split(",")
+    assert lines[-1].split(",")[keys.index("end_sample")] == "1"
+    from application.engineering.dynamic.service import timeseries_document
+    document = timeseries_document(run)
+    assert document["end_events"][0]["code"] == "start" and document["data"]["end_sample"] == [1]
+
+
+def test_adjacent_time_steps_are_not_merged_by_the_switch_tolerance(dyn):
+    from domain.engineering.dynamic.simulate import MAX_STEPS, MIN_DT_S, Schedule
+    # 步數與步長的範圍內：容差最多是步長的千分之一，切換後的下一步一定讀到新值
+    for dt, t1 in ((MIN_DT_S, 3 * MIN_DT_S), (1.0, 999_999.0), (30.0, 10800.0)):
+        s = Schedule(((0.0, 0.0), (t1, 1.0)), "step")
+        assert s.at(t1, left=True) == 0.0 and s.at(t1 + dt, left=True) == 1.0 and s.at(t1 - dt) == 0.0 and s.at(t1) == 1.0
+    with pytest.raises(ScenarioError, match="時間步數"):
+        dyn.run(doc(duration_s=1.0, dt_s=MIN_DT_S / 10))
+    with pytest.raises(ScenarioError, match="時間步數"):
+        dyn.run(doc(duration_s=(MAX_STEPS + 1) * 1.0, dt_s=1.0))

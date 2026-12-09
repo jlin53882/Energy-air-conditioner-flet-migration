@@ -42,7 +42,7 @@ uv run python scripts/run_engineering_phase2.py --run-id repro
 
 - 涵蓋模型版本字串、全部參數與情境內容；改任何一個值指紋都會變。
 - 不含 `--cases`、`--limit-duration`、`--skip-sweeps`。縮短的執行另以 `limited_duration_s` 標示，各情境自己的指紋也會不同。
-- 模型版本 `DYN2.QS/2.1.1` 是手動維護的常數。**改了計算程式就要升版**，否則舊快照與人工核對紀錄不會標為過期。git commit 記在每份輸出的中繼資料裡。
+- 模型版本 `DYN2.QS/2.1.2` 是手動維護的常數。**改了計算程式就要升版**，否則舊快照與人工核對紀錄不會標為過期。git commit 記在每份輸出的中繼資料裡。
 
 同一個 `--run-id` 的輸出目錄已有檔案時，命令列會拒絕執行（避免舊檔混進新的清冊）。重現命令不記錄 `--output-root`。
 

@@ -155,7 +155,8 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
         limit_hold += valid - hold_from
     on = c.get("compressor_on", [])
     run_s = sum(dt for i in range(n) if on[i])
-    known_power = [sum(c[k][i] for k in POWER_TERMS if c[k][i] is not None) for i in range(len(on))]
+    # 峰值只看有效時間內的取樣（不含最後一列的期末取樣：那是終點的控制決定，之後沒有已接受的時間步）
+    known_power = [sum(c[k][i] for k in POWER_TERMS if c[k][i] is not None) for i in range(n)]
     storage, residual = {}, {}
     for name, cap_key, net in (("cold_tank", "C_cold_j_k", "cold_tank_net_w"), ("hot_tank", "C_hot_j_k", "hot_tank_net_w")):
         if n == 0:
