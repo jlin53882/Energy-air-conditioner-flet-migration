@@ -673,7 +673,7 @@
    "raw_value": "12.06",
    "raw_unit": "GPM",
    "applicable_condition": "以 ρ = 1000 kg/m³ 換算",
-   "derivation": "12.06 × 3.785e-3 / 60 × 1000",
+   "derivation": "12.06 × 0.003785 / 60 × 1000",
    "used_in_calibration": false,
    "status": "secondary_summary",
    "lower": null,

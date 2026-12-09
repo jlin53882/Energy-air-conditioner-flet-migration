@@ -31,6 +31,7 @@ from domain.engineering.trace import CalculationTrace
 
 from .build import DYNAMIC_MODEL_VERSION, ScenarioError, build_scenario, scenario_fingerprint, used_parameters
 from .columns import MISSING_SEMANTICS, TIME_BASIS, derive, schema
+from domain.number_text import plain
 
 TIMESERIES_SCHEMA_VERSION = "dynamic-timeseries/1.0"
 # 比較公平性：這些情境輸入不同時不可直接比較（外界、負載、初始狀態、時間、模型選項）
@@ -191,7 +192,7 @@ class DynamicService:
             if cancelled is not None and cancelled():
                 break
             doc = copy.deepcopy(dict(base_doc))
-            doc["scenario_id"] = f"{base_doc['scenario_id']}@{target}={value:g}"
+            doc["scenario_id"] = f"{base_doc['scenario_id']}@{target}={plain(value)}"
             if target.startswith("param:"):
                 doc.setdefault("overrides", {})[target[6:]] = value
             elif target.startswith("control:"):
@@ -297,12 +298,12 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     for run, tag in ((base, "基準"), (other, "方案")):
         seconds = sum(v for k, v in run.result.notes.items() if "不在已確認範圍" in k)
         if seconds > 0:
-            disclosures.append(f"{tag}有 {seconds:g} s 運轉在已確認的壓縮機頻率範圍之外（探索情境）："
+            disclosures.append(f"{tag}有 {plain(seconds)} s 運轉在已確認的壓縮機頻率範圍之外（探索情境）："
                                "結果建立在效率不隨頻率改變的假設上，不是設備允許的運轉策略")
     for run, tag in ((base, "基準"), (other, "方案")):
         outside = {k: v for k, v in run.result.notes.items() if k in ENVELOPE_NOTES.values()}
         if outside:
-            detail = "；".join(f"{k} {v:g} s" for k, v in outside.items())
+            detail = "；".join(f"{k} {plain(v)} s" for k, v in outside.items())
             disclosures.append(f"{tag}有運轉點在類比壓縮機運轉範圍圖之外：{detail}"
                                "（每一步步初取樣的累計，各項可能重疊，不可相加；這些邊界只標示、不停機）")
     return Comparison(base.run_id, other.run_id, ok, tuple(dict.fromkeys(reasons)), tuple(rows), tuple(disclosures))

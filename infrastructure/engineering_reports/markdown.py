@@ -7,6 +7,7 @@ PDF 產生器會以 mathtext 轉圖，失敗時改用同一步驟的文字公式
 
 from __future__ import annotations
 
+from domain.number_text import plain
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -71,7 +72,7 @@ def num(value: Any, digits: int = 6) -> str:
     if isinstance(value, (int, float)):
         if not math.isfinite(float(value)):
             return "未知"
-        return f"{float(value):.{digits}g}"
+        return plain(float(value), digits)
     return str(value)
 
 
@@ -298,7 +299,7 @@ def model_specification(ctx: ReportContext) -> str:
           "R_cond = Q_c,cycle − Q_c,HX = 0。冷媒流率由壓縮機模型決定。這不是整體穩態，桶淨熱量另行列出。",
           "- 整體穩態：加入桶溫為未知數與桶能量平衡殘差（冰水桶：Q_FCU + Q_pump + Q_amb − Q_e = 0；熱水桶：Q_c + Q_pump − Q_load − Q_loss = 0）。",
           "- 未知數以 Te = T_e,in − exp(z)、Tc = T_c,in + exp(z) 轉換，保證溫差為正；SciPy root(hybr)，失敗改 least_squares；三組初值。",
-          "- 驗收：每個殘差 ≤ max(1 W, 1e-3 × Q)，且多初值解相同（≤ 1e-3 K）、Te < Tc、桶溫在 0.5–40 °C。", "",
+          "- 驗收：每個殘差 ≤ max(1 W, 0.001 × Q)，且多初值解相同（≤ 0.001 K）、Te < Tc、桶溫在 0.5–40 °C。", "",
           "## 8. 適用範圍", "",
           "- 壓縮機參數只在單點示範／條件式校正下有意義；頻率 50–60 Hz 為舊摘要範圍，其外為研究外推。",
           "- 換熱器 UA 固定：大幅改變流量時誤差增加。乾盤管 FCU 在結露條件下低估總熱量。",
@@ -423,7 +424,7 @@ def verification_report(ctx: ReportContext) -> str:
             starts = res.solver.get("starts", []) if res.solver else []
             rows.append([vid, res.mode, res.condenser_side, "通過" if res.success else "未通過",
                          "範圍內" if res.applicability == "within" else "超出（探索情境）",
-                         "；".join(f"{k} = {v:.2e} W" for k, v in res.residuals_w.items()), num(res.acceptance_w, 4),
+                         "；".join(f"{k} = {plain(v, 3)} W" for k, v in res.residuals_w.items()), num(res.acceptance_w, 4),
                          f"{sum(1 for x in starts if x.get('accepted'))}/{len(starts)}", sum(x["nfev"] for x in starts)])
         L += [table(["變體", "模式", "冷凝側", "數值與能量驗收", "工程適用性", "殘差", "驗收容差 W", "通過驗收初值", "函數評估總數"], rows), "",
               "數值與能量驗收只代表求解收斂且殘差在容許值內；工程適用性另外判斷（乾盤管結露、防凍、頻率範圍）；兩者都不是實機驗證。", ""]
@@ -544,7 +545,7 @@ def results_analysis(ctx: ReportContext) -> str:
             return f"{value}（{SOURCE_LABELS.get(p['source_type'], p['source_type'])}）"
         L += ["## 2. 獨立設備定點（C02）", "",
               table(["設備", "主要結果", "限制"], [
-                  [f"壓縮機（{used['f']['si_value']:g} Hz、Te {used['Te']['si_value'] - 273.15:g}／Tc {used['Tc']['si_value'] - 273.15:g} °C）"
+                  [f"壓縮機（{plain(used['f']['si_value'])} Hz、Te {plain(used['Te']['si_value'] - 273.15)}／Tc {plain(used['Tc']['si_value'] - 273.15)} °C）"
                    if {"f", "Te", "Tc"} <= used.keys() else "壓縮機", f"ṁ_r {num(cp_.mass_flow_kg_s, 5)} kg/s；W_r {kw(cp_.refrigerant_power_w, 3)} kW；"
                    f"P_el {kw(cp_.electric_power_w, 3)} kW；排氣 {c(cp_.discharge_temperature_k, 1)} °C", f"η_is {par('eta_is')}、η_v {par('eta_v')}、η_em {par('eta_em')}、k_rev {par('k_rev')}"],
                   [f"蒸發器（UA {par('UA_e', '.0f')} W/K）", f"Q {kw(r['evaporator'].heat_w, 3)} kW；ε {num(r['evaporator'].effectiveness, 4)}；出水 {c(r['evaporator'].secondary_outlet_k, 2)} °C",

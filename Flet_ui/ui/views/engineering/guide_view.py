@@ -174,6 +174,7 @@ class GuidePanel:
     def _fill(self, row: Any | None, src: Any) -> None:
         """把草稿（字串）或紀錄放入表單欄位；缺的欄位留空。"""
         mr = src.get("manual_result")
+        # 輸入欄位：之後會再讀回成數值，保留可解析的寫法（不經顯示用的格式函式）
         self.f_result.value = mr if isinstance(mr, str) else ("" if mr is None else f"{mr:.10g}")
         self.f_status.value = src.get("status") if src.get("status") in MANUAL_STATES else MANUAL_STATES[0]
         self.f_reviewer.value = str(src.get("reviewer") or "")

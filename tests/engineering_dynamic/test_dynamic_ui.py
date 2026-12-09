@@ -38,6 +38,10 @@ class DeferredRunner:
         on_done(run_work(work))
 
 
+# 獨立的科學記號數字（不含雜湊、路徑、識別碼裡的片段）
+EXPONENT = re.compile(r"(?<![\w.#/-])[-+]?\d+(?:\.\d+)?e[-+]?\d+(?!\w)")
+
+
 def _texts(control) -> str:
     out: list[str] = []
 
@@ -92,9 +96,10 @@ def test_every_area_renders_before_and_after_a_run(make_view):
     assert "完成：模擬 0:05:00" in shown and "系統冷房整段 COP" in shown and "部分邊界" in shown
     assert "不含未知功率項" in shown and "FCU 風機功率未知" in shown
     assert "暫停" not in shown  # 沒有真實的暫停功能就不放按鈕
-    for key in ("control", "improvement", "report", "system"):
+    for key in ("simulation", "control", "improvement", "report", "system"):
         view.select_area(key)
         assert view.body.controls and "無法顯示" not in _texts(view), key
+        assert not EXPONENT.findall(_texts(view)), (key, EXPONENT.findall(_texts(view))[:5])  # 畫面不出現 1e-06 這類寫法
 
 
 def test_editing_the_draft_hides_the_old_result(make_view):

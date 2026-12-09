@@ -33,6 +33,7 @@ from domain.engineering.dynamic.simulate import MAX_STEPS, MIN_DT_S, STATE_RANGE
 from domain.engineering.dynamic.wet_coil import CoilParameters
 from domain.engineering.equipment import CompressorSpec
 from domain.engineering.parameters import Parameter, ParameterRegistry, SourceType
+from domain.number_text import plain
 
 SCENARIO_SCHEMA_VERSION = "dynamic-scenario/1.0"
 DYNAMIC_MODEL_VERSION = f"{MODEL_ID}/{MODEL_VERSION}"
@@ -174,7 +175,7 @@ def validate_document(doc: Mapping[str, Any]) -> None:
         if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
             raise ScenarioError(f"{where}{key} 需要有限的數值：{x!r}")
         if low is not None and (x <= low if strict else x < low):
-            raise ScenarioError(f"{where}{key} 必須{'大於' if strict else '不小於'} {low:g}：{x!r}")
+            raise ScenarioError(f"{where}{key} 必須{'大於' if strict else '不小於'} {plain(low)}：{x!r}")
 
     unknown(doc, DOC_KEYS, "情境文件")
     unknown(doc.get("initial", {}), INITIAL_KEYS, "initial")
@@ -196,7 +197,7 @@ def validate_document(doc: Mapping[str, Any]) -> None:
     for key, value in doc.get("initial", {}).items():
         number(doc["initial"], key, "initial.")
         if key in STATE_RANGE_K and value is not None and not STATE_RANGE_K[key][0] <= value <= STATE_RANGE_K[key][1]:
-            raise ScenarioError(f"initial.{key} 超出模型範圍 {STATE_RANGE_K[key][0]:g}–{STATE_RANGE_K[key][1]:g} K：{value!r}")
+            raise ScenarioError(f"initial.{key} 超出模型範圍 {plain(STATE_RANGE_K[key][0])}–{plain(STATE_RANGE_K[key][1])} K：{value!r}")
     manual = doc.get("manual", {})
     for key in ("frequency_hz", "cold_pump_hz", "hot_pump_hz"):
         number(manual, key, "manual.", low=0.0)
@@ -279,7 +280,7 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
     if abs(round(duration / dt) * dt - duration) > 1e-9 * duration:
         raise ScenarioError("模擬時間必須是步長的整數倍。")
     if round(duration / dt) > MAX_STEPS or dt < MIN_DT_S:
-        raise ScenarioError(f"時間步數不可超過 {MAX_STEPS:g}、步長不可小於 {MIN_DT_S:g} s。")
+        raise ScenarioError("時間步數不可超過 100 萬步、步長不可小於 0.000001 秒（1 微秒）。")
     if doc.get("method", "heun") not in ("heun", "euler"):
         raise ScenarioError(f"不支援的積分法：{doc.get('method')}")
     reg = ParameterRegistry.from_dict({"schema_version": parameters["schema_version"], "case_kind": parameters["case_kind"],
@@ -325,7 +326,7 @@ def _check_switch_times(scn: Scenario) -> None:
         for t in getattr(scn, name).switch_times():
             steps = t / scn.dt_s
             if 0.0 < t < scn.duration_s and abs(steps - round(steps)) > 1e-9 * max(1.0, steps):
-                raise ScenarioError(f"{name} 的切換時間 {t:g} s 不是步長 {scn.dt_s:g} s 的整數倍；請把切換時間或步長對齊"
+                raise ScenarioError(f"{name} 的切換時間 {plain(t)} s 不是步長 {plain(scn.dt_s)} s 的整數倍；請把切換時間或步長對齊"
                                     "（階梯時間表的切換點落在時間步中間時，那一步的結果會有與步長成正比的誤差）。")
 
 

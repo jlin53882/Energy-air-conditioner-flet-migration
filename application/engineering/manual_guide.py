@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import plain
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -201,7 +202,7 @@ def _known_lines(rows: Sequence[Any]) -> list[dict[str, str]]:
             if k in seen:
                 continue
             seen.add(k)
-            out.append({"name": k, "value": f"{v:.6g}" if _ok(v) else ("（無）" if isinstance(v, (list, tuple)) and not v else ("、".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v))), "source": f"{r.case_id} 模型結果／參數（{r.verification_id}）",
+            out.append({"name": k, "value": f"{plain(v, 6)}" if _ok(v) else ("（無）" if isinstance(v, (list, tuple)) and not v else ("、".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v))), "source": f"{r.case_id} 模型結果／參數（{r.verification_id}）",
                         "assumption": r.assumptions or "—"})
     return out
 
@@ -228,8 +229,8 @@ def comparison_rows(rows: Sequence[Any], manual_status: Callable[[Any], Mapping[
         manual = st.get("manual_result") if not st.get("stale") else None
         ea, er = _err(r.model, r.expected)
         ma, mr = _err(manual, r.model)
-        tol = "；".join(x for x in ((f"絕對 {r.tolerance_abs:g}" if r.tolerance_abs is not None else ""),
-                                    (f"相對 {r.tolerance_rel:g}" if r.tolerance_rel is not None else "")) if x) or "—"
+        tol = "；".join(x for x in ((f"絕對 {plain(r.tolerance_abs)}" if r.tolerance_abs is not None else ""),
+                                    (f"相對 {plain(r.tolerance_rel)}" if r.tolerance_rel is not None else "")) if x) or "—"
         if r.status == "pending":
             auto = "待驗證（缺少量測或參考資料）"
         else:
@@ -275,8 +276,8 @@ class GuideTopic:
             行清單。"""
         lines = list(self.topic.steps)
         for r in self.rows:
-            inputs = "、".join(f"{k} = {v:.6g}" if _ok(v) else f"{k} = {v}" for k, v in r.known_inputs.items())
-            val = f"{r.expected:.6g}" if _ok(r.expected) else "（無參考值）"
+            inputs = "、".join(f"{k} = {plain(v, 6)}" if _ok(v) else f"{k} = {v}" for k, v in r.known_inputs.items())
+            val = f"{plain(r.expected, 6)}" if _ok(r.expected) else "（無參考值）"
             lines.append(f"本次代入（{r.verification_id} {r.case_id}）：{r.check}；{inputs} → {val} {r.unit}")
         return lines
 
@@ -379,7 +380,7 @@ def guide_markdown(topics: Sequence[GuideTopic], *, heading_level: int = 2) -> l
 
 
 def _num(x: Any, digits: int = 6) -> str:
-    return f"{x:.{digits}g}" if _ok(x) else "—"
+    return plain(x, digits) if _ok(x) else "—"
 
 
 def _cell(x: Any) -> str:

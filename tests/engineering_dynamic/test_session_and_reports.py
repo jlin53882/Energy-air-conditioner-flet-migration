@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from application.engineering.dynamic import verification
+from application.engineering.dynamic import display, verification
 from application.engineering.dynamic.build import DYNAMIC_MODEL_VERSION, ScenarioError
 from application.engineering.dynamic.session import STORE_NAME, DynamicSession, SessionBusy
 from application.engineering.dynamic.study import run_study
@@ -208,3 +208,19 @@ def test_study_cancel_stops_between_scenarios(dyn, cases):
     assert out.cancelled and len(out.runs) < 3
     assert out.case("D05").status != "completed"  # 沒跑到的變體不會被當成完成
     assert all(run.result.termination in ("completed", "cancelled") for run in out.runs.values())
+
+
+def test_messages_and_tables_have_no_exponent_notation(dyn, verification_rows):
+    import re
+
+    from .conftest import doc
+    exponent = re.compile(r"(?<![\w.])\d+(?:\.\d+)?e[-+]?\d+(?!\w)")  # 獨立的數字，不含雜湊字串裡的片段
+    with pytest.raises(ScenarioError) as err:
+        dyn.run(doc(duration_s=1.0, dt_s=1e-7))
+    assert not exponent.search(str(err.value)) and "1 微秒" in str(err.value)
+    texts = [display.inputs_text(r.known_inputs) for r in verification_rows]
+    texts += [r.tolerance_basis for r in verification_rows]
+    texts += [display.fmt(x, 4) for r in verification_rows for x in (r.expected, r.model, r.abs_error, r.rel_error)]
+    bad = [t for t in texts if exponent.search(t)]
+    assert not bad, bad[:5]
+    assert display.inputs_text({"a": 1e-9, "b": [0.5, 2e-7], "c": None}) == "a = 1×10^-9、b = [0.5, 2×10^-7]、c = " + display.UNKNOWN

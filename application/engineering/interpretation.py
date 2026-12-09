@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import plain
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -78,7 +79,7 @@ def _ok(x: Any) -> bool:
 
 
 def _kw(w: Any, digits: int = 3) -> str:
-    return f"{w / 1000.0:.{digits}g} kW" if _ok(w) else "未知"
+    return f"{plain(w / 1000.0, digits)} kW" if _ok(w) else "未知"
 
 
 
@@ -223,7 +224,7 @@ def interpret_tank(variant_id: str, item: Mapping[str, Any] | None, tolerance_w:
         if not _ok(q):
             continue
         if _ok(tol) and abs(q) <= tol:
-            trend = f"接近零（|Q| ≤ 求解驗收容差 {tol:.3g} W），在容許誤差內可能接近熱平衡"
+            trend = f"接近零（|Q| ≤ 求解驗收容差 {plain(tol, 3)} W），在容許誤差內可能接近熱平衡"
         elif q > 0:
             trend = "正值：水桶吸收的淨熱為正，溫度有上升趨勢"
         else:
@@ -271,7 +272,7 @@ def interpret_solver(variant_id: str, item: Mapping[str, Any] | None) -> Interpr
     if res.get("success"):
         out.status = "outside" if res.get("applicability") == "outside" else "within"
         tol = res.get("acceptance_w")
-        out.known.append(f"殘差：{'、'.join(f'{names.get(k, k)} {val:.2e} W' for k, val in resid.items() if _ok(val))}；容許值 {tol:.3g} W" if _ok(tol) else "殘差已記錄")
+        out.known.append(f"殘差：{'、'.join(f'{names.get(k, k)} {plain(val, 3)} W' for k, val in resid.items() if _ok(val))}；容許值 {plain(tol, 3)} W" if _ok(tol) else "殘差已記錄")
         out.known.append(f"候選初值 {len(starts)} 組，通過物理驗收 {len(accepted)} 組。")
         if len(accepted) < 2:
             out.unconfirmed.append("只有一組通過驗收的解：無法以多初值確認解的唯一性。")
@@ -577,15 +578,15 @@ def verification_learning(row: Any, manual: Mapping[str, Any] | None = None) -> 
 回傳：
     [(面向, 說明)]，共 16 列。"""
     purpose, concept = VERIFICATION_PURPOSE.get(row.verification_id, (row.item, "（此項目沒有登錄的概念說明）"))
-    known = "、".join(f"{k} = {v:.6g}" if _ok(v) else f"{k} = {v}" for k, v in (row.known_inputs or {}).items()) or "—"
+    known = "、".join(f"{k} = {plain(v, 6)}" if _ok(v) else f"{k} = {v}" for k, v in (row.known_inputs or {}).items()) or "—"
 
     def num(x: Any) -> str:
-        return f"{x:.8g}" if _ok(x) else "—"
+        return f"{plain(x, 8)}" if _ok(x) else "—"
     tol = []
     if row.tolerance_abs is not None:
-        tol.append(f"絕對 {row.tolerance_abs:.3g}")
+        tol.append(f"絕對 {plain(row.tolerance_abs, 3)}")
     if row.tolerance_rel is not None:
-        tol.append(f"相對 {row.tolerance_rel:.3g}")
+        tol.append(f"相對 {plain(row.tolerance_rel, 3)}")
     err = (f"絕對誤差 {num(row.abs_error)}、相對誤差 {num(row.rel_error)}；容許值 {('、'.join(tol)) or '—'}（{row.tolerance_basis or '—'}）")
     m = dict(manual or {})
     manual_text = (f"{m.get('status', '未核對')}" + (f"（{m.get('reviewer', '')}，{m.get('date', '')}，{m.get('method', '')}）" if m.get("reviewer") else "")

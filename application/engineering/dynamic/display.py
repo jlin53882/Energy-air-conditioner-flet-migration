@@ -16,6 +16,7 @@ from domain.engineering.dynamic.simulate import COMPLETED
 
 from .columns import derive
 from .service import Comparison, ScenarioRun
+from domain.number_text import plain
 
 KELVIN_OFFSET = 273.15
 UNKNOWN, UNDEFINED = "未知", "未定義"
@@ -30,8 +31,17 @@ def fmt(value: Any, digits: int = 4) -> str:
     if isinstance(value, bool):
         return "是" if value else "否"
     if isinstance(value, (int, float)):
-        return f"{value:.{digits}g}"
+        return plain(value, digits) if math.isfinite(value) else UNKNOWN
     return str(value)
+
+
+def inputs_text(values: Mapping[str, Any], digits: int = 6) -> str:
+    """「已知輸入」的顯示文字：名稱 = 值，以頓號分隔；清單內的數值逐一格式化（不直接印出字典）。"""
+    def one(value: Any) -> str:
+        if isinstance(value, (list, tuple)):
+            return "[" + ", ".join(one(v) for v in value) + "]" if value else "（無）"
+        return fmt(value, digits)
+    return "、".join(f"{k} = {one(v)}" for k, v in values.items()) or "無"
 
 
 def celsius(kelvin: float | None) -> float | None:
@@ -161,10 +171,10 @@ def control_notices(scenario: Any) -> list[str]:
         notes.append("這個情境是手動固定工況（不使用監督控制器）：控制設定不會生效。請改用 D02 之後的範本。")
     c = scenario.control
     if c.strategy == "vfd" and c.vfd_min_hz < CONFIRMED_MIN_HZ:
-        notes.append(f"變頻下限 {c.vfd_min_hz:g} Hz 低於已確認的 {CONFIRMED_MIN_HZ:g} Hz：這是探索情境，不是設備允許的運轉策略，"
+        notes.append(f"變頻下限 {plain(c.vfd_min_hz)} Hz 低於已確認的 {plain(CONFIRMED_MIN_HZ)} Hz：這是探索情境，不是設備允許的運轉策略，"
                      "結果不可當作可行方案。")
     if c.strategy == "fixed" and not (CONFIRMED_MIN_HZ <= c.fixed_frequency_hz <= 60.0):
-        notes.append(f"定頻頻率 {c.fixed_frequency_hz:g} Hz 不在已確認的 {CONFIRMED_MIN_HZ:g}–60 Hz 內：屬探索情境。")
+        notes.append(f"定頻頻率 {plain(c.fixed_frequency_hz)} Hz 不在已確認的 {plain(CONFIRMED_MIN_HZ)}–60 Hz 內：屬探索情境。")
     return notes
 
 
@@ -242,7 +252,7 @@ def service_rows(run: ScenarioRun) -> list[list[str]]:
             rows.append([label, fmt(value, 4), kind if value is not None else ""])
     fan_zero = run.metrics.service.get("fan_heat_zero_s")
     if fan_zero:
-        rows.append(["計算條件", f"{FAN_HEAT_CAPTION}（{fan_zero / 60:.4g} min）", ""])
+        rows.append(["計算條件", f"{FAN_HEAT_CAPTION}（{plain(fan_zero / 60, 4)} min）", ""])
     return rows
 
 
@@ -256,7 +266,7 @@ def control_rows(run: ScenarioRun) -> list[list[str]]:
         codes[e.code] = codes.get(e.code, 0) + 1
     rows = [["壓縮機啟動次數", fmt(m.starts, 6), "次"], ["運轉時間占比", fmt(m.run_fraction, 3), ""],
             ["每小時啟停循環", fmt(m.cycles_per_hour, 3), "次/h"], ["冷熱同時有效使用時間", fmt(m.simultaneous_s / 60, 4), "min"],
-            ["運轉頻率範圍", f"{min(freq):.4g}–{max(freq):.4g}" if freq else "未運轉", "Hz" if freq else ""],
+            ["運轉頻率範圍", f"{plain(min(freq), 4)}–{plain(max(freq), 4)}" if freq else "未運轉", "Hz" if freq else ""],
             ["已知電功率峰值", fmt(None if m.peak_known_power_w is None else m.peak_known_power_w / 1000, 4), "kW"]]
     rows += [[f"事件：{code}", str(n), "次"] for code, n in sorted(codes.items())]
     return rows
@@ -288,7 +298,7 @@ def not_applicable_line(item: Mapping[str, Any]) -> str:
 def consistency_rows(lines: Sequence[Mapping[str, Any]]) -> list[list[str]]:
     """D01 與第一階段穩態結果的一致性表。"""
     return [[str(x["variant_id"]), str(x["reference"]), str(x["label"]), fmt(x["phase1"], 9), fmt(x["dynamic"], 9), str(x["unit"]),
-             "—" if x["relative_difference"] is None else f"{x['relative_difference']:.2e}", "通過" if x["passed"] else "未通過"]
+             "—" if x["relative_difference"] is None else f"{plain(x['relative_difference'], 3)}", "通過" if x["passed"] else "未通過"]
             for x in lines]
 
 
@@ -296,7 +306,7 @@ def status_line(run: ScenarioRun) -> tuple[str, bool]:
     """(狀態說明, 是否完整跑完)。部分結果時明示有效時間範圍。"""
     r = run.result
     if r.termination == COMPLETED:
-        return f"完成：模擬 {clock(r.valid_duration_s)}（{r.steps} 步，{r.method}，Δt {r.dt_s:g} s），計算耗時 {r.wall_time_s:.1f} s", True
+        return f"完成：模擬 {clock(r.valid_duration_s)}（{r.steps} 步，{r.method}，Δt {plain(r.dt_s)} s），計算耗時 {r.wall_time_s:.1f} s", True
     return (f"部分結果：有效模擬時間 0–{clock(r.valid_duration_s)}（要求 {clock(r.requested_duration_s)}）；{r.message}"), False
 
 
@@ -416,6 +426,6 @@ def sensitivity_rows(ranking: Sequence[Mapping[str, Any]]) -> list[list[str]]:
     for r in ranking:
         span = r["spans"]["cop_system_cooling"]
         lo, hi = r["values"][0], r["values"][-1]
-        rows.append(["—" if r.get("rank") is None else str(r["rank"]), r["name"], f"{lo:g}–{hi:g} {r['unit']}", r["basis"],
+        rows.append(["—" if r.get("rank") is None else str(r["rank"]), r["name"], f"{plain(lo)}–{plain(hi)} {r['unit']}", r["basis"],
                      "無法排序" if span["relative"] is None else f"{span['relative'] * 100:.2f} %", "；".join(r["failures"])])
     return rows

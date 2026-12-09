@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import plain
 import math
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -54,7 +55,7 @@ def format_full(value: float | None) -> str:
         return str(value)
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
-    return format(float(value), ".12g")
+    return plain(float(value), 12)
 
 
 @dataclass(frozen=True)

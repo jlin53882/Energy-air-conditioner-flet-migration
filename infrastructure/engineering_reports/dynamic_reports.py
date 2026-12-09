@@ -22,6 +22,7 @@ from domain.engineering.parameters import SOURCE_LABELS
 from domain.engineering.trace import CalculationTrace
 
 from .markdown import c, num, render_trace, table
+from domain.number_text import plain
 
 DISCLAIMER = ("本階段為理論與情境研究，不是性能認證，也不是實機節能量。所有比較都是「同一模型、同一假設」下的差異；"
               "設備參數的來源與可信度見第五份文件，實機驗證屬第三階段。")
@@ -60,7 +61,7 @@ def _header(ctx: DynamicReportContext, title: str) -> list[str]:
     if ctx.study.cancelled:
         out += ["> **這次研究被取消**：沒跑到的情境與掃描點不在這份文件內，各案例的完成狀態見內文。", ""]
     if limited is not None:
-        out += [f"> **這份文件來自縮短的執行**：每個情境的模擬時間被限制在 {limited:g} 秒以內，數值不代表完整情境。", ""]
+        out += [f"> **這份文件來自縮短的執行**：每個情境的模擬時間被限制在 {plain(limited)} 秒以內，數值不代表完整情境。", ""]
     out += [table(["項目", "值"], [
         ["執行 ID", m.get("run_id", "")], ["產生時間（UTC）", m.get("created_utc", "")], ["程式版本（git commit）", m.get("git_commit", "")],
         ["動態模型版本", m.get("model_version", "")], ["第一階段模型版本", m.get("phase1_model_version", "")],
@@ -177,7 +178,7 @@ def calculation_guide(ctx: DynamicReportContext) -> str:
         out += ["> 本次執行沒有產生代表時間步的演算。", ""]
     else:
         out += [table(["項目", "值"], [["情境", info.get("scenario_id", "")], ["時間步索引", info.get("index", "")],
-                                    ["模擬時間", f"{info.get('time_s', 0):g} s"], ["時間步長", f"{info.get('dt_s', 0):g} s"],
+                                    ["模擬時間", f"{plain(info.get('time_s', 0))} s"], ["時間步長", f"{plain(info.get('dt_s', 0))} s"],
                                     ["積分法", info.get("method", "")], ["輸入指紋", info.get("fingerprint", "")],
                                     ["演算步驟數", len(ctx.step_trace.steps)]]), "",
                 "已知：本步開始的狀態、控制輸出與外界條件。未知：蒸發溫度、冷凝溫度（由兩條殘差求解），以及下一個時間點的狀態。"
@@ -212,11 +213,11 @@ def verification_report(ctx: DynamicReportContext) -> str:
             "也不是實機驗證；所有「獨立參考驗算」都由 AI 產生、待人工核對。", "",
             "## 2. 容許值（事前定義）", "",
             table(["類別", "容許值", "用在"], [
-                ["浮點", "相對 1e-9（溫度等絕對量用 1e-12）", "同一輸入的四則運算"],
-                ["共用核心一致性", f"相對 {D01_RELATIVE_TOLERANCE:g}", "DV01：動態模型對第一階段運轉點"],
+                ["浮點", "相對 1×10^-9（溫度等絕對量用 1×10^-12）", "同一輸入的四則運算"],
+                ["共用核心一致性", f"相對 {plain(D01_RELATIVE_TOLERANCE)}", "DV01：動態模型對第一階段運轉點"],
                 ["同一數值路徑", "逐位元相同", "DV02 快速／完整演算、DV10 零壓降"],
-                ["積分截斷", "絕對 1e-6 K（解析例）；步長減半差距比 ≤ 0.5；電能相對 1e-4", "DV03、DV04、DV12"],
-                ["物理殘差", "max(1 W, 1e-3·Q)", "換熱器能量殘差（與第一階段相同）"],
+                ["積分截斷", "絕對 0.000001 K（解析例）；步長減半差距比 ≤ 0.5；電能相對 0.0001", "DV03、DV04、DV12"],
+                ["物理殘差", "max(1 W, 0.001·Q)", "換熱器能量殘差（與第一階段相同）"],
                 ["條件式檢查", "0（成立＝1）", "事件順序、上下限、是否標示"],
                 ["量測不確定度", "不適用", "本階段沒有實機量測"]]), "",
             "## 3. 驗證矩陣摘要", "", _matrix_summary(ctx), "",
@@ -248,8 +249,8 @@ def verification_report(ctx: DynamicReportContext) -> str:
 
 def _event_row(run: ScenarioRun) -> list[Any]:
     codes = [e.code for e in run.result.events]
-    notes = "；".join(f"{k}（{v:g} s）" for k, v in sorted(run.result.notes.items(), key=lambda kv: -kv[1])[:4]) or "—"
-    return [run.run_id, TERMINATION_LABELS[run.result.termination], f"{run.result.valid_duration_s:g}", codes.count("start"),
+    notes = "；".join(f"{k}（{plain(v)} s）" for k, v in sorted(run.result.notes.items(), key=lambda kv: -kv[1])[:4]) or "—"
+    return [run.run_id, TERMINATION_LABELS[run.result.termination], f"{plain(run.result.valid_duration_s)}", codes.count("start"),
             codes.count("stop"), codes.count("limit_stop"), codes.count("limit_blocked"), codes.count("mode"), codes.count("no_valid_mode"),
             codes.count("fcu_on") + codes.count("fcu_off"), notes]
 
@@ -281,7 +282,7 @@ def performance_study(ctx: DynamicReportContext) -> str:
             out += [table(["變體", "第一階段變體", "量", "第一階段", "動態模型", "相對差", "結果"],
                           [[r["variant_id"], r["reference"], f"{r['label']}（{r['unit']}）", num(r["phase1"], 12), num(r["dynamic"], 12),
                             num(r["relative_difference"], 3), "一致" if r["passed"] else "不一致"] for r in o.consistency]), "",
-                    f"最大相對差 {worst:.3g}（容許值 {D01_RELATIVE_TOLERANCE:g}）。兩者共用同一個冷媒側函式，這是一致性檢查，不是獨立驗證。", ""]
+                    f"最大相對差 {plain(worst, 3)}（容許值 {plain(D01_RELATIVE_TOLERANCE)}）。兩者共用同一個冷媒側函式，這是一致性檢查，不是獨立驗證。", ""]
         runs = [(vid, o.runs[vid]) for vid in case.variant_ids if vid in o.runs]
         base = ctx.study.runs.get(case.baseline) if case.baseline else None
         listing = ([(case.baseline, base)] if base is not None else []) + runs
@@ -292,7 +293,7 @@ def performance_study(ctx: DynamicReportContext) -> str:
             out += [f"- **{vid} 未能執行**：{err}", ""]
         for vid, run in runs:
             if run.result.termination != COMPLETED:
-                out += [f"- **{vid} 未跑完**：{run.result.message}。上表數值只代表前 {run.result.valid_duration_s:g} 秒。", ""]
+                out += [f"- **{vid} 未跑完**：{run.result.message}。上表數值只代表前 {plain(run.result.valid_duration_s)} 秒。", ""]
         if case.case_id in ("D02", "D03", "D04", "D08"):
             for vid, _run in runs[:2]:
                 out += [_figure(ctx, f"ts_{vid}", f"{vid} 時間序列"), ""]
@@ -347,7 +348,7 @@ def _sweep_row(r: Mapping[str, Any], outcome: Any) -> list[Any]:
         return " → ".join(num(v, digits) for v in spans[key]["values"])
 
     return [r["rank"] or "—", f"{r['name']}（{r['target'][6:] if r['target'].startswith('param:') else r['target']}）",
-            " → ".join(f"{v:g}" for v in r["values"]) + f" {r['unit']}（現值 {num(r['base_value'], 5)}）", r["basis"], ends("cop_system_cooling"),
+            " → ".join(f"{plain(v)}" for v in r["values"]) + f" {r['unit']}（現值 {num(r['base_value'], 5)}）", r["basis"], ends("cop_system_cooling"),
             rel("cop_system_cooling"), rel("known_electric_kwh"), rel("cooling_kwh"), ends("starts", 3), " → ".join(str(x) for x in limits),
             "；".join(r["failures"]) or "—"]
 

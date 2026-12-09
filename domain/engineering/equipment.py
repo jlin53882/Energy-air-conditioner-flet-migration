@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import plain
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -120,7 +121,7 @@ def compressor_operating_point(
             low, high = spec.confirmed_frequency_hz
             within = low <= frequency_hz <= high
             if not within:
-                warnings.append(f"頻率 {frequency_hz:g} Hz 超出已確認範圍 {low:g}–{high:g} Hz：結果僅為研究情境，不代表可安全實機運轉")
+                warnings.append(f"頻率 {plain(frequency_hz)} Hz 超出已確認範圍 {plain(low)}–{plain(high)} Hz：結果僅為研究情境，不代表可安全實機運轉")
         else:
             warnings.append("壓縮機確認運轉頻率範圍未知：結果僅為研究情境")
         trace.note("壓縮機能量去向", "P_el − W_r 視為馬達／驅動／機械損失散至環境；冷媒側為絕熱壓縮。"
@@ -193,7 +194,7 @@ def phase_change_hx(
         dT_max = refrigerant_temperature_k - secondary_inlet_k
         label = f"冷凝器（{medium}側）"
     if dT_max <= 0:
-        raise ValueError(f"{label}：溫度方向錯誤（ΔT_max = {dT_max:.4g} K ≤ 0），無法傳熱。")
+        raise ValueError(f"{label}：溫度方向錯誤（ΔT_max = {plain(dT_max, 4)} K ≤ 0），無法傳熱。")
     with trace.group(f"{label} ε-NTU", "等溫相變側有效 UA；求熱量與出口溫度"):
         C = F.HX_CAP.evaluate(trace, title=f"{medium}側熱容量率", sources=sources, m_w=mass_flow_kg_s, cp=cp_j_kgk)
         ntu = F.HX_NTU.evaluate(trace, sources=sources, UA=ua_w_k, C_min=C)

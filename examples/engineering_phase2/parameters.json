@@ -449,7 +449,7 @@
    "si_value": 0.00024,
    "si_unit": "kg/s",
    "source_type": "E",
-   "source_locator": "PR #17 domain/heat_pump（39bbdb7） room.py：每人 2.4e-5 kg/s × 10 人（假設）",
+   "source_locator": "PR #17 domain/heat_pump（39bbdb7） room.py：每人 0.000024 kg/s × 10 人（假設）",
    "raw_value": "",
    "raw_unit": "",
    "applicable_condition": "",

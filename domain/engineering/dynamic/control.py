@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .plant import Controls, RefMode
+from domain.number_text import plain
 
 
 @dataclass(frozen=True)
@@ -264,7 +265,7 @@ class Supervisor:
                 self._started_at = t
                 # 啟動當下若超限，這次啟動要整個撤回：記下啟動事件的位置與啟動前的流路可用狀態
                 self._start_undo = (len(self.events), self.plate_evap_ok, self.evap_return_k)
-                self._event(t, "start", f"壓縮機啟動（{self.frequency_hz:g} Hz，{mode.value}）")
+                self._event(t, "start", f"壓縮機啟動（{plain(self.frequency_hz)} Hz，{mode.value}）")
             if self.on and mode is not None and mode is not self.mode:
                 self._event(t, "mode", f"冷媒流路 {self.mode.value} → {mode.value}")
                 self.mode = mode
