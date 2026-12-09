@@ -225,7 +225,8 @@ def _control_data(run: Any) -> dict[str, Any]:
     return {"events": [(e.time_s, e.code) for e in run.result.events], "dt": run.result.dt_s, "starts": run.result.starts,
             "on": list(c["compressor_on"]), "frequency": list(c["frequency_hz"]), "cold": list(c["cold_tank_k"]), "mode": list(c["mode"]),
             "min_off": cfg.min_off_s, "cold_on": cfg.cold_on_k, "cold_off": cfg.cold_off_k, "vfd_min": cfg.vfd_min_hz, "vfd_max": cfg.vfd_max_hz,
-            "rate": cfg.vfd_rate_hz_per_s, "target": cfg.vfd_target_k, "deadband": cfg.vfd_deadband_k}
+            "rate": cfg.vfd_rate_hz_per_s, "target": cfg.vfd_target_k, "deadband": cfg.vfd_deadband_k,
+            "kp": cfg.vfd_kp_hz_per_k, "ti": cfg.vfd_ti_s}
 
 
 def _row(vid: str, check: str, *, expected: float | None, model: float | None, unit: str, formula: str, inputs: Mapping[str, Any],
@@ -467,15 +468,29 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     first = [freq[int(t / vf["dt"])] for t, code in vf["events"] if code == "start"]
     add(_cond("DV14", "每次啟動都由最低頻率起步（無突跳）", bool(first) and all(f == vf["vfd_min"] for f in first),
               formula="f(t_start) = f_min", inputs={"啟動頻率": first}, method="事件時間對時間序列"))
-    # 抗飽和：飽和在上限後，誤差反號（冰水低於目標 − 死區）的下一個取樣頻率就離開上限
-    release = [(freq[i], freq[i + 1]) for i in range(len(freq) - 1) if von[i] and von[i + 1] and freq[i] == vf["vfd_max"]
-               and vf["cold"][i + 1] < vf["target"] - vf["deadband"]]
-    if release:
-        add(_cond("DV14", "抗飽和：誤差反號後下一個取樣即離開上限", all(b < a for a, b in release), formula="f_{k+1} < f_max",
-                  inputs={"樣本數": len(release)}, method="時間序列檢查"))
+    # 抗飽和：頻率飽和在上限的每一段，都要在誤差還沒反號（冰水仍高於目標 − 死區）時就離開上限，而且壓縮機仍在運轉。
+    # 積分項若在飽和期間繼續累積，會遠超過輸出範圍（見 inputs 的「若持續積分」），頻率會卡在上限直到壓縮機停機。
+    stops = {t for t, code in vf["events"] if code in ("limit_stop", "sensor_invalid")}
+    spans, begin = [], None
+    for i, (f, o) in enumerate(zip(freq, von)):
+        if o and f == vf["vfd_max"]:
+            begin = i if begin is None else begin
+        elif begin is not None:
+            if i - begin >= 2 and i * vf["dt"] not in stops:  # 至少連續兩個取樣才算飽和；被限制或感測失效打斷的不算
+                spans.append((begin, i))
+            begin = None
+    if spans:
+        exits = [vf["cold"][end] - vf["target"] for _, end in spans]
+        wound = [sum(max(vf["cold"][k] - vf["target"], 0.0) for k in range(a, b)) * vf["kp"] * vf["dt"] / vf["ti"] for a, b in spans]
+        add(_cond("DV14", "抗飽和：飽和在上限後，誤差還沒反號就離開上限",
+                  all(von[end] and e > -vf["deadband"] for (_, end), e in zip(spans, exits)),
+                  formula="離開上限時：壓縮機仍運轉且 T_cold − T_target > −死區",
+                  inputs={"飽和段數": len(spans), "離開上限時的誤差 K": exits, "若持續積分，積分項會到 Hz": wound,
+                          "輸出範圍 Hz": vf["vfd_max"] - vf["vfd_min"]}, method="時間序列檢查"))
     else:
-        add(_row("DV14", "抗飽和：誤差反號後下一個取樣即離開上限", expected=None, model=None, unit="1", formula="f_{k+1} < f_max", inputs={},
-                 method="時間序列檢查", independence=PENDING, reason="這個情境沒有出現「飽和在上限後誤差反號」的取樣；由單元測試覆蓋"))
+        add(_row("DV14", "抗飽和：飽和在上限後，誤差還沒反號就離開上限", expected=None, model=None, unit="1",
+                 formula="離開上限時：壓縮機仍運轉且 T_cold − T_target > −死區", inputs={}, method="時間序列檢查",
+                 independence=PENDING, reason="這個情境沒有出現頻率連續飽和在上限的時段；由單元測試覆蓋"))
     du = d["dual"]
     modes = [(t, code) for t, code in du["events"] if code == "mode"]
     changes = sum(1 for a, b, oa, ob in zip(du["mode"], du["mode"][1:], du["on"], du["on"][1:]) if a != b and oa and ob)

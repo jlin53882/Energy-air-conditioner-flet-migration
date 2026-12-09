@@ -368,3 +368,27 @@ def test_undefined_cop_and_unreached_setpoint_are_shown_in_words(dyn):
     assert "undefined" not in cop["note"] and "partial" not in cop["note"]
     shown = next(row for row in display.comparison_rows(cmp) if "COP" in row[0])
     assert "未定義" in shown
+
+
+# ---- 以類比機種運轉範圍取代歷史限制 ----
+
+def test_lift_limit_blocks_points_outside_the_envelope(dyn):
+    """冷凝溫度還在上限內，但冷凝與蒸發溫度差超過運轉範圍斜邊時，啟動不成立。"""
+    free = dyn.run(doc(room=False, control={"room_thermostat": False}))
+    lift = max(tc - te for tc, te in zip(free.result.columns["Tc_k"], free.result.columns["Te_k"]) if tc and te)
+    assert free.metrics.limit_events == 0 and free.scenario.control.limit_lift_k > lift
+    run = dyn.run(doc(room=False, control={"room_thermostat": False, "limit_lift_k": lift - 5.0}))
+    assert run.result.termination == "completed" and run.metrics.limit_events > 0
+    assert any("冷凝與蒸發溫度差" in e.message for e in run.result.events)
+    accepted = [tc - te for tc, te in zip(run.result.columns["Tc_k"], run.result.columns["Te_k"]) if tc and te]
+    assert all(x < lift - 5.0 for x in accepted)
+
+
+def test_limits_off_also_disables_the_lift_limit(dyn):
+    run = dyn.run(doc(room=False, limits=False, control={"room_thermostat": False}))
+    assert run.scenario.control.limit_lift_k is None and run.scenario.control.limit_condensing_k is None
+
+
+def test_historical_limit_variant_reproduces_the_old_setting(dyn, cases):
+    control = dyn.run({**find_variant(cases, "D10-TC60"), "duration_s": 60}).scenario.control
+    assert (control.limit_condensing_k, control.limit_lift_k, control.limit_discharge_k) == (333.15, None, 383.15)

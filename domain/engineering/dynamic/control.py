@@ -50,6 +50,7 @@ class ControlConfig:
     limit_discharge_k: float | None = None
     limit_condensing_k: float | None = None
     limit_freeze_k: float | None = None
+    limit_lift_k: float | None = None  # 冷凝溫度 − 蒸發溫度的上限（壓縮機運轉範圍的斜邊）
     # 水泵與負載
     cold_pump_hz: float = 60.0
     hot_pump_hz: float = 60.0
@@ -246,9 +247,14 @@ class Supervisor:
         self.last_update_s = t
         return self._outputs(fcu_on, hot_load_on)
 
-    def _limit(self, discharge_k: float | None, condensing_k: float | None, water_out_k: float | None) -> tuple[str | None, bool]:
+    def _limit(self, discharge_k: float | None, condensing_k: float | None, water_out_k: float | None,
+               evaporating_k: float | None = None) -> tuple[str | None, bool]:
         """超出模型限制的原因（沒有則 None）與是否為防凍限制。"""
         c = self.config
+        if (c.limit_lift_k is not None and _valid(condensing_k) and _valid(evaporating_k)
+                and condensing_k - evaporating_k >= c.limit_lift_k):
+            return (f"冷凝與蒸發溫度差 {condensing_k - evaporating_k:.1f} K（冷凝 {condensing_k - 273.15:.1f} °C、"
+                    f"蒸發 {evaporating_k - 273.15:.1f} °C）達模型限制"), False
         if c.limit_discharge_k is not None and _valid(discharge_k) and discharge_k >= c.limit_discharge_k:
             return f"排氣溫度 {discharge_k - 273.15:.1f} °C 達模型限制", False
         if c.limit_condensing_k is not None and _valid(condensing_k) and condensing_k >= c.limit_condensing_k:
@@ -275,7 +281,7 @@ class Supervisor:
             return None
         c = self.config
         water_out = values.get("T_evap_water_out_k") if values.get("Te_k") is not None else None
-        reason, freeze = self._limit(values.get("T_discharge_k"), values.get("Tc_k"), water_out)
+        reason, freeze = self._limit(values.get("T_discharge_k"), values.get("Tc_k"), water_out, values.get("Te_k"))
         if reason is None:
             return None
         if freeze and self.mode is RefMode.DUAL and c.service != "cooling" and self.plate_cond_ok:
@@ -303,7 +309,7 @@ class Supervisor:
 
 運轉中途無解不在此處理：那是求解失敗，模擬就此終止。"""
         c = self.config
-        limited = any(x is not None for x in (c.limit_discharge_k, c.limit_condensing_k, c.limit_freeze_k))
+        limited = any(x is not None for x in (c.limit_discharge_k, c.limit_condensing_k, c.limit_freeze_k, c.limit_lift_k))
         if not (limited and self.on and self._started_at == t and self._held is not None):
             return None
         self.on = False

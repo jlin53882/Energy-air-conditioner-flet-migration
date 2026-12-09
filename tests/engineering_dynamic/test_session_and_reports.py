@@ -159,7 +159,11 @@ def test_verification_matrix_covers_dv01_to_dv18(verification_rows):
     assert ids == {f"DV{i:02d}" for i in range(1, 19)} == set(verification.ITEMS)
     assert not [f"{r.verification_id} {r.item}" for r in verification_rows if r.status == "fail"]
     pending = {r.verification_id for r in verification_rows if r.status == "pending"}
-    assert pending <= {"DV11", "DV14"}  # 存量未耦合；抗飽和該情境沒有飽和樣本時不硬判通過
+    assert pending == {"DV11"}  # 只剩冷媒存量未耦合；抗飽和已由飽和段的離開條件驗證
+    anti = [r for r in verification_rows if r.verification_id == "DV14" and "抗飽和" in r.check]
+    assert len(anti) == 1 and anti[0].status == "pass" and anti[0].known_inputs["飽和段數"] >= 1
+    # 若積分項在飽和期間持續累積，會遠超過輸出範圍：這個檢查才分辨得出有沒有抗飽和
+    assert max(anti[0].known_inputs["若持續積分，積分項會到 Hz"]) > anti[0].known_inputs["輸出範圍 Hz"]
     assert all(r.model is not None for r in verification_rows if r.status == "pass")
 
 
