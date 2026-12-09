@@ -33,6 +33,10 @@ STATE_RANGE_K = {"cold_tank_k": (273.65, 313.15), "hot_tank_k": (278.15, 353.15)
 # 功率項：欄位 → 顯示名稱。值為 None 的時間步記為「未知時段」，該項整段能量即為未知（不以 0 代替）。
 POWER_TERMS = {"P_comp_el_w": "壓縮機（含驅動）", "P_cold_pump_w": "冰水泵", "P_hot_pump_w": "熱水泵",
                "P_fcu_fan_w": "FCU 風機", "P_outdoor_fan_w": "室外風機", "P_other_w": "其他用電"}
+# 時間步數與步長的範圍：時間表切換點的比對容許 1e-9 的相對誤差（見 Schedule.at）；限制步數與步長後，
+# 這個容差最多是步長的千分之一，不會把相鄰時間步當成同一個時間點。
+MAX_STEPS = 1_000_000
+MIN_DT_S = 1e-6
 _NOTE_VALUE = re.compile(r"(蒸發溫度|出水|頻率) -?\d+(?:\.\d+)? (°C|Hz)")
 HEAT_TERMS = ("Q_cool_useful_w", "Q_heat_useful_w", "Q_fcu_sensible_w", "Q_fcu_latent_w", "Q_e_water_w", "Q_c_water_w",
               "Q_outdoor_reject_w", "Q_outdoor_source_w", "Q_cold_pump_heat_w", "Q_hot_pump_heat_w", "Q_cold_tank_ambient_w",
@@ -57,7 +61,8 @@ class Schedule:
 
 階梯型在切換點預設回傳切換後的值（右極限）；``left=True`` 回傳切換前的值（左極限），供一個時間步的
 「步末」評估使用：切換點落在步末時，這一步整段都還是切換前的值。線性型連續，兩者相同。
-切換點的比對容許 1e-9 的相對誤差（時間由步數乘步長得到，會有浮點誤差）。"""
+切換點的比對容許 1e-9 的相對誤差（時間由步數乘步長得到，會有浮點誤差）；模擬限制了步數與步長
+（MAX_STEPS、MIN_DT_S），這個容差最多是步長的千分之一。"""
         pts = self.points
         if t <= pts[0][0]:
             return pts[0][1]
@@ -219,6 +224,8 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
     steps = int(round(scn.duration_s / scn.dt_s))
     if abs(steps * scn.dt_s - scn.duration_s) > 1e-9 * scn.duration_s:
         raise ValueError("模擬時間必須是步長的整數倍。")
+    if steps > MAX_STEPS or scn.dt_s < MIN_DT_S:
+        raise ValueError(f"時間步數不可超過 {MAX_STEPS:g}、步長不可小於 {MIN_DT_S:g} s。")
     started = _time.perf_counter()
     fast = NullTrace()
     props = properties.with_trace(fast)

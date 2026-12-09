@@ -82,6 +82,7 @@ _BASE = (
     _c("cop_cycle", "瞬時循環 COP", "1", "Q_e,cycle ÷ W_r；停機時未定義"),
     _c("cop_system_cooling", "瞬時系統冷房 COP", "1", "FCU 全熱 ÷ 已知電功率；有未知功率項時為部分邊界"),
     _c("P_known_w", "已知電功率合計", "W", "不含未知項", "power"),
+    _c("end_sample", "期末取樣", "1", "1＝最後一列：控制欄位是控制器在終點做的決定，之後沒有已接受的時間步，不計入整段指標", "control"),
 )
 _HEAT_LABELS = {
     "Q_cool_useful_w": ("有效冷量", "FCU 自空氣移除的熱"), "Q_heat_useful_w": ("有效熱量", "熱水負載取走的熱；排到室外的熱不計"),

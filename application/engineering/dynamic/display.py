@@ -249,7 +249,8 @@ def service_rows(run: ScenarioRun) -> list[list[str]]:
 def control_rows(run: ScenarioRun) -> list[list[str]]:
     """控制行為摘要。"""
     m, cols = run.metrics, run.result.columns
-    freq = [f for f, on in zip(cols["frequency_hz"], cols["compressor_on"]) if on and f is not None]
+    steps = run.result.steps  # 不含最後一列的期末取樣
+    freq = [f for f, on in zip(cols["frequency_hz"][:steps], cols["compressor_on"][:steps]) if on and f is not None]
     codes: dict[str, int] = {}
     for e in run.result.events:
         codes[e.code] = codes.get(e.code, 0) + 1

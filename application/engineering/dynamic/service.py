@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from domain.engineering.dynamic.control import ENVELOPE_NOTES
 from domain.engineering.dynamic.energy import PeriodMetrics, as_dict, comparable, period_metrics
 from domain.engineering.dynamic.simulate import (
     COMPLETED,
@@ -160,7 +161,7 @@ class DynamicService:
         except (ValueError, ArithmeticError, LookupError) as exc:
             # 公式定義域、除以零等：屬於這個情境的輸入不合理，回報為情境錯誤（掃描與案例研究會保留原因、繼續其他點）
             raise ScenarioError(f"情境 {doc.get('scenario_id', '?')} 無法計算：{exc}") from exc
-        metrics = period_metrics(result, scn.plant, setpoint_k=_setpoint(doc, scn))
+        metrics = period_metrics(result, scn.plant, setpoint_k=_setpoint(doc, scn), band_k=scn.control.room_band_k)
         return ScenarioRun(doc, scn, reg, result, metrics, scenario_fingerprint(self.parameters, doc))
 
     def replay(self, run: ScenarioRun, index: int) -> tuple[CalculationTrace, dict[str, Any]]:
@@ -171,7 +172,8 @@ class DynamicService:
     def metrics_trace(self, run: ScenarioRun) -> tuple[CalculationTrace, PeriodMetrics]:
         """整段指標的演算紀錄（整段 COP、儲能變化）。"""
         trace = CalculationTrace(f"{run.run_id}-PERIOD")
-        return trace, period_metrics(run.result, run.scenario.plant, trace, setpoint_k=_setpoint(run.doc, run.scenario))
+        return trace, period_metrics(run.result, run.scenario.plant, trace, setpoint_k=_setpoint(run.doc, run.scenario),
+                                     band_k=run.scenario.control.room_band_k)
 
     def sweep(self, base_doc: Mapping[str, Any], target: str, values: Sequence[float], *,
               progress: Callable[[int, int], None] | None = None, cancelled: Callable[[], bool] | None = None) -> list[SweepPoint]:
@@ -278,7 +280,7 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     if fa or fb:
         which = "兩方" if fa and fb else ("基準" if fa else "方案")
         disclosures.append(f"{which}的 FCU 風機功率未知：室溫、達設定時間與未滿足度時是在風機熱為 0 的假設下算出，"
-                           "實際室溫會略高、壓縮機運轉時間會略長")
+                           "其他假設不變時，納入風機熱可能提高室溫並改變運轉時間；影響幅度要用情境（D06-FAN125）或量測評估")
         if bool(fa) != bool(fb):
             ok = False
             reasons.append("FCU 風機熱的處理不同（一方未知按 0 計算，一方有給值）")
@@ -297,24 +299,41 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
         if seconds > 0:
             disclosures.append(f"{tag}有 {seconds:g} s 運轉在已確認的壓縮機頻率範圍之外（探索情境）："
                                "結果建立在效率不隨頻率改變的假設上，不是設備允許的運轉策略")
+    for run, tag in ((base, "基準"), (other, "方案")):
+        outside = {k: v for k, v in run.result.notes.items() if k in ENVELOPE_NOTES.values()}
+        if outside:
+            detail = "；".join(f"{k} {v:g} s" for k, v in outside.items())
+            disclosures.append(f"{tag}有運轉點在類比壓縮機運轉範圍圖之外：{detail}"
+                               "（每一步步初取樣的累計，各項可能重疊，不可相加；這些邊界只標示、不停機）")
     return Comparison(base.run_id, other.run_id, ok, tuple(dict.fromkeys(reasons)), tuple(rows), tuple(disclosures))
+
+
+def _with_end_sample(cols: dict[str, list[Any]]) -> dict[str, list[Any]]:
+    """匯出用：加上 end_sample 欄（最後一列為 1）。單獨拿 CSV 的人靠它分辨期末取樣，不必另外讀說明。"""
+    n = len(cols.get("time_s", []))
+    out = type(cols)(cols)
+    out["end_sample"] = [0] * (n - 1) + [1] if n else []
+    return out
 
 
 def timeseries_document(run: ScenarioRun) -> dict[str, Any]:
     """時間序列 JSON 文件（完整精度；含欄位單位、時間基準、缺值語意、指紋與完整性）。"""
-    cols = derive(run.result.columns)
+    cols = _with_end_sample(derive(run.result.columns))
+    r = run.result
     return {
         "schema_version": TIMESERIES_SCHEMA_VERSION, "scenario_id": run.run_id, "model_version": run.model_version,
         "input_fingerprint": run.fingerprint, "created_utc": run.created_utc, "time_basis": TIME_BASIS,
         "missing_semantics": MISSING_SEMANTICS, "termination": run.result.termination, "message": run.result.message,
         "valid_duration_s": run.result.valid_duration_s, "requested_duration_s": run.result.requested_duration_s,
-        "dt_s": run.result.dt_s, "method": run.result.method, "columns": schema(list(cols)), "data": cols,
+        "dt_s": run.result.dt_s, "method": run.result.method,
+        "end_events": [{"time_s": e.time_s, "code": e.code, "message": e.message} for e in r.end_events],
+        "columns": schema(list(cols)), "data": cols,
     }
 
 
 def timeseries_csv(run: ScenarioRun) -> str:
     """時間序列 CSV：第一列欄位鍵、第二列單位、其後為完整精度資料；未知為空欄。"""
-    cols = derive(run.result.columns)
+    cols = _with_end_sample(derive(run.result.columns))
     keys = list(cols)
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")

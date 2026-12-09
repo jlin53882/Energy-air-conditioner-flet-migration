@@ -34,7 +34,7 @@ from . import moist_air as psy
 from .wet_coil import CoilParameters, coil_performance, invariant_violations
 
 MODEL_ID = "DYN2.QS"
-MODEL_VERSION = "2.2.1"  # 2.2.1：合入 2.1.1（階梯時間表步末取左極限、終點事件不計入整段）並修正限制與替代流路的順序；2.2.0：新增冷凝與蒸發溫度差限制
+MODEL_VERSION = "2.2.2"  # 2.2.2：合入 2.1.2（室溫帶寬、期末取樣不計入峰值）；2.2.1：限制與替代流路的順序；2.2.0：新增冷凝與蒸發溫度差限制
 
 
 class RefMode(str, Enum):

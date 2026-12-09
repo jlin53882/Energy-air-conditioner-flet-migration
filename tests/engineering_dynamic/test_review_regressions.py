@@ -617,3 +617,72 @@ def test_anti_windup_replay_tells_the_two_controllers_apart():
     assert _replay_pi(broken, 1, 21)["mismatch"] > 1.0
     # 找不到這段運轉的啟動點（紀錄不是由最低頻率起步）
     assert _replay_pi({**strong, "frequency": [45.0, *strong["frequency"][1:]]}, 1, 21) is None
+
+# ---- 外部審查（Codex）第 4 輪：複核 ----
+def test_service_metrics_use_the_configured_room_band(dyn):
+    narrow = dyn.run(doc(duration_s=600, control={"room_thermostat": True, "room_band_k": 0.5}))
+    wide = dyn.run(doc(duration_s=600, control={"room_thermostat": True, "room_band_k": 3.0}))
+    temps, sp = wide.result.columns["room_k"], wide.metrics.service["setpoint_k"]
+    expected = sum(max(0.0, t - (sp + 3.0)) * 30 for t in temps[:-1]) / 3600
+    assert wide.metrics.service["over_band_k_h"] == pytest.approx(expected, rel=1e-12)
+    assert wide.metrics.service["over_band_k_h"] < narrow.metrics.service["over_band_k_h"]
+    _, traced = dyn.metrics_trace(wide)
+    assert traced.service == wide.metrics.service
+
+
+def test_end_sample_is_not_in_period_peak_or_frequency_range(dyn):
+    run = dyn.run(doc(), cancelled=lambda: True)  # 第一個時間點之後立刻取消：只有期末取樣
+    assert run.result.valid_duration_s == 0 and run.result.columns["compressor_on"][-1]
+    assert run.metrics.starts == 0 and run.metrics.peak_known_power_w is None
+    rows = {r[0]: r[1] for r in display.control_rows(run)}
+    assert rows["運轉頻率範圍"] == "未運轉"
+    # 匯出：最後一列有 end_sample 標記，JSON 帶期末事件
+    lines = timeseries_csv(run).splitlines()
+    keys = lines[0].split(",")
+    assert lines[-1].split(",")[keys.index("end_sample")] == "1"
+    from application.engineering.dynamic.service import timeseries_document
+    document = timeseries_document(run)
+    assert document["end_events"][0]["code"] == "start" and document["data"]["end_sample"] == [1]
+
+
+def test_adjacent_time_steps_are_not_merged_by_the_switch_tolerance(dyn):
+    from domain.engineering.dynamic.simulate import MAX_STEPS, MIN_DT_S, Schedule
+    # 步數與步長的範圍內：容差最多是步長的千分之一，切換後的下一步一定讀到新值
+    for dt, t1 in ((MIN_DT_S, 3 * MIN_DT_S), (1.0, 999_999.0), (30.0, 10800.0)):
+        s = Schedule(((0.0, 0.0), (t1, 1.0)), "step")
+        assert s.at(t1, left=True) == 0.0 and s.at(t1 + dt, left=True) == 1.0 and s.at(t1 - dt) == 0.0 and s.at(t1) == 1.0
+    with pytest.raises(ScenarioError, match="時間步數"):
+        dyn.run(doc(duration_s=1.0, dt_s=MIN_DT_S / 10))
+    with pytest.raises(ScenarioError, match="時間步數"):
+        dyn.run(doc(duration_s=(MAX_STEPS + 1) * 1.0, dt_s=1.0))
+
+
+def test_envelope_notes_reach_the_comparison(dyn):
+    from domain.engineering.dynamic.control import ENVELOPE_NOTES
+    base = dyn.run(doc(room=False, duration_s=300, control={"room_thermostat": False}))
+    tight = dyn.run(doc(room=False, duration_s=300, control={"room_thermostat": False, "envelope_te_max_k": 270.0}))
+    assert ENVELOPE_NOTES["te_max"] in tight.result.notes
+    cmp = compare(base, tight)
+    assert any("類比壓縮機運轉範圍圖" in d and "方案" in d for d in cmp.disclosures)
+    assert not any("類比壓縮機運轉範圍圖" in d for d in compare(base, base).disclosures)
+
+
+def test_anti_windup_replay_reports_earlier_divergence_of_the_control_case():
+    from application.engineering.dynamic.verification import _replay_pi
+    cold = [280.0, 284.0, 284.0, 280.6, 284.0, 284.0, 284.0, 281.0]
+    vf = _vf(cold, [30.0, 60.0, 60.0, 54.0, 60.0, 60.0, 60.0, 58.0], kp=40.0, ti=5.0)
+    # 用模型的 PI 產生紀錄，讓重放對得上
+    integral, out = 0.0, [30.0]
+    for k in range(1, len(cold)):
+        e = cold[k] - 280.0
+        raw = 30.0 + 40.0 * e + integral
+        if not ((raw >= 60 and e > 0) or (raw <= 30 and e < 0)):
+            integral += 40.0 * e / 5.0
+            raw = 30.0 + 40.0 * e + integral
+        out.append(min(60.0, max(30.0, raw)))
+    vf["frequency"] = out
+    assert out[3] < 60.0 and out[4] == 60.0  # 第一段飽和後離開，再進入第二段
+    r = _replay_pi(vf, 4, 7)
+    assert r["mismatch"] == 0.0 and r["windup_hz"] == 60.0
+    assert r["earlier_divergence_hz"] > 1.0  # 對照在第二段之前（第 3 個取樣）就已經和紀錄不同
+    assert _replay_pi(vf, 1, 3)["earlier_divergence_hz"] == 0.0

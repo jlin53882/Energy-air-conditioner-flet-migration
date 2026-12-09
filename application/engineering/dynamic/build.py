@@ -29,7 +29,7 @@ from domain.engineering.dynamic.plant import (
     RoomSpec,
     State,
 )
-from domain.engineering.dynamic.simulate import STATE_RANGE_K, Scenario, Schedule
+from domain.engineering.dynamic.simulate import MAX_STEPS, MIN_DT_S, STATE_RANGE_K, Scenario, Schedule
 from domain.engineering.dynamic.wet_coil import CoilParameters
 from domain.engineering.equipment import CompressorSpec
 from domain.engineering.parameters import Parameter, ParameterRegistry, SourceType
@@ -278,6 +278,8 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
         raise ScenarioError("步長與模擬時間必須是有限的正數。")
     if abs(round(duration / dt) * dt - duration) > 1e-9 * duration:
         raise ScenarioError("模擬時間必須是步長的整數倍。")
+    if round(duration / dt) > MAX_STEPS or dt < MIN_DT_S:
+        raise ScenarioError(f"時間步數不可超過 {MAX_STEPS:g}、步長不可小於 {MIN_DT_S:g} s。")
     if doc.get("method", "heun") not in ("heun", "euler"):
         raise ScenarioError(f"不支援的積分法：{doc.get('method')}")
     reg = ParameterRegistry.from_dict({"schema_version": parameters["schema_version"], "case_kind": parameters["case_kind"],

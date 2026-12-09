@@ -220,7 +220,8 @@ def collect(service: DynamicService, cases: list[CaseDef], phase1: Mapping[str, 
 
 
 def _control_data(run: Any) -> dict[str, Any]:
-    c = run.result.columns
+    n = run.result.steps  # 整段檢查不含最後一列的期末取樣（終點的控制決定，事件另列於 end_events）
+    c = {key: run.result.columns[key][:n] for key in ("compressor_on", "frequency_hz", "cold_tank_k", "mode")}
     cfg = run.scenario.control
     return {"events": [(e.time_s, e.code) for e in run.result.events], "dt": run.result.dt_s, "starts": run.result.starts,
             "on": list(c["compressor_on"]), "frequency": list(c["frequency_hz"]), "cold": list(c["cold_tank_k"]), "mode": list(c["mode"]),
@@ -233,7 +234,11 @@ def _replay_pi(vf: Mapping[str, Any], begin: int, end: int) -> dict[str, float] 
     """由同一次啟動重放到飽和段結束（索引 end：第一個離開上限的取樣）。
 
 兩個控制器吃同一段紀錄的冰水桶溫度：模型的 PI（飽和時停止積分）與對照（飽和時照樣積分）。啟動那個取樣由最低頻率
-起步、積分項為 0（與控制器相同）。找不到這段運轉的啟動點時回傳 None。"""
+起步、積分項為 0（與控制器相同）。找不到這段運轉的啟動點時回傳 None。
+
+這是**開迴路**對照：兩個控制器吃的是同一段紀錄的水溫，而那段水溫是模型的 PI 造成的。對照控制器的輸出一旦和
+紀錄不同（earlier_divergence_hz > 0），真實的閉迴路水溫就會不同，所以它只能說明「給定這段水溫，持續積分的
+控制器會卡在上限」，不能說明閉迴路下一定如此。"""
     on, cold, freq = vf["on"], vf["cold"], vf["frequency"]
     start = begin
     while start > 0 and on[start - 1]:
@@ -242,7 +247,7 @@ def _replay_pi(vf: Mapping[str, Any], begin: int, end: int) -> dict[str, float] 
         return None
     lo, hi, kp, ti, dt = vf["vfd_min"], vf["vfd_max"], vf["kp"], vf["ti"], vf["dt"]
     out = {}
-    mismatch = 0.0
+    mismatch = earlier = 0.0  # earlier：對照控制器在這個飽和段開始之前，輸出與紀錄的最大差
     for anti_windup in (True, False):
         f, integral = lo, 0.0
         for k in range(start + 1, end + 1):
@@ -258,8 +263,11 @@ def _replay_pi(vf: Mapping[str, Any], begin: int, end: int) -> dict[str, float] 
             f = min(f + step, max(f - step, min(hi, max(lo, raw))))
             if anti_windup:
                 mismatch = max(mismatch, abs(f - freq[k]))
+            elif k < begin:
+                earlier = max(earlier, abs(f - freq[k]))
         out[anti_windup] = (f, integral)
-    return {"mismatch": mismatch, "exit_error": cold[end] - vf["target"], "windup_hz": out[False][0], "windup_integral": out[False][1]}
+    return {"mismatch": mismatch, "exit_error": cold[end] - vf["target"], "windup_hz": out[False][0], "windup_integral": out[False][1],
+            "earlier_divergence_hz": earlier}
 
 
 def _row(vid: str, check: str, *, expected: float | None, model: float | None, unit: str, formula: str, inputs: Mapping[str, Any],
@@ -270,9 +278,9 @@ def _row(vid: str, check: str, *, expected: float | None, model: float | None, u
 
 
 def _cond(vid: str, check: str, ok: bool, *, formula: str, inputs: Mapping[str, Any], method: str, vtype: str = "流程",
-          independence: str = AI_REFERENCE) -> VerificationRow:
+          independence: str = AI_REFERENCE, assumptions: str = "") -> VerificationRow:
     return _row(vid, check, expected=1.0, model=1.0 if ok else 0.0, unit="1", formula=formula, inputs=inputs, method=method,
-                tol_abs=0.0, tol_rel=None, tol_basis=CONDITION, vtype=vtype, independence=independence)
+                assumptions=assumptions, tol_abs=0.0, tol_rel=None, tol_basis=CONDITION, vtype=vtype, independence=independence)
 
 
 def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
@@ -482,8 +490,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     add(_cond("DV13", "啟動時冰水桶 ≥ 啟動溫度、一般停機時 ≤ 停機溫度", start_ok and stop_ok,
               formula="T_cold(t_start) ≥ T_on；T_cold(t_stop) ≤ T_off", inputs={"T_on": fx["cold_on"], "T_off": fx["cold_off"]},
               method="事件時間對時間序列"))
-    # 最後一列是期末取樣：那個時間點的啟動之後沒有已接受的時間步，不計入啟動次數，所以上升緣不看最後一列
-    edges = sum(1 for a, b in zip([False, *on[:-1]], on[:-1]) if b and not a)
+    edges = sum(1 for a, b in zip([False, *on], on) if b and not a)  # on 已不含最後一列的期末取樣
     add(_row("DV13", "啟動次數 = 時間序列的上升緣數 = 啟動事件數", expected=float(edges), model=float(fx["starts"]), unit="次",
              formula="計數", inputs={"啟動事件數": len(starts)}, method="三種計數互相比對", tol_abs=0.0, tol_rel=None,
              tol_basis="整數計數"))
@@ -506,7 +513,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     # 所以用同一段紀錄的冰水桶溫度重放兩個控制器：(a) 模型的 PI（飽和時停止積分）、(b) 對照（飽和時照樣積分）。
     # 通過要同時成立：重放 (a) 與紀錄的頻率逐點相同、紀錄在誤差還沒反號時離開上限、對照 (b) 這時還卡在上限。
     # (b) 也離開了上限表示這個情境分辨不出來，列為待驗證，不算通過。
-    check = "抗飽和：飽和在上限後及時離開，而且不做抗飽和的對照控制器這時還卡在上限"
+    check = "抗飽和（開迴路對照）：飽和在上限後及時離開，而且不做抗飽和的對照控制器吃同一段水溫時還卡在上限"
     formula = "重放 PI（條件積分）= 紀錄；離開上限時 T_cold − T_target > −死區；對照（持續積分）仍 = f_max"
     stops = {t for t, code in vf["events"] if code in ("limit_stop", "sensor_invalid")}
     spans, begin = [], None
@@ -524,7 +531,8 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     if replays:
         inputs = {"飽和段數": len(replays), "重放與紀錄的最大頻率差 Hz": max(r["mismatch"] for r in replays),
                   "離開上限時的誤差 K": [r["exit_error"] for r in replays], "離開上限時對照控制器的頻率 Hz": [r["windup_hz"] for r in replays],
-                  "對照控制器的積分項 Hz": [r["windup_integral"] for r in replays], "上限 Hz": vf["vfd_max"]}
+                  "對照控制器的積分項 Hz": [r["windup_integral"] for r in replays], "上限 Hz": vf["vfd_max"],
+                  "對照在該段之前與紀錄的最大差 Hz": [r["earlier_divergence_hz"] for r in replays]}
         faithful = all(r["mismatch"] <= 1e-9 for r in replays)
         left_in_time = all(r["exit_error"] > -vf["deadband"] for r in replays)
         discriminating = all(r["windup_hz"] == vf["vfd_max"] for r in replays)
@@ -533,7 +541,8 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
                      independence=PENDING, reason="不做抗飽和的對照控制器在這個情境也離開了上限：這個情境分辨不出抗飽和有沒有作用"))
         else:
             add(_cond("DV14", check, faithful and left_in_time and discriminating, formula=formula, inputs=inputs,
-                      method="以紀錄的水溫重放兩個控制器"))
+                      method="以紀錄的水溫重放兩個控制器",
+                      assumptions="開迴路對照：兩個控制器吃同一段紀錄的水溫；對照在該段之前若已與紀錄不同，閉迴路下的水溫會不一樣"))
     else:
         add(_row("DV14", check, expected=None, model=None, unit="1", formula=formula, inputs={}, method="以紀錄的水溫重放兩個控制器",
                  independence=PENDING, reason="這個情境沒有可重放的飽和段（沒有連續飽和在上限後仍運轉的時段，或取樣設定不支援重放）；由單元測試覆蓋"))
