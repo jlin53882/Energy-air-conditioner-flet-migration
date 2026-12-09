@@ -77,7 +77,7 @@ class VerificationRow:
 
 def _row(vid: str, case_id: str, check: str, *, expected: float | None, model: float | None, unit: str,
          formula: str, inputs: Mapping[str, Any], method: str, assumptions: str = "", tol_abs: float | None = None,
-         tol_rel: float | None = 1e-9, tol_basis: str = "同一輸入的浮點運算（相對 1×10^-9）", vtype: str = "數學",
+         tol_rel: float | None = 1e-9, tol_basis: str = "同一輸入的浮點運算（相對十億分之一）", vtype: str = "數學",
          independence: str = AI_REFERENCE, reason: str = "") -> VerificationRow:
     """建立並評估一列。"""
     return VerificationRow(vid, case_id, ITEMS[vid], check, formula, dict(inputs), assumptions, method, expected, model, unit,
@@ -133,7 +133,7 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
                  tol_rel=None, tol_basis="相對 Q_c 的 0.000001", vtype="物理"),
             _row("V10", "C01-D", "等焓節流 h4 = h3", expected=h3, model=h4, unit="J/kg", formula="節流絕熱、無功、動能忽略",
                  inputs={"h3": h3}, method="焓守恆", assumptions="模型以 (P_e, h3) 求狀態 4；比較 CoolProp 回算焓", tol_rel=1e-7,
-                 tol_basis="CoolProp (P,H) 狀態回算的焓一致性 1×10^-7", vtype="物理"),
+                 tol_basis="CoolProp (P,H) 狀態回算的焓一致性（千萬分之一）", vtype="物理"),
         ]
     # ---------------- V04/V05 壓縮機、V09 換熱器、V10、V11、V12（C02）
     if c02 is not None and "compressor" in c02.raw:

@@ -22,7 +22,7 @@ from domain.engineering.parameters import SOURCE_LABELS
 from domain.engineering.trace import CalculationTrace
 
 from .markdown import c, num, render_trace, table
-from domain.number_text import plain
+from domain.number_text import plain, ratio
 
 DISCLAIMER = ("本階段為理論與情境研究，不是性能認證，也不是實機節能量。所有比較都是「同一模型、同一假設」下的差異；"
               "設備參數的來源與可信度見第五份文件，實機驗證屬第三階段。")
@@ -213,8 +213,8 @@ def verification_report(ctx: DynamicReportContext) -> str:
             "也不是實機驗證；所有「獨立參考驗算」都由 AI 產生、待人工核對。", "",
             "## 2. 容許值（事前定義）", "",
             table(["類別", "容許值", "用在"], [
-                ["浮點", "相對 1×10^-9（溫度等絕對量用 1×10^-12）", "同一輸入的四則運算"],
-                ["共用核心一致性", f"相對 {plain(D01_RELATIVE_TOLERANCE)}", "DV01：動態模型對第一階段運轉點"],
+                ["浮點", "相對十億分之一（溫度等絕對量用兆分之一）", "同一輸入的四則運算"],
+                ["共用核心一致性", f"相對{ratio(D01_RELATIVE_TOLERANCE)}", "DV01：動態模型對第一階段運轉點"],
                 ["同一數值路徑", "逐位元相同", "DV02 快速／完整演算、DV10 零壓降"],
                 ["積分截斷", "絕對 0.000001 K（解析例）；步長減半差距比 ≤ 0.5；電能相對 0.0001", "DV03、DV04、DV12"],
                 ["物理殘差", "max(1 W, 0.001·Q)", "換熱器能量殘差（與第一階段相同）"],

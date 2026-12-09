@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals, plain, ratio
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -578,7 +578,7 @@ def verification_learning(row: Any, manual: Mapping[str, Any] | None = None) -> 
 回傳：
     [(面向, 說明)]，共 16 列。"""
     purpose, concept = VERIFICATION_PURPOSE.get(row.verification_id, (row.item, "（此項目沒有登錄的概念說明）"))
-    known = "、".join(f"{k} = {plain(v, 6)}" if _ok(v) else f"{k} = {v}" for k, v in (row.known_inputs or {}).items()) or "—"
+    known = "、".join(f"{k} {equals(v, 6)}" if _ok(v) else f"{k} = {v}" for k, v in (row.known_inputs or {}).items()) or "—"
 
     def num(x: Any) -> str:
         return f"{plain(x, 8)}" if _ok(x) else "—"
@@ -586,7 +586,7 @@ def verification_learning(row: Any, manual: Mapping[str, Any] | None = None) -> 
     if row.tolerance_abs is not None:
         tol.append(f"絕對 {plain(row.tolerance_abs, 3)}")
     if row.tolerance_rel is not None:
-        tol.append(f"相對 {plain(row.tolerance_rel, 3)}")
+        tol.append(f"相對{ratio(row.tolerance_rel, 3)}")
     err = (f"絕對誤差 {num(row.abs_error)}、相對誤差 {num(row.rel_error)}；容許值 {('、'.join(tol)) or '—'}（{row.tolerance_basis or '—'}）")
     m = dict(manual or {})
     manual_text = (f"{m.get('status', '未核對')}" + (f"（{m.get('reviewer', '')}，{m.get('date', '')}，{m.get('method', '')}）" if m.get("reviewer") else "")

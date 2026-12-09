@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals, plain
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -128,7 +128,7 @@ def dual_effect_cop(*, cooling_useful_w: float | None, heating_useful_w: float |
     elif not (math.isfinite(cooling_useful_w) and math.isfinite(heating_useful_w)):
         reason = f"有效冷量或熱量非有限值（Q_cool = {cooling_useful_w!r}、Q_heat = {heating_useful_w!r}）"
     elif cooling_useful_w <= 0.0 or heating_useful_w <= 0.0:
-        reason = (f"有效冷量與熱量都必須為正（Q_cool = {plain(cooling_useful_w)} W、Q_heat = {plain(heating_useful_w)} W）；"
+        reason = (f"有效冷量與熱量都必須為正（Q_cool {equals(cooling_useful_w)} W、Q_heat {equals(heating_useful_w)} W）；"
                   "零或負負載不構成雙效利用")
     if reason is not None:
         statement = f"雙效 COP 不適用：{reason}"

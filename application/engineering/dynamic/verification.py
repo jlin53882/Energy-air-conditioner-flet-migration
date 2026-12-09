@@ -39,7 +39,7 @@ ITEMS = {
     "DV16": "失敗、取消、未知功率及部分結果", "DV17": "情境比較邊界、初末儲能及服務公平性",
     "DV18": "存檔、重現、來源、快照及人工驗證版本",
 }
-FLOAT = "同一輸入的浮點運算（相對 1×10^-9）"
+FLOAT = "同一輸入的浮點運算（相對十億分之一）"
 CONDITION = "條件式檢查：1＝成立（容許值 0）"
 CASE = "DV"
 # 與濕空氣式相同的常數（獨立寫出，不匯入模型模組）
@@ -294,7 +294,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
             add(_row("DV01", f"{vid} 對 {ref_id}：{label}", expected=None if ref is None else ref.get(ref_key), model=d["d01"][vid][key],
                      unit=unit, formula="同一邊界下第一階段 solve_operating_point 的輸出", inputs={"第一階段變體": ref_id},
                      method="兩個模型各自求解後比對（共用同一個冷媒側函式）", tol_rel=D01_RELATIVE_TOLERANCE,
-                     tol_basis="共用核心一致性（相對 1×10^-9）", vtype="一致性",
+                     tol_basis="共用核心一致性（相對十億分之一）", vtype="一致性",
                      independence=CONSISTENCY if ref is not None else PENDING, reason="" if ref is not None else "未提供第一階段參考運轉點"))
     # ---------------- DV02
     s = d["step"]
@@ -328,7 +328,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
              "Q_e,水": s1["values"]["Q_e_water_w"]}, method="以各熱流輸出手算能量平衡"))
     add(_row("DV03", "冰水桶一步後溫度（Heun）", expected=t0 + dt * (r1 + r2) / 2, model=nxt["cold_tank_k"], unit="K",
              formula="T_{n+1} = T_n + Δt·(Ṫ_1 + Ṫ_2)/2，Ṫ = Q_net/C", inputs={"T_n": t0, "Δt": dt, "Ṫ_1": r1, "Ṫ_2": r2},
-             method="兩段變化率由各段熱流輸出手算", tol_rel=1e-12, tol_basis="同一輸入的浮點運算（相對 1×10^-12，溫度為絕對量）"))
+             method="兩段變化率由各段熱流輸出手算", tol_rel=1e-12, tol_basis="同一輸入的浮點運算（相對兆分之一，溫度為絕對量）"))
     tk = d["tank"]
     tau = c_tank / p["tank_ua"]
     add(_row("DV03", "解析例：冰水桶只有環境得熱，10 小時後溫度", expected=tk["ambient"] + (278.15 - tk["ambient"]) * math.exp(-tk["duration"] / tau),
@@ -345,7 +345,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     add(_row("DV04", "熱水桶一步後溫度（Heun）", expected=h0 + dt * (hr1 + hr2) / 2, model=nxt["hot_tank_k"], unit="K",
              formula="Q_net = Q_c,水 + Q_泵 − Q_負載 − UA·(T − T_amb)；T_{n+1} = T_n + Δt·(Ṫ_1 + Ṫ_2)/2",
              inputs={"T_n": h0, "Δt": dt, "Ṫ_1": hr1, "Ṫ_2": hr2}, method="兩段變化率由各段熱流輸出手算", tol_rel=1e-12,
-             tol_basis="同一輸入的浮點運算（相對 1×10^-12）"))
+             tol_basis="同一輸入的浮點運算（相對兆分之一）"))
     add(_row("DV04", "解析例：熱水桶散熱 10 小時後溫度", expected=tk["ambient"] + (333.15 - tk["ambient"]) * math.exp(-tk["duration"] / tau),
              model=tk["hot_end"], unit="K", formula="T(t) = T_amb + (T_0 − T_amb)·exp(−UA·t/C)", inputs={"T_0": 333.15}, method="解析解",
              tol_abs=1e-6, tol_rel=None, tol_basis="Heun 截斷誤差（絕對 0.000001 K）", vtype="數值"))
@@ -373,7 +373,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
              inputs={"C_room": p["room_c"]}, method="直接計算"))
     add(_row("DV05", "室溫一步後（Heun）", expected=tr + dt * (rr1 + s2["rates"]["room_k"]) / 2, model=nxt["room_k"], unit="K",
              formula="T_{n+1} = T_n + Δt·(Ṫ_1 + Ṫ_2)/2", inputs={"Ṫ_2（模型輸出）": s2["rates"]["room_k"]}, method="步初變化率手算、預測點取模型輸出",
-             tol_rel=1e-12, tol_basis="同一輸入的浮點運算（相對 1×10^-12）"))
+             tol_rel=1e-12, tol_basis="同一輸入的浮點運算（相對兆分之一）"))
     add(_row("DV05", "10 分鐘冷房：房間儲能變化 = 淨顯熱積分", expected=pe["energies"]["room_net_w"], model=pe["storage"]["room"], unit="J",
              formula="C_room·ΔT = ∫Q_net dt", inputs={}, method="累積能量對儲能變化", tol_rel=1e-9))
     # ---------------- DV06 含濕量
@@ -475,7 +475,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     for key, label in (("cold_tank", "冰水桶"), ("hot_tank", "熱水桶"), ("room", "房間")):
         add(_row("DV12", f"1.5 小時（含啟停）{label}能量平衡殘差", expected=0.0, model=lg["residual"][key], unit="J",
                  formula="殘差 = 儲能變化 − 淨熱流積分", inputs={"儲能變化": lg["storage"][key]}, method="整段積分",
-                 tol_abs=1e-9 * max(abs(lg["storage"][key]), 1.0), tol_rel=None, tol_basis="浮點累加（相對儲能變化 1×10^-9）", vtype="數值"))
+                 tol_abs=1e-9 * max(abs(lg["storage"][key]), 1.0), tol_rel=None, tol_basis="浮點累加（儲能變化的十億分之一）", vtype="數值"))
     # ---------------- DV13 定頻
     fx = d["fixed"]
     stops = [t for t, code in fx["events"] if code in ("stop", "limit_stop", "no_valid_mode")]
@@ -557,7 +557,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
         col = "E_" + key[:-2] + "_j"
         add(_row("DV15", f"一步累積：{label}", expected=row[col] + dt * (v1[key] + v2[key]) / 2, model=nxt[col], unit="J",
                  formula="E_{n+1} = E_n + Δt·(P_1 + P_2)/2", inputs={"E_n": row[col], "P_1": v1[key], "P_2": v2[key], "Δt": dt},
-                 method="兩段功率手算", tol_rel=1e-12, tol_basis="同一輸入的浮點運算（相對 1×10^-12）"))
+                 method="兩段功率手算", tol_rel=1e-12, tol_basis="同一輸入的浮點運算（相對兆分之一）"))
     e = lg["energies"]
     add(_row("DV15", "循環整段 COP = 冷媒側冷量 ÷ 冷媒側壓縮功", expected=e["Q_e_cycle_w"] / e["W_r_w"], model=lg["cop_cycle"], unit="1",
              formula="COP = E_e,cycle / W_r（能量比，不是瞬時 COP 的平均）", inputs={"E_e": e["Q_e_cycle_w"], "W_r": e["W_r_w"]},

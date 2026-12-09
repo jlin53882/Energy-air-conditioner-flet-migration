@@ -7,7 +7,7 @@ PDF 產生器會以 mathtext 轉圖，失敗時改用同一步驟的文字公式
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals, plain
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -424,7 +424,7 @@ def verification_report(ctx: ReportContext) -> str:
             starts = res.solver.get("starts", []) if res.solver else []
             rows.append([vid, res.mode, res.condenser_side, "通過" if res.success else "未通過",
                          "範圍內" if res.applicability == "within" else "超出（探索情境）",
-                         "；".join(f"{k} = {plain(v, 3)} W" for k, v in res.residuals_w.items()), num(res.acceptance_w, 4),
+                         "；".join(f"{k} {equals(v, 3)} W" for k, v in res.residuals_w.items()), num(res.acceptance_w, 4),
                          f"{sum(1 for x in starts if x.get('accepted'))}/{len(starts)}", sum(x["nfev"] for x in starts)])
         L += [table(["變體", "模式", "冷凝側", "數值與能量驗收", "工程適用性", "殘差", "驗收容差 W", "通過驗收初值", "函數評估總數"], rows), "",
               "數值與能量驗收只代表求解收斂且殘差在容許值內；工程適用性另外判斷（乾盤管結露、防凍、頻率範圍）；兩者都不是實機驗證。", ""]

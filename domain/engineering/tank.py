@@ -7,7 +7,7 @@ M·cp·dT/dt = Q_in − Q_out。定熱流下 Euler 與解析線性解在浮點�
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals
 from dataclasses import dataclass
 
 from . import formulas as F
@@ -78,7 +78,7 @@ def simulate_tank(*, mass_kg: float, cp_j_kgk: float, initial_k: float, q_in_w: 
     steps = int(round(duration_s / dt_s))
     stopped, reason = False, "完成"
     max_err = 0.0
-    with trace.group("簡化水桶時間響應（顯式 Euler）", f"{steps} 步 × Δt = {plain(dt_s)} s；完全混合、固定熱流"):
+    with trace.group("簡化水桶時間響應（顯式 Euler）", f"{steps} 步 × Δt {equals(dt_s)} s；完全混合、固定熱流"):
         for n in range(1, steps + 1):
             if n <= traced_steps:
                 temperature = F.TANK_EULER.evaluate(trace, title=f"第 {n} 步", T0=temperature, Q_in=q_in_w, Q_out=q_out_w,
@@ -91,10 +91,10 @@ def simulate_tank(*, mass_kg: float, cp_j_kgk: float, initial_k: float, q_in_w: 
             series.append(TankStep(t, temperature, analytic))
             if not min_k <= temperature <= max_k:
                 stopped = True
-                reason = f"t = {plain(t)} s 溫度 {temperature - 273.15:.3f} °C 超出模型適用範圍 {min_k - 273.15:.1f}–{max_k - 273.15:.1f} °C，停止"
+                reason = f"t {equals(t)} s 溫度 {temperature - 273.15:.3f} °C 超出模型適用範圍 {min_k - 273.15:.1f}–{max_k - 273.15:.1f} °C，停止"
                 trace.note("水桶模擬停止", reason, warnings=[reason])
                 break
         F.TANK_ANALYTIC.evaluate(trace, title="解析解（最終時間）", T0=initial_k, Q_in=q_in_w, Q_out=q_out_w,
                                  t=series[-1].time_s, M=mass_kg, cp=cp_j_kgk)
-        trace.note("Euler 與解析解比較", f"最大 |T_Euler − T_analytic| = {plain(max_err, 4)} K（定熱流下兩者理論相同，差異為浮點累積）")
+        trace.note("Euler 與解析解比較", f"最大 |T_Euler − T_analytic| {equals(max_err, 4)} K（定熱流下兩者理論相同，差異為浮點累積）")
     return TankResponse(tuple(series), stopped, reason, mass_kg, max_err)

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from domain.number_text import plain
+from domain.number_text import equals, plain, ratio
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -230,7 +230,7 @@ def comparison_rows(rows: Sequence[Any], manual_status: Callable[[Any], Mapping[
         ea, er = _err(r.model, r.expected)
         ma, mr = _err(manual, r.model)
         tol = "；".join(x for x in ((f"絕對 {plain(r.tolerance_abs)}" if r.tolerance_abs is not None else ""),
-                                    (f"相對 {plain(r.tolerance_rel)}" if r.tolerance_rel is not None else "")) if x) or "—"
+                                    (f"相對{ratio(r.tolerance_rel)}" if r.tolerance_rel is not None else "")) if x) or "—"
         if r.status == "pending":
             auto = "待驗證（缺少量測或參考資料）"
         else:
@@ -276,7 +276,7 @@ class GuideTopic:
             行清單。"""
         lines = list(self.topic.steps)
         for r in self.rows:
-            inputs = "、".join(f"{k} = {plain(v, 6)}" if _ok(v) else f"{k} = {v}" for k, v in r.known_inputs.items())
+            inputs = "、".join(f"{k} {equals(v, 6)}" if _ok(v) else f"{k} = {v}" for k, v in r.known_inputs.items())
             val = f"{plain(r.expected, 6)}" if _ok(r.expected) else "（無參考值）"
             lines.append(f"本次代入（{r.verification_id} {r.case_id}）：{r.check}；{inputs} → {val} {r.unit}")
         return lines

@@ -32,7 +32,7 @@ from ..trace import CalculationStep, CalculationTrace, NullTrace, StepKind, Trac
 from . import formulas as DF
 from . import moist_air as psy
 from .wet_coil import CoilParameters, coil_performance, invariant_violations
-from domain.number_text import plain
+from domain.number_text import equals, plain
 
 MODEL_ID = "DYN2.QS"
 MODEL_VERSION = "2.2.2"  # 2.2.2：合入 2.1.2（室溫帶寬、期末取樣不計入峰值）；2.2.1：限制與替代流路的順序；2.2.0：新增冷凝與蒸發溫度差限制
@@ -410,7 +410,7 @@ def evaluate(spec: PlantSpec, state: State, u: Controls, b: Boundary, properties
             scale = max(abs(side.cooling_w), abs(side.heat_rejection_w))
             accept = max(settings.absolute_tolerance_w, settings.relative_tolerance * scale)
             for name, r in zip(("R_evap", "R_cond"), residuals):
-                trace.check(f"殘差 {name}", abs(r) <= accept, f"|{name}| = {plain(abs(r), 4)} W ≤ {plain(accept, 6)} W")
+                trace.check(f"殘差 {name}", abs(r) <= accept, f"|{name}| {equals(abs(r), 4)} W ≤ {plain(accept, 6)} W")
         comp, cyc = side.compressor, side.cycle
         notes.extend(comp.warnings)
         notes.extend(side.evaporator.warnings)
