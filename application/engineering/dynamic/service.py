@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from domain.engineering.dynamic.control import ENVELOPE_NOTES
 from domain.engineering.dynamic.energy import PeriodMetrics, as_dict, comparable, period_metrics
 from domain.engineering.dynamic.simulate import (
     COMPLETED,
@@ -299,6 +300,12 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
         if seconds > 0:
             disclosures.append(f"{tag}有 {plain(seconds)} s 運轉在已確認的壓縮機頻率範圍之外（探索情境）："
                                "結果建立在效率不隨頻率改變的假設上，不是設備允許的運轉策略")
+    for run, tag in ((base, "基準"), (other, "方案")):
+        outside = {k: v for k, v in run.result.notes.items() if k in ENVELOPE_NOTES.values()}
+        if outside:
+            detail = "；".join(f"{k} {plain(v)} s" for k, v in outside.items())
+            disclosures.append(f"{tag}有運轉點在類比壓縮機運轉範圍圖之外：{detail}"
+                               "（每一步步初取樣的累計，各項可能重疊，不可相加；這些邊界只標示、不停機）")
     return Comparison(base.run_id, other.run_id, ok, tuple(dict.fromkeys(reasons)), tuple(rows), tuple(disclosures))
 
 

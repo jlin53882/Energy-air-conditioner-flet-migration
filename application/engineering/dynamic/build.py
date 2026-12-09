@@ -45,6 +45,8 @@ CONTROL_PARAMETERS = {
     "hot_off_k": "P2.CTRL.HOT_OFF", "vfd_min_hz": "P.CMP.F_MIN", "vfd_max_hz": "P.CMP.F_MAX", "vfd_kp_hz_per_k": "P2.VFD.KP",
     "vfd_ti_s": "P2.VFD.TI", "vfd_rate_hz_per_s": "P2.VFD.RATE", "fixed_frequency_hz": "P.CMP.FREQ_DEMO",
     "limit_condensing_k": "P2.LIMIT.TC", "limit_discharge_k": "P2.LIMIT.TD", "limit_freeze_k": "P.FREEZE.WARN",
+    "limit_lift_k": "P2.LIMIT.LIFT", "envelope_te_min_k": "P2.ENV.TE_MIN", "envelope_te_max_k": "P2.ENV.TE_MAX",
+    "envelope_tc_min_k": "P2.ENV.TC_MIN",
     "room_setpoint_k": "P2.ROOM.SETPOINT",
 }
 
@@ -204,7 +206,8 @@ def validate_document(doc: Mapping[str, Any]) -> None:
             raise ScenarioError(f"sensor_invalid 的每一段需要是 [開始, 結束]，且開始早於結束：{pair!r}")
 
 
-LIMIT_FIELDS = ("limit_condensing_k", "limit_discharge_k", "limit_freeze_k")
+LIMIT_FIELDS = ("limit_condensing_k", "limit_discharge_k", "limit_freeze_k", "limit_lift_k", "envelope_te_min_k", "envelope_te_max_k",
+                "envelope_tc_min_k")
 
 
 def validate_control(c: ControlConfig) -> None:
@@ -248,8 +251,8 @@ def build_control(reg: ParameterRegistry, doc: Mapping[str, Any]) -> ControlConf
     if unknown:
         raise ScenarioError(f"控制設定有未知欄位：{', '.join(sorted(unknown))}")
     if not doc.get("limits", True):
-        base.update({"limit_condensing_k": None, "limit_discharge_k": None, "limit_freeze_k": None})
-    return replace(ControlConfig(), **{**{k: x for k, x in base.items() if x is not None or k.startswith("limit_")}, **over})
+        base.update({"limit_condensing_k": None, "limit_discharge_k": None, "limit_freeze_k": None, "limit_lift_k": None})
+    return replace(ControlConfig(), **{**{k: x for k, x in base.items() if x is not None or k.startswith(("limit_", "envelope_"))}, **over})
 
 
 def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tuple[Scenario, ParameterRegistry]:

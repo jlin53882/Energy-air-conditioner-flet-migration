@@ -51,6 +51,11 @@ class ControlConfig:
     limit_discharge_k: float | None = None
     limit_condensing_k: float | None = None
     limit_freeze_k: float | None = None
+    limit_lift_k: float | None = None
+    # 類比壓縮機運轉範圍圖上沒有採用為停機條件的三條邊界：只用來標示運轉點是否在圖的範圍內
+    envelope_te_min_k: float | None = None
+    envelope_te_max_k: float | None = None
+    envelope_tc_min_k: float | None = None  # 冷凝溫度 − 蒸發溫度的上限（壓縮機運轉範圍的斜邊）
     # 水泵與負載
     cold_pump_hz: float = 60.0
     hot_pump_hz: float = 60.0
@@ -84,6 +89,29 @@ class ControlEvent:
     time_s: float
     code: str
     message: str
+
+
+ENVELOPE_NOTES = {
+    "te_min": "蒸發溫度低於類比壓縮機運轉範圍圖的下限（未作為停機條件）",
+    "te_max": "蒸發溫度高於類比壓縮機運轉範圍圖的上限（未作為停機條件）",
+    "tc_min": "冷凝溫度低於類比壓縮機運轉範圍圖的下限（未作為停機條件）",
+}
+
+
+def envelope_notes(config: ControlConfig, values: Mapping[str, Any]) -> tuple[str, ...]:
+    """運轉點落在類比壓縮機運轉範圍圖「沒有採用為停機條件」的三條邊界之外時的適用性說明。
+
+這三條邊界（蒸發溫度上下限、冷凝溫度下限）只用來標示，不改變控制輸出；每一步獨立判斷，同一步可能同時有多項，
+各項的累計秒數不可相加。壓縮機沒有運轉（沒有蒸發與冷凝溫度）時沒有說明。"""
+    te, tc = values.get("Te_k"), values.get("Tc_k")
+    out = []
+    if _valid(te) and config.envelope_te_min_k is not None and te < config.envelope_te_min_k:
+        out.append(ENVELOPE_NOTES["te_min"])
+    if _valid(te) and config.envelope_te_max_k is not None and te > config.envelope_te_max_k:
+        out.append(ENVELOPE_NOTES["te_max"])
+    if _valid(tc) and config.envelope_tc_min_k is not None and tc < config.envelope_tc_min_k:
+        out.append(ENVELOPE_NOTES["tc_min"])
+    return tuple(out)
 
 
 def _valid(x: float | None) -> bool:
@@ -247,24 +275,36 @@ class Supervisor:
         self.last_update_s = t
         return self._outputs(fcu_on, hot_load_on)
 
-    def _limit(self, discharge_k: float | None, condensing_k: float | None, water_out_k: float | None) -> tuple[str | None, bool]:
-        """超出模型限制的原因（沒有則 None）與是否為防凍限制。"""
+    def _limit(self, discharge_k: float | None, condensing_k: float | None, water_out_k: float | None,
+               evaporating_k: float | None = None) -> tuple[str | None, bool]:
+        """超出模型限制的原因（全部列出，以「；」連接；沒有則 None）與防凍限制是否成立。
+
+同一個運轉點可能同時超出多項限制；全部回報，呼叫端才能在防凍成立時先試替代流路，而不是被排在前面的另一項
+限制直接停機。"""
         c = self.config
+        reasons: list[str] = []
+        if (c.limit_lift_k is not None and _valid(condensing_k) and _valid(evaporating_k)
+                and condensing_k - evaporating_k >= c.limit_lift_k):
+            reasons.append(f"冷凝與蒸發溫度差 {condensing_k - evaporating_k:.1f} K（冷凝 {condensing_k - 273.15:.1f} °C、"
+                           f"蒸發 {evaporating_k - 273.15:.1f} °C）達模型限制")
         if c.limit_discharge_k is not None and _valid(discharge_k) and discharge_k >= c.limit_discharge_k:
-            return f"排氣溫度 {discharge_k - 273.15:.1f} °C 達模型限制", False
+            reasons.append(f"排氣溫度 {discharge_k - 273.15:.1f} °C 達模型限制")
         if c.limit_condensing_k is not None and _valid(condensing_k) and condensing_k >= c.limit_condensing_k:
-            return f"冷凝溫度 {condensing_k - 273.15:.1f} °C 達模型限制", False
-        if (c.limit_freeze_k is not None and self.mode is not RefMode.HEAT_AIR and _valid(water_out_k)
-                and water_out_k <= c.limit_freeze_k):
-            return f"蒸發器出水 {water_out_k - 273.15:.1f} °C 低於防凍限制", True
-        return None, False
+            reasons.append(f"冷凝溫度 {condensing_k - 273.15:.1f} °C 達模型限制")
+        freeze = (c.limit_freeze_k is not None and self.mode is not RefMode.HEAT_AIR and _valid(water_out_k)
+                  and water_out_k <= c.limit_freeze_k)
+        if freeze:
+            reasons.append(f"蒸發器出水 {water_out_k - 273.15:.1f} °C 低於防凍限制")
+        return ("；".join(reasons) or None), freeze
 
     def enforce_limits(self, t: float, values: Mapping[str, Any], cold_tank_k: float) -> Controls | None:
         """以本步步初的運轉點檢查模型限制；超限時改變控制輸出並回傳，否則回傳 None。
 
 超限的運轉點不被接受（呼叫端以回傳的控制輸出重算本步）：
-    - 防凍限制、目前為冷熱同時流路、且不是純冷房服務：改走室外取熱（板式蒸發器停用），壓縮機不停。
-      冰水桶回升到「觸發時的桶溫＋流路回復帶寬」才重新使用板式蒸發器，避免在限制邊緣反覆切換。
+    - 防凍限制成立（不論是否同時超出其他限制）、目前為冷熱同時流路、且不是純冷房服務：改走室外取熱
+      （板式蒸發器停用），壓縮機不停。冰水桶回升到「觸發時的桶溫＋流路回復帶寬」才重新使用板式蒸發器，
+      避免在限制邊緣反覆切換。呼叫端以新流路重算後會再檢查一次全部限制；新流路仍超限就走下一項（停機或撤回啟動）。
+      每個時間點最多換一次流路：換過之後流路是室外取熱，防凍限制不再成立，第二次只可能停機。
     - 其餘：停機。若是啟動當下就超限，這次啟動不成立（不計入啟動次數，事件為 limit_blocked）；
       之後每隔最短停機時間重試，限制成因未解除就不會運轉。
 
@@ -276,7 +316,7 @@ class Supervisor:
             return None
         c = self.config
         water_out = values.get("T_evap_water_out_k") if values.get("Te_k") is not None else None
-        reason, freeze = self._limit(values.get("T_discharge_k"), values.get("Tc_k"), water_out)
+        reason, freeze = self._limit(values.get("T_discharge_k"), values.get("Tc_k"), water_out, values.get("Te_k"))
         if reason is None:
             return None
         if freeze and self.mode is RefMode.DUAL and c.service != "cooling" and self.plate_cond_ok:
@@ -304,7 +344,7 @@ class Supervisor:
 
 運轉中途無解不在此處理：那是求解失敗，模擬就此終止。"""
         c = self.config
-        limited = any(x is not None for x in (c.limit_discharge_k, c.limit_condensing_k, c.limit_freeze_k))
+        limited = any(x is not None for x in (c.limit_discharge_k, c.limit_condensing_k, c.limit_freeze_k, c.limit_lift_k))
         if not (limited and self.on and self._started_at == t and self._held is not None):
             return None
         self.on = False

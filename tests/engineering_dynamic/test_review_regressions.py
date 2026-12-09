@@ -370,6 +370,29 @@ def test_undefined_cop_and_unreached_setpoint_are_shown_in_words(dyn):
     assert "未定義" in shown
 
 
+# ---- 以類比機種運轉範圍取代歷史限制 ----
+
+def test_lift_limit_blocks_points_outside_the_envelope(dyn):
+    """冷凝溫度還在上限內，但冷凝與蒸發溫度差超過運轉範圍斜邊時，啟動不成立。"""
+    free = dyn.run(doc(room=False, control={"room_thermostat": False}))
+    lift = max(tc - te for tc, te in zip(free.result.columns["Tc_k"], free.result.columns["Te_k"]) if tc and te)
+    assert free.metrics.limit_events == 0 and free.scenario.control.limit_lift_k > lift
+    run = dyn.run(doc(room=False, control={"room_thermostat": False, "limit_lift_k": lift - 5.0}))
+    assert run.result.termination == "completed" and run.metrics.limit_events > 0
+    assert any("冷凝與蒸發溫度差" in e.message for e in run.result.events)
+    accepted = [tc - te for tc, te in zip(run.result.columns["Tc_k"], run.result.columns["Te_k"]) if tc and te]
+    assert all(x < lift - 5.0 for x in accepted)
+
+
+def test_limits_off_also_disables_the_lift_limit(dyn):
+    run = dyn.run(doc(room=False, limits=False, control={"room_thermostat": False}))
+    assert run.scenario.control.limit_lift_k is None and run.scenario.control.limit_condensing_k is None
+
+
+def test_historical_limit_variant_reproduces_the_old_setting(dyn, cases):
+    control = dyn.run({**find_variant(cases, "D10-TC60"), "duration_s": 60}).scenario.control
+    assert (control.limit_condensing_k, control.limit_lift_k, control.limit_discharge_k) == (333.15, None, 383.15)
+
 # ---- 外部審查（Codex）第 1 輪：PR #19 ----
 ROOM_ONLY = {"manual": {"compressor_on": False, "fcu_on": False, "cold_pump_hz": 0, "hot_pump_hz": 0}, "duration_s": 600}
 
@@ -486,6 +509,115 @@ def test_limit_values_must_be_positive_numbers_or_null(dyn, name, bad):
     assert getattr(dyn.run(doc(duration_s=30, control={name: None})).scenario.control, name) is None
 
 
+# ---- 外部審查（Codex）第 2 輪：PR #20 ----
+def _dual_supervisor(t0=0.0):
+    from domain.engineering.dynamic.control import ControlConfig, Measurements, Supervisor
+    sup = Supervisor(ControlConfig(service="dual", limit_lift_k=60.0, limit_freeze_k=277.15, limit_condensing_k=340.0))
+    u = sup.update(t0, Measurements(288.15, 303.15), True, True)
+    assert u.compressor_on and u.mode.value == "dual" and sup.starts == 1
+    return sup
+
+
+BOTH = {"Tc_k": 335.0, "Te_k": 270.0, "T_evap_water_out_k": 276.0, "T_discharge_k": 370.0}  # 溫差 65 K ≥ 60、出水低於防凍
+LIFT_ONLY = {"Tc_k": 335.0, "Te_k": 270.0, "T_evap_water_out_k": None, "T_discharge_k": 370.0}
+FINE = {"Tc_k": 320.0, "Te_k": 275.0, "T_evap_water_out_k": None, "T_discharge_k": 350.0}
+
+
+def test_freeze_with_another_limit_still_tries_the_other_flow_path_while_running():
+    from domain.engineering.dynamic.control import Measurements
+    sup = _dual_supervisor()
+    sup.update(30.0, Measurements(288.15, 303.15), True, True)
+    u = sup.enforce_limits(30.0, BOTH, 288.15)
+    assert u.compressor_on and u.mode.value == "heat_air" and sup.events[-1].code == "mode"
+    assert "冷凝與蒸發溫度差" in sup.events[-1].message and "防凍" in sup.events[-1].message  # 兩個原因都留下
+    assert sup.enforce_limits(30.0, FINE, 288.15) is None and sup.on  # 替代流路可行：繼續運轉
+    # 替代流路仍超限：同一個時間點第二次只可能停機
+    again = _dual_supervisor()
+    again.update(30.0, Measurements(288.15, 303.15), True, True)
+    again.enforce_limits(30.0, BOTH, 288.15)
+    u = again.enforce_limits(30.0, LIFT_ONLY, 288.15)
+    assert not u.compressor_on and again.events[-1].code == "limit_stop" and again.starts == 1
+
+
+def test_freeze_with_another_limit_at_start_tries_the_other_flow_path_then_withdraws():
+    sup = _dual_supervisor()
+    u = sup.enforce_limits(0.0, BOTH, 288.15)
+    assert u.compressor_on and u.mode.value == "heat_air" and sup.starts == 1
+    u = sup.enforce_limits(0.0, LIFT_ONLY, 288.15)  # 替代流路仍超限：這次啟動不成立，不留下任何狀態
+    assert not u.compressor_on and sup.starts == 0 and sup.plate_evap_ok and sup.evap_return_k is None
+    assert [e.code for e in sup.events] == ["limit_blocked"]
+    # 替代流路可行：啟動成立，流路為室外取熱
+    ok = _dual_supervisor()
+    ok.enforce_limits(0.0, BOTH, 288.15)
+    assert ok.enforce_limits(0.0, FINE, 288.15) is None and ok.on and ok.starts == 1 and ok.mode.value == "heat_air"
+    # 啟動當下替代流路無解：一樣撤回
+    bad = _dual_supervisor()
+    bad.enforce_limits(0.0, BOTH, 288.15)
+    u = bad.block_unsolvable_start(0.0, "無解")
+    assert not u.compressor_on and bad.starts == 0 and bad.plate_evap_ok and [e.code for e in bad.events] == ["limit_blocked"]
+
+
+def test_envelope_edges_are_flagged_but_do_not_stop_the_compressor(dyn):
+    from domain.engineering.dynamic.control import ENVELOPE_NOTES, ControlConfig, envelope_notes
+    cfg = ControlConfig(envelope_te_min_k=249.817, envelope_te_max_k=285.928, envelope_tc_min_k=299.817)
+    assert envelope_notes(cfg, {"Te_k": 290.0, "Tc_k": 295.0}) == (ENVELOPE_NOTES["te_max"], ENVELOPE_NOTES["tc_min"])
+    assert envelope_notes(cfg, {"Te_k": 240.0, "Tc_k": 320.0}) == (ENVELOPE_NOTES["te_min"],)
+    assert envelope_notes(cfg, {"Te_k": 275.0, "Tc_k": 320.0}) == () == envelope_notes(cfg, {"Te_k": None, "Tc_k": None})
+    base = dyn.run(doc(room=False, control={"room_thermostat": False}))
+    c = base.scenario.control
+    assert (c.envelope_te_min_k, c.envelope_te_max_k, c.envelope_tc_min_k) == (249.817, 285.928, 299.817)
+    te = [x for x in base.result.columns["Te_k"] if x]
+    tight = dyn.run(doc(room=False, control={"room_thermostat": False, "envelope_te_max_k": min(te) - 1.0}))
+    assert tight.result.columns["Te_k"] == base.result.columns["Te_k"]  # 只標示：運轉結果不變
+    assert tight.metrics.limit_events == base.metrics.limit_events
+    assert tight.result.notes[ENVELOPE_NOTES["te_max"]] == tight.metrics.run_fraction * tight.result.valid_duration_s
+    assert ENVELOPE_NOTES["te_max"] not in base.result.notes
+
+
+@pytest.mark.parametrize("bad", [-1, 0, "x", True, float("nan")])
+@pytest.mark.parametrize("name", ["limit_lift_k", "envelope_te_min_k", "envelope_te_max_k", "envelope_tc_min_k"])
+def test_lift_and_envelope_values_must_be_positive_numbers_or_null(dyn, name, bad):
+    with pytest.raises(ScenarioError, match=name):
+        dyn.run(doc(duration_s=30, control={name: bad}))
+    assert getattr(dyn.run(doc(duration_s=30, control={name: None})).scenario.control, name) is None
+
+
+def _vf(cold, freq, **over):
+    n = len(cold)
+    return {"on": [True] * n, "cold": cold, "frequency": freq, "vfd_min": 30.0, "vfd_max": 60.0, "kp": 10.0, "ti": 1000.0, "dt": 1.0,
+            "rate": 100.0, "target": 280.0, "deadband": 0.0, **over}
+
+
+def test_anti_windup_replay_tells_the_two_controllers_apart():
+    from application.engineering.dynamic.verification import _replay_pi
+
+    def record(cold, anti=True, **over):
+        vf = _vf(cold, [30.0] * len(cold), **over)
+        f, integral, out = 30.0, 0.0, [30.0]
+        for k in range(1, len(cold)):
+            e = cold[k] - vf["target"]
+            raw = 30.0 + vf["kp"] * e + integral
+            if not (anti and ((raw >= 60 and e > 0) or (raw <= 30 and e < 0))):
+                integral += vf["kp"] * e * vf["dt"] / vf["ti"]
+                raw = 30.0 + vf["kp"] * e + integral
+            f = min(60.0, max(30.0, raw))
+            out.append(f)
+        return {**vf, "frequency": out}
+
+    # 弱積分（Kp 10、Ti 1000）：飽和 20 個取樣後誤差變小。對照控制器也離開了上限 → 分辨不出來
+    weak = record([280.0] + [284.0] * 20 + [282.0])
+    r = _replay_pi(weak, 1, 21)
+    assert r["mismatch"] == 0.0 and r["exit_error"] > 0 and r["windup_hz"] < 60.0
+    # 強積分（Ti 5）：對照控制器的積分項累積到遠超過輸出範圍，還卡在上限 → 分辨得出來
+    strong = record([280.0] + [284.0] * 20 + [282.0], ti=5.0)
+    r = _replay_pi(strong, 1, 21)
+    assert r["mismatch"] == 0.0 and strong["frequency"][21] < 60.0 and r["windup_hz"] == 60.0 and r["windup_integral"] > 30.0
+    # 紀錄其實來自沒有抗飽和的控制器：重放對不上紀錄
+    broken = record([280.0] + [284.0] * 20 + [282.0], anti=False, ti=5.0)
+    assert _replay_pi(broken, 1, 21)["mismatch"] > 1.0
+    # 找不到這段運轉的啟動點（紀錄不是由最低頻率起步）
+    assert _replay_pi({**strong, "frequency": [45.0, *strong["frequency"][1:]]}, 1, 21) is None
+
 # ---- 外部審查（Codex）第 4 輪：複核 ----
 def test_service_metrics_use_the_configured_room_band(dyn):
     narrow = dyn.run(doc(duration_s=600, control={"room_thermostat": True, "room_band_k": 0.5}))
@@ -524,6 +656,36 @@ def test_adjacent_time_steps_are_not_merged_by_the_switch_tolerance(dyn):
     with pytest.raises(ScenarioError, match="時間步數"):
         dyn.run(doc(duration_s=(MAX_STEPS + 1) * 1.0, dt_s=1.0))
 
+
+def test_envelope_notes_reach_the_comparison(dyn):
+    from domain.engineering.dynamic.control import ENVELOPE_NOTES
+    base = dyn.run(doc(room=False, duration_s=300, control={"room_thermostat": False}))
+    tight = dyn.run(doc(room=False, duration_s=300, control={"room_thermostat": False, "envelope_te_max_k": 270.0}))
+    assert ENVELOPE_NOTES["te_max"] in tight.result.notes
+    cmp = compare(base, tight)
+    assert any("類比壓縮機運轉範圍圖" in d and "方案" in d for d in cmp.disclosures)
+    assert not any("類比壓縮機運轉範圍圖" in d for d in compare(base, base).disclosures)
+
+
+def test_anti_windup_replay_reports_earlier_divergence_of_the_control_case():
+    from application.engineering.dynamic.verification import _replay_pi
+    cold = [280.0, 284.0, 284.0, 280.6, 284.0, 284.0, 284.0, 281.0]
+    vf = _vf(cold, [30.0, 60.0, 60.0, 54.0, 60.0, 60.0, 60.0, 58.0], kp=40.0, ti=5.0)
+    # 用模型的 PI 產生紀錄，讓重放對得上
+    integral, out = 0.0, [30.0]
+    for k in range(1, len(cold)):
+        e = cold[k] - 280.0
+        raw = 30.0 + 40.0 * e + integral
+        if not ((raw >= 60 and e > 0) or (raw <= 30 and e < 0)):
+            integral += 40.0 * e / 5.0
+            raw = 30.0 + 40.0 * e + integral
+        out.append(min(60.0, max(30.0, raw)))
+    vf["frequency"] = out
+    assert out[3] < 60.0 and out[4] == 60.0  # 第一段飽和後離開，再進入第二段
+    r = _replay_pi(vf, 4, 7)
+    assert r["mismatch"] == 0.0 and r["windup_hz"] == 60.0
+    assert r["earlier_divergence_hz"] > 1.0  # 對照在第二段之前（第 3 個取樣）就已經和紀錄不同
+    assert _replay_pi(vf, 1, 3)["earlier_divergence_hz"] == 0.0
 
 # ---- 顯示：不使用程式的科學記號 ----
 @pytest.mark.parametrize("value, digits, text", [

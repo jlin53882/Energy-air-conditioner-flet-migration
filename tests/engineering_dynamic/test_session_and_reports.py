@@ -159,7 +159,12 @@ def test_verification_matrix_covers_dv01_to_dv18(verification_rows):
     assert ids == {f"DV{i:02d}" for i in range(1, 19)} == set(verification.ITEMS)
     assert not [f"{r.verification_id} {r.item}" for r in verification_rows if r.status == "fail"]
     pending = {r.verification_id for r in verification_rows if r.status == "pending"}
-    assert pending <= {"DV11", "DV14"}  # 存量未耦合；抗飽和該情境沒有飽和樣本時不硬判通過
+    anti = [r for r in verification_rows if r.verification_id == "DV14" and "抗飽和" in r.check]
+    assert pending == {"DV11"}  # 只剩冷媒存量未耦合
+    # 抗飽和：重放的 PI 與紀錄逐點相同，而且不做抗飽和的對照控制器在同一時刻還卡在上限（這個情境分辨得出來）
+    assert len(anti) == 1 and anti[0].status == "pass" and anti[0].known_inputs["飽和段數"] >= 1
+    assert anti[0].known_inputs["重放與紀錄的最大頻率差 Hz"] <= 1e-9
+    assert all(f == anti[0].known_inputs["上限 Hz"] for f in anti[0].known_inputs["離開上限時對照控制器的頻率 Hz"])
     assert all(r.model is not None for r in verification_rows if r.status == "pass")
 
 

@@ -23,7 +23,7 @@ from ..properties import TracedPropertyProvider
 from ..trace import CalculationTrace, NullTrace
 from . import formulas as DF
 from . import moist_air as psy
-from .control import ControlConfig, ControlEvent, Measurements, Supervisor
+from .control import ControlConfig, ControlEvent, Measurements, Supervisor, envelope_notes
 from .plant import Boundary, Controls, PlantSpec, RefMode, State, StepEval, evaluate
 from domain.number_text import equals, plain
 
@@ -274,6 +274,11 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
                 sup.events[:] = [e for e in sup.events if e.time_s < t]
                 sup.starts = sum(1 for e in sup.events if e.code == "start")
             break
+        if u.compressor_on:
+            # 類比壓縮機運轉範圍圖上沒有採用為停機條件的邊界：運轉點在外面時只標示（計入適用性說明）
+            extra = envelope_notes(scn.control, ev1.values)
+            if extra:
+                ev1 = replace(ev1, notes=(*ev1.notes, *extra))
         _row(cols, t, state, u, ev1, used_guess, energy)
         guess = ev1.z if ev1.z is not None else guess
         if n == steps:

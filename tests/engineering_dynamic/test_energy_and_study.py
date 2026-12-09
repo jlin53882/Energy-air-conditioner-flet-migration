@@ -185,8 +185,11 @@ def test_unknown_parameters_stay_unknown(inputs):
     by_id = {p["parameter_id"]: p for p in inputs[0]["parameters"]}
     for pid in ("P2.FCU.B.FAN", "P2.PIPE.SUCTION_DP", "P.PUMP.PF", "P.OUT.FAN_POWER"):
         assert by_id[pid]["si_value"] is None and by_id[pid]["source_type"] == "F"
-    # 歷史控制設定不是原廠保護規格
-    assert by_id["P2.LIMIT.TC"]["source_type"] == "C" and by_id["P2.CTRL.MIN_OFF"]["status"] == "unverified"
+    # 冷凝、排氣與溫差限制取自類比機種的原廠技術通報（文獻推估），仍未對本機驗證
+    for pid in ("P2.LIMIT.TC", "P2.LIMIT.TD", "P2.LIMIT.LIFT"):
+        assert by_id[pid]["source_type"] == "L" and by_id[pid]["status"] == "unverified" and "AE4-1331" in by_id[pid]["source_locator"]
+    assert by_id["P2.LIMIT.TC"]["lower"] == 333.15  # 原歷史設定 60 °C 保留為下限
+    assert by_id["P2.LIMIT.TC"]["source_type"] == "L" and by_id["P2.CTRL.MIN_OFF"]["status"] == "unverified"
 
 
 def test_timeseries_export_has_units_time_basis_and_missing_semantics(dyn):
@@ -210,7 +213,7 @@ def test_timeseries_export_has_units_time_basis_and_missing_semantics(dyn):
 def test_summary_is_serialisable_and_lists_parameter_sources(base_run):
     s = base_run.summary()
     json.dumps(s)
-    assert s["model_version"] == "DYN2.QS/2.1.2" and s["input_fingerprint"] == base_run.fingerprint
+    assert s["model_version"] == "DYN2.QS/2.2.2" and s["input_fingerprint"] == base_run.fingerprint
     sources = {p["parameter_id"]: p["source_type"] for p in s["parameters"]}
     assert sources["P.EVAP.UA"] == "D" and sources["P2.ROOM.C"] == "E" and "P2.FCU.B.UA_AIR" in sources
     assert find_variant  # 匯入檢查

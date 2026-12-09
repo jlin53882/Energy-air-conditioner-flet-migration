@@ -61,4 +61,5 @@ uv run python scripts/run_engineering_phase2.py
 | [integration.md](integration.md) | 程式分層、與第一階段和 PR17 的重用關係 |
 | [verification_matrix.md](verification_matrix.md) | DV01–DV18 各在檢查什麼、怎麼獨立重算 |
 | [limitations.md](limitations.md) | 模型限制、不能下的結論、第三階段需要的量測 |
+| [sourced_limits.md](sourced_limits.md) | 模型限制值的公開資料來源、換算方式與沒找到來源的部分 |
 | [delivery.md](delivery.md) | 交付內容、怎麼重現、已知問題 |
