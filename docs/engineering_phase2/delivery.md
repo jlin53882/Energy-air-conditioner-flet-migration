@@ -28,7 +28,7 @@ uv sync --locked
 uv run python scripts/run_engineering_phase2.py --run-id repro
 ```
 
-完整執行約 17 分鐘（58 次情境執行；最近一次 1030 s、11402 個時間步、每步約 53 ms，當時同一台機器另有測試在跑）。成果在 `outputs/engineering_phase2/repro/`。
+完整執行約 17 分鐘（58 次情境執行；最近一次 1047 s、11402 個時間步、每步約 53 ms，當時同一台機器另有一個完整執行在跑）。成果在 `outputs/engineering_phase2/repro/`。
 
 同一份程式、同一份參數與情境檔，數值結果逐位相同：
 
