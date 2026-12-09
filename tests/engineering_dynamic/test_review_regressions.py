@@ -523,3 +523,24 @@ def test_adjacent_time_steps_are_not_merged_by_the_switch_tolerance(dyn):
         dyn.run(doc(duration_s=1.0, dt_s=MIN_DT_S / 10))
     with pytest.raises(ScenarioError, match="時間步數"):
         dyn.run(doc(duration_s=(MAX_STEPS + 1) * 1.0, dt_s=1.0))
+
+
+# ---- 顯示：不使用程式的科學記號 ----
+@pytest.mark.parametrize("value, digits, text", [
+    (1e-6, 6, "0.000001"), (13198, 4, "13198"), (1234567.891, 4, "1234568"), (0.000243, 2, "0.00024"), (3.2e-13, 2, "3.2×10^-13"),
+    (1.5e15, 3, "1.5×10^15"), (0.1 + 0.2, 6, "0.3"), (-2.4e-4, 4, "-0.00024"), (60.0, 6, "60"), (0.0, 4, "0"), (9.999, 3, "10"),
+    (299.15, 4, "299.1"), (5e-7, 3, "5×10^-7")])
+def test_plain_number_text_has_no_exponent_notation(value, digits, text):
+    from domain.number_text import plain
+    assert plain(value, digits) == text == display.fmt(value, digits)
+
+
+@pytest.mark.parametrize("value", [0.5, 12.25, 1013.25, 0.012345678, 99999.4, 123456.0, 1e-4, 7.5e-5])
+def test_plain_matches_general_format_where_that_has_no_exponent(value):
+    from domain.number_text import plain, signed
+    for digits in (3, 4, 6):
+        general = f"{value:.{digits}g}"
+        if "e" not in general:
+            assert plain(value, digits) == general and signed(value, digits) == "+" + general
+        assert "e" not in plain(value, digits)
+    assert signed(-1.5, 3) == "-1.5" and signed(0.0) == "+0"

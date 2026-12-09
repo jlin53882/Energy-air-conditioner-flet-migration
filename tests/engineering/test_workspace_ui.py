@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 
 import pytest
 
@@ -17,6 +18,10 @@ def _view(session, runner=None):
     from Flet_ui.ui.views.engineering import EngineeringWorkspaceView
 
     return EngineeringWorkspaceView(session, runner=runner or ImmediateRunner())
+
+
+# 獨立的科學記號數字（不含雜湊、路徑、識別碼裡的片段）
+EXPONENT = re.compile(r"(?<![\w.#/-])[-+]?\d+(?:\.\d+)?e[-+]?\d+(?!\w)")
 
 
 def _texts(control) -> str:
@@ -79,16 +84,19 @@ def test_every_tab_and_subsection_renders_with_results(make_session):
         tab = view.tabs[key]
         assert tab.root.controls, key
         assert STALE_TEXT not in _texts(tab.root), key
+        assert not EXPONENT.findall(_texts(tab.root)), (key, EXPONENT.findall(_texts(tab.root))[:5])  # 畫面不出現 1e-06 這類寫法
     eq = view.tabs["equipment"]
     for device in ("cycle", "compressor", "evaporator", "condenser", "expansion", "pump", "fcu"):
         eq.device = device
         eq.touch()
         assert eq.root.controls
+        assert not EXPONENT.findall(_texts(eq.root)), (device, EXPONENT.findall(_texts(eq.root))[:5])
     ver = view.tabs["verification"]
     for section in ("formulas", "trace", "matrix", "errors"):
         ver.section = section
         ver.touch()
         assert len(ver.root.controls) >= 2, section
+        assert not EXPONENT.findall(_texts(ver.root)), (section, EXPONENT.findall(_texts(ver.root))[:5])
     ana = view.tabs["analysis"]
     for section in ("sensitivity", "matching", "tank", "history", "report"):
         ana.section = section

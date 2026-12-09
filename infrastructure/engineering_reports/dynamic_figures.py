@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .figures import SERIES, _png, _style, configure_fonts, plt
+from domain.number_text import plain
 
 NAN = float("nan")
 
@@ -97,7 +98,7 @@ def comparison_png(title: str, labels: Sequence[str], electric_kwh: Sequence[flo
             if flag:
                 bar.set_hatch("///")
                 bar.set_alpha(0.55)
-            ax.text(bar.get_width(), bar.get_y() + bar.get_height() / 2, " 未知" if value is None else f" {value:.3g}", va="center", fontsize=8)
+            ax.text(bar.get_width(), bar.get_y() + bar.get_height() / 2, " 未知" if value is None else f" {plain(value, 3)}", va="center", fontsize=8)
         _style(ax, name, "", "")
         ax.set_yticks(y)
         ax.set_yticklabels(labels, fontsize=8)
@@ -122,7 +123,7 @@ def sensitivity_png(rows: Sequence[Mapping[str, Any]]) -> bytes | None:
         ax.barh(i, high * 100, color=SERIES[1], height=0.6)
     ax.axvline(0.0, color="#666666", linewidth=0.8)
     ax.set_yticks(range(len(usable)))
-    ax.set_yticklabels([f"{r['name']}（{r['values'][0]:g}–{r['values'][1]:g} {r['unit']}）" for r in usable], fontsize=8)
+    ax.set_yticklabels([f"{r['name']}（{plain(r['values'][0])}–{plain(r['values'][1])} {r['unit']}）" for r in usable], fontsize=8)
     ax.invert_yaxis()
     _style(ax, "單參數掃描：系統冷房整段 COP 相對基準的變化（藍＝區間下限、橘＝上限）", "相對基準的變化 %", "")
     return _png(fig)

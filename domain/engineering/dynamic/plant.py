@@ -32,6 +32,7 @@ from ..trace import CalculationStep, CalculationTrace, NullTrace, StepKind, Trac
 from . import formulas as DF
 from . import moist_air as psy
 from .wet_coil import CoilParameters, coil_performance, invariant_violations
+from domain.number_text import plain
 
 MODEL_ID = "DYN2.QS"
 MODEL_VERSION = "2.1.2"  # 2.1.2：服務指標用情境的室溫帶寬、整段峰值不含期末取樣；2.1.1：階梯時間表的步末評估取左極限、終點的控制事件不計入整段指標；2.1.0：限制改以步初運轉點判斷
@@ -58,7 +59,7 @@ def _interpolate(table: tuple[tuple[float, float], ...], x: float, what: str) ->
     if not table:
         raise OutOfDataRange(f"{what}：沒有資料")
     if not table[0][0] - 1e-9 <= x <= table[-1][0] + 1e-9:
-        raise OutOfDataRange(f"{what}：{x:g} Hz 不在資料範圍 {table[0][0]:g}–{table[-1][0]:g} Hz 內（不外插）")
+        raise OutOfDataRange(f"{what}：{plain(x)} Hz 不在資料範圍 {plain(table[0][0])}–{plain(table[-1][0])} Hz 內（不外插）")
     for (x0, y0), (x1, y1) in zip(table, table[1:]):
         if x <= x1 + 1e-9:
             return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
@@ -399,7 +400,7 @@ def evaluate(spec: PlantSpec, state: State, u: Controls, b: Boundary, properties
                 break
         nfev = evals[0]
         if solved is None:
-            return StepEval(False, f"冷媒側運轉點求解失敗（{MODE_LABELS[u.mode]}、{u.frequency_hz:g} Hz；"
+            return StepEval(False, f"冷媒側運轉點求解失敗（{MODE_LABELS[u.mode]}、{plain(u.frequency_hz)} Hz；"
                                    f"蒸發側進口 {(b.outdoor_k if u.mode is RefMode.HEAT_AIR else t_evap_in) - 273.15:.2f} °C、"
                                    f"冷凝側進口 {(b.outdoor_k if u.mode is RefMode.COOL_AIR else t_cond_in) - 273.15:.2f} °C）", nfev=nfev)
         z = solved
@@ -409,7 +410,7 @@ def evaluate(spec: PlantSpec, state: State, u: Controls, b: Boundary, properties
             scale = max(abs(side.cooling_w), abs(side.heat_rejection_w))
             accept = max(settings.absolute_tolerance_w, settings.relative_tolerance * scale)
             for name, r in zip(("R_evap", "R_cond"), residuals):
-                trace.check(f"殘差 {name}", abs(r) <= accept, f"|{name}| = {abs(r):.3e} W ≤ {accept:.6g} W")
+                trace.check(f"殘差 {name}", abs(r) <= accept, f"|{name}| = {plain(abs(r), 4)} W ≤ {plain(accept, 6)} W")
         comp, cyc = side.compressor, side.cycle
         notes.extend(comp.warnings)
         notes.extend(side.evaporator.warnings)
@@ -481,7 +482,7 @@ def evaluate(spec: PlantSpec, state: State, u: Controls, b: Boundary, properties
     if u.compressor_on and spec.compressor.confirmed_frequency_hz is not None:
         lo, hi = spec.compressor.confirmed_frequency_hz
         if not lo <= u.frequency_hz <= hi:
-            notes.append(f"壓縮機頻率 {u.frequency_hz:g} Hz 不在已確認範圍 {lo:g}–{hi:g} Hz（探索情境）")
+            notes.append(f"壓縮機頻率 {plain(u.frequency_hz)} Hz 不在已確認範圍 {plain(lo)}–{plain(hi)} Hz（探索情境）")
     if u.compressor_on and u.mode is not RefMode.HEAT_AIR and v["T_evap_water_out_k"] is not None and v["T_evap_water_out_k"] < spec.freeze_warning_k:
         notes.append(f"蒸發器出水低於防凍警戒 {spec.freeze_warning_k - 273.15:.1f} °C")
     return StepEval(True, "", v, rates, tuple(dict.fromkeys(notes)), z, residuals, nfev)

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import plain
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -140,7 +141,7 @@ def compute_inventory(items: Sequence[InventoryItem], trace: CalculationTrace, *
                     continue
                 volume_sum = sum(z.volume_m3 for z in zones)  # type: ignore[misc]
                 ok = math.isclose(volume_sum, total_volume, rel_tol=1e-9, abs_tol=1e-12)
-                detail = f"Σ 分區容積 {volume_sum:.10g} m³ vs 冷媒側有效內部容積 {total_volume:.10g} m³"
+                detail = f"Σ 分區容積 {plain(volume_sum, 10)} m³ vs 冷媒側有效內部容積 {plain(total_volume, 10)} m³"
                 zone_checks.append((component, ok, detail))
                 trace.check(f"{component} 分區容積閉合", ok, detail)
                 if not ok:
@@ -184,11 +185,11 @@ def compute_inventory(items: Sequence[InventoryItem], trace: CalculationTrace, *
         status = "complete" if not uncounted else "partial"
         conditional = (low_total, high_total) if uncounted and bounded else None
         if status == "complete":
-            statement = f"條件式完整估算 {subtotal:.6g} kg（所有宣告元件皆有值；受分區與乾度分布假設影響）"
+            statement = f"條件式完整估算 {plain(subtotal, 6)} kg（所有宣告元件皆有值；受分區與乾度分布假設影響）"
         else:
-            statement = f"已知小計 {subtotal:.6g} kg（不是全系統總量）；未計入 {len(uncounted)} 項"
+            statement = f"已知小計 {plain(subtotal, 6)} kg（不是全系統總量）；未計入 {len(uncounted)} 項"
             if conditional:
-                statement += f"；依有依據的上下限情境，總量約 {conditional[0]:.6g}–{conditional[1]:.6g} kg（條件式）"
+                statement += f"；依有依據的上下限情境，總量約 {plain(conditional[0], 6)}–{plain(conditional[1], 6)} kg（條件式）"
         step = trace.note(f"存量狀態：{'完整（條件式）' if status == 'complete' else '部分結果'}", statement,
                           warnings=[] if status == "complete" else ["存量為部分結果：已知小計不是全系統總量"])
         step.outputs.append(TracedValue("M_known", subtotal, "kg", "Σ 已計入項目"))
@@ -204,7 +205,7 @@ def _two_phase_step(item: InventoryItem, density: float, n: int):
         formula_id="INV.HEM_MEAN_DENSITY_LINEAR_X", formula_version="1",
         equation_latex=r"\bar\rho = \frac{1}{x_{out}-x_{in}}\int_{x_{in}}^{x_{out}} \frac{dx}{x/\rho_g + (1-x)/\rho_l}",
         equation_text="rho_bar = (1/(x_out - x_in)) ∫ 1/(x/rho_g + (1-x)/rho_l) dx（乾度沿容積線性）",
-        substitution_text=f"x: {item.x_in} → {item.x_out}, ρ_l = {item.rho_l}, ρ_g = {item.rho_g}；Simpson n = {n} → ρ̄ = {density:.12g} kg/m³",
+        substitution_text=f"x: {item.x_in} → {item.x_out}, ρ_l = {item.rho_l}, ρ_g = {item.rho_g}；Simpson n = {n} → ρ̄ = {plain(density, 12)} kg/m³",
         inputs=[TracedValue("x_in", item.x_in, "1"), TracedValue("x_out", item.x_out, "1"),
                 TracedValue("rho_l", item.rho_l, "kg/m³", item.density_source), TracedValue("rho_g", item.rho_g, "kg/m³", item.density_source)],
         outputs=[TracedValue("rho_bar", density, "kg/m³", "Simpson 數值積分")],
@@ -312,8 +313,8 @@ def system_inventory(register: Sequence[RegisterComponent], simplified: Inventor
         bounded_range = (lo, hi)
     confirmable = all(c.presence in ("present", "absent") for c in register) and \
         all(c.volume_basis == "confirmed" for c in register if c.presence == "present")
-    statement = (f"簡化迴路條件式存量 {simplified.known_subtotal_kg:.4g} kg（{simplified.status}）只代表宣告的簡化迴路；"
-                 f"實際系統已知元件（示範容積）小計 {known:.4g} kg；未計入 {len(uncounted)} 項")
+    statement = (f"簡化迴路條件式存量 {plain(simplified.known_subtotal_kg, 4)} kg（{simplified.status}）只代表宣告的簡化迴路；"
+                 f"實際系統已知元件（示範容積）小計 {plain(known, 4)} kg；未計入 {len(uncounted)} 項")
     statement += "；系統總存量可確認（條件式）" if confirmable else "；系統總存量無法確認（元件存在與容積資料不足），不是整台充填量"
     if bounded_range is None:
         statement += f"；{len(unbounded)} 項沒有有依據的上下限，無法給出系統總量範圍"

@@ -73,7 +73,7 @@ class ReportArea:
             body.append(ft.Container(content=ft.Column([
                 text(f"{r.verification_id}　{r.item}：{r.check}", weight=ft.FontWeight.W_600),
                 caption(f"公式來源：{r.formula_source}"), caption(f"方法：{r.method}"), caption(f"獨立性：{r.independence}"),
-                caption(f"已知輸入：{r.known_inputs}"), caption(f"假設：{r.assumptions or '無'}"),
+                caption(f"已知輸入：{display.inputs_text(r.known_inputs)}"), caption(f"假設：{r.assumptions or '無'}"),
                 caption(f"容許：{r.tolerance_basis}　絕對誤差 {display.fmt(r.abs_error, 4)}　相對誤差 {display.fmt(r.rel_error, 4)}"
                         + (f"　原因：{r.reason}" if r.reason else "")),
                 text("人工核對紀錄（由核對者本人填寫；輸入變更後紀錄自動標為過期）", weight=ft.FontWeight.W_600),

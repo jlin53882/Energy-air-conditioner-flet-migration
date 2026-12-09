@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import plain
 import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
@@ -76,7 +77,7 @@ class VerificationRow:
 
 def _row(vid: str, case_id: str, check: str, *, expected: float | None, model: float | None, unit: str,
          formula: str, inputs: Mapping[str, Any], method: str, assumptions: str = "", tol_abs: float | None = None,
-         tol_rel: float | None = 1e-9, tol_basis: str = "同一輸入的浮點運算（相對 1e-9）", vtype: str = "數學",
+         tol_rel: float | None = 1e-9, tol_basis: str = "同一輸入的浮點運算（相對 1×10^-9）", vtype: str = "數學",
          independence: str = AI_REFERENCE, reason: str = "") -> VerificationRow:
     """建立並評估一列。"""
     return VerificationRow(vid, case_id, ITEMS[vid], check, formula, dict(inputs), assumptions, method, expected, model, unit,
@@ -129,16 +130,16 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
                  formula="冷凝器冷媒側能量帳", inputs=fixed, method="直接相乘", assumptions=note),
             _row("V19", "C01-D", "循環能量殘差 Q_c − Q_e − W = 0", expected=0.0, model=run.energy_residual_w, unit="W",
                  formula="第一定律（絕熱邊界）", inputs=fixed, method="零值以絕對誤差判定", tol_abs=1e-6 * cyc.heat_rejection_w,
-                 tol_rel=None, tol_basis="相對 Q_c 的 1e-6", vtype="物理"),
+                 tol_rel=None, tol_basis="相對 Q_c 的 0.000001", vtype="物理"),
             _row("V10", "C01-D", "等焓節流 h4 = h3", expected=h3, model=h4, unit="J/kg", formula="節流絕熱、無功、動能忽略",
                  inputs={"h3": h3}, method="焓守恆", assumptions="模型以 (P_e, h3) 求狀態 4；比較 CoolProp 回算焓", tol_rel=1e-7,
-                 tol_basis="CoolProp (P,H) 狀態回算的焓一致性 1e-7", vtype="物理"),
+                 tol_basis="CoolProp (P,H) 狀態回算的焓一致性 1×10^-7", vtype="物理"),
         ]
     # ---------------- V04/V05 壓縮機、V09 換熱器、V10、V11、V12（C02）
     if c02 is not None and "compressor" in c02.raw:
         comp = c02.raw["compressor"]
         b = {p["binding"]: p["si_value"] for p in c02.parameters_used}
-        src = {p["binding"]: f"{p['parameter_id']} = {'未知' if p['si_value'] is None else format(p['si_value'], 'g')}（來源 {p['source_type']}）"
+        src = {p["binding"]: f"{p['parameter_id']} = {'未知' if p['si_value'] is None else plain(p['si_value'])}（來源 {p['source_type']}）"
                for p in c02.parameters_used}
         n = b["f"] * b["k_rev"]
         mdot = comp.suction_density_kg_m3 * b["V_d"] * n * b["eta_v"]
@@ -177,7 +178,7 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
         ex = c02.raw["expansion"]
         rows.append(_row("V10", "C02", "節流後乾度：模型（CoolProp P,H） vs 槓桿法則", expected=ex.lever_rule_quality, model=ex.outlet_quality,
                          unit="—", formula="x = (h − h_l)/(h_g − h_l)", inputs={"h": ex.inlet_enthalpy_j_kg, "P": ex.outlet_pressure_pa},
-                         method="以飽和液／氣焓槓桿法則交叉核對", tol_abs=1e-6, tol_rel=None, tol_basis="R410A 近共沸，溫度滑移小；絕對 1e-6",
+                         method="以飽和液／氣焓槓桿法則交叉核對", tol_abs=1e-6, tol_rel=None, tol_basis="R410A 近共沸，溫度滑移小；絕對 0.000001",
                          vtype="交叉方法", assumptions="兩方法皆使用 CoolProp 飽和性質：驗證乾度公式，不驗證物性"))
         pump = c02.raw["pump"]
         rho, g, h = b["rho_w"], 9.80665, b["H_pump"]
@@ -314,13 +315,13 @@ def build_verification(outcomes: Mapping[str, Any], reference_checks: list[Verif
             rows += [
                 _row("V21", vid, "代回：蒸發器 ε-NTU 熱量 vs 冷媒側 Q_e", expected=q_eps, model=q_ref, unit="W", formula="R_evap = 0",
                      inputs={"UA_e": spec.evaporator_ua_w_k, "C_w": cw, "T_in": v["T_evap_water_in_k"], "Te": v["Te_k"]},
-                     method="以收斂的 Te 與水溫獨立重算 ε-NTU", tol_abs=tol, tol_rel=None, tol_basis="求解驗收容差 max(1 W, 1e-3 × Q)",
+                     method="以收斂的 Te 與水溫獨立重算 ε-NTU", tol_abs=tol, tol_rel=None, tol_basis="求解驗收容差 max(1 W, 0.001 × Q)",
                      vtype="數值"),
                 _row("V19", vid, "蒸發器水側能量帳 ṁ c_p ΔT = Q_e", expected=q_evap_water, model=q_ref, unit="W", formula="能量守恆",
                      inputs={"C_w": cw}, method="以水溫差獨立計算", tol_abs=tol, tol_rel=None, tol_basis="求解驗收容差", vtype="物理"),
                 _row("V19", vid, "冷媒循環 Q_c − Q_e − W_r = 0", expected=0.0, model=v["Q_c_cycle_w"] - v["Q_e_cycle_w"] - v["W_r_w"], unit="W",
                      formula="第一定律", inputs={}, method="直接相減", tol_abs=1e-6 * v["Q_c_cycle_w"], tol_rel=None,
-                     tol_basis="1e-6 Q_c", vtype="物理"),
+                     tol_basis="0.000001 × Q_c", vtype="物理"),
             ]
             cc = spec.condenser_flow_kg_s * spec.condenser_cp_j_kgk
             q_cond_eps = (1.0 - math.exp(-spec.condenser_ua_w_k / cc)) * cc * (v["Tc_k"] - v["T_cond_in_k"])
@@ -427,7 +428,7 @@ def property_table_rows(state_service: Any, fluid: str, table: Mapping[str, Any]
     if not usable:
         for label, t_k, q in (("5 °C 露點壓力", 278.15, 1.0), ("60 °C 泡點壓力", 333.15, 0.0)):
             p = float(state_service.calculate_state_si(fluid, [("T", t_k), ("Q", q)], "ASHRAE")["P"])
-            rows.append(VerificationRow("V01", "全域", ITEMS["V01"], f"{fluid} {label}（CoolProp 值 {p:.6g} Pa）", "CoolProp HEOS",
+            rows.append(VerificationRow("V01", "全域", ITEMS["V01"], f"{fluid} {label}（CoolProp 值 {plain(p, 6)} Pa）", "CoolProp HEOS",
                                         {"T": t_k, "Q": q}, "", "需與可核對的物性表比對", None, p, "Pa", None, 1e-3, "物性表讀值精度",
                                         "物理（物性）", PENDING, reason="沒有此冷媒可引用的獨立物性表；不以記憶數值充當參考").evaluate())
         return rows

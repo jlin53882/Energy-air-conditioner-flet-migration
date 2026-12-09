@@ -17,6 +17,7 @@ from domain.engineering.dynamic.simulate import COMPLETED
 from .build import ScenarioError
 from .cases import CaseDef, SweepDef
 from .service import Comparison, DynamicService, ScenarioRun, SweepPoint, compare
+from domain.number_text import plain
 
 # D01：動態模型與第一階段共用同一個冷媒側函式，差異只來自求解器起點不同造成的收斂路徑（事前定義的容許值）
 D01_RELATIVE_TOLERANCE = 1e-9
@@ -234,12 +235,12 @@ def sensitivity_ranking(base: ScenarioRun, sweeps: Sequence[SweepOutcome]) -> li
             row["failures"].append(f"掃描未完成：預定 {len(s.requested)} 個點，完成 {len(s.points)} 個")
         for p in s.points:
             if p.run is None:
-                row["failures"].append(f"{p.value:g}：{p.error}")
+                row["failures"].append(f"{plain(p.value)}：{p.error}")
             elif p.run.result.termination != COMPLETED:
-                row["failures"].append(f"{p.value:g}：{p.run.result.message}")
+                row["failures"].append(f"{plain(p.value)}：{p.run.result.message}")
             elif abs(p.run.metrics.limit_hold_fraction - base.metrics.limit_hold_fraction) > LIMIT_HOLD_TOLERANCE:
                 # 端點落在「被模型限制停機」的狀態：指標差異反映的是有沒有跨過限制，不是參數的連續影響
-                row["failures"].append(f"{p.value:g}：因模型限制而停機的時間占 {p.run.metrics.limit_hold_fraction:.0%}"
+                row["failures"].append(f"{plain(p.value)}：因模型限制而停機的時間占 {p.run.metrics.limit_hold_fraction:.0%}"
                                        f"（基準 {base.metrics.limit_hold_fraction:.0%}），不列入排序")
         for key, label, unit in SENSITIVITY_METRICS:
             base_value = run_metric(base, key)

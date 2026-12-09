@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import plain
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -83,7 +84,7 @@ def compute_cop(boundary: str, *, numerator_label: str, numerator_w: float, term
     missing = tuple(t.name for t in terms if t.value_w is None)
     denominator = sum(t.value_w for t in known)  # type: ignore[misc]
     if not known or denominator <= 0:
-        statement = f"{boundary} COP 未定義：已知分母功率為 {denominator:g} W"
+        statement = f"{boundary} COP 未定義：已知分母功率為 {plain(denominator)} W"
         if trace is not None:
             trace.note(f"{boundary} COP", statement, warnings=[statement])
         return CopResult(boundary, numerator_label, numerator_w, None, "undefined", tuple(t.name for t in known), missing,
@@ -127,7 +128,7 @@ def dual_effect_cop(*, cooling_useful_w: float | None, heating_useful_w: float |
     elif not (math.isfinite(cooling_useful_w) and math.isfinite(heating_useful_w)):
         reason = f"有效冷量或熱量非有限值（Q_cool = {cooling_useful_w!r}、Q_heat = {heating_useful_w!r}）"
     elif cooling_useful_w <= 0.0 or heating_useful_w <= 0.0:
-        reason = (f"有效冷量與熱量都必須為正（Q_cool = {cooling_useful_w:g} W、Q_heat = {heating_useful_w:g} W）；"
+        reason = (f"有效冷量與熱量都必須為正（Q_cool = {plain(cooling_useful_w)} W、Q_heat = {plain(heating_useful_w)} W）；"
                   "零或負負載不構成雙效利用")
     if reason is not None:
         statement = f"雙效 COP 不適用：{reason}"

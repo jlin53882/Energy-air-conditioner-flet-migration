@@ -121,7 +121,7 @@ class ImprovementArea:
         if study is not None and study.cancelled:
             body.append(banner("這次研究被取消：沒跑到的情境與掃描點不在結果內。", "warning"))
         if study is not None and study.limited_duration_s is not None:
-            body.append(banner(f"這次研究把每個情境縮短為 {study.limited_duration_s:g} s，不是完整情境。", "warning"))
+            body.append(banner(f"這次研究把每個情境縮短為 {display.fmt(study.limited_duration_s, 6)} s，不是完整情境。", "warning"))
         return card("D01–D12 案例研究", *body, icon=ft.Icons.SCIENCE_OUTLINED)
 
     def render(self) -> list[ft.Control]:

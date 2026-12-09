@@ -401,7 +401,7 @@ lmtd = _v("LMTD", r"\Delta T_{lm}", "K", "對數平均溫差")
 
 
 def _lmtd(dT1: float, dT2: float) -> float:
-    """LMTD；兩端溫差相對差 < 1e-9 時取極限值（算術平均），避免 0/0。"""
+    """LMTD；兩端溫差相對差 < 1×10^-9 時取極限值（算術平均），避免 0/0。"""
     if abs(dT1 - dT2) <= 1e-9 * max(abs(dT1), abs(dT2)):
         return 0.5 * (dT1 + dT2)
     return (dT1 - dT2) / math.log(dT1 / dT2)

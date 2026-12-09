@@ -294,7 +294,7 @@ class DynamicWorkspaceView(ft.Column):
         if label.startswith("模擬時間"):
             self.progress_text.value = f"{label} {display.clock(done)} / {display.clock(total)}（取消後保留已算完的部分）"
         else:
-            self.progress_text.value = f"{label}（{done:g}/{total:g}）"
+            self.progress_text.value = f"{label}（{display.fmt(done, 6)}/{display.fmt(total, 6)}）"
         safe_update(self.progress)
         safe_update(self.progress_text)
 
