@@ -174,7 +174,7 @@
    "title": "FCU 能力、風量與濕盤管情境",
    "kind": "comparison",
    "baseline": "D02-BASE",
-   "purpose": "FCU 台數、風量與盤管模型對冷量、除濕與室內狀態的影響。風量改變時風側 UA 如何變化沒有資料，因此同時給出 UA 不變與 UA ∝ 風量^0.8 兩種假設。",
+   "purpose": "FCU 台數、風量與盤管模型對冷量、除濕與室內狀態的影響。風量改變時風側 UA 如何變化沒有資料，因此同時給出 UA 不變與 UA ∝ 風量^0.8 兩種假設。FCU 風機功率未知時風機熱按 0 計算；D06-FAN125 用 PR17 的歷史值（盤管 B 125 W；盤管 A 依能力比 2/3 換算為 83 W，PR17 用的是 85 W）示範對室溫與耗電的影響，不代表實際風機功率。",
    "variants": [
     {
      "variant_id": "D06-B",
@@ -198,6 +198,14 @@
      "variant_id": "D06-DRY",
      "label": "第一階段示範乾盤管（只算顯熱）",
      "fcu_model": "dry"
+    },
+    {
+     "variant_id": "D06-FAN125",
+     "label": "FCU 風機：盤管 B 125 W、盤管 A 83 W（PR17 歷史值 125／85 W，出處未確認；探索）",
+     "overrides": {
+      "P2.FCU.B.FAN": 125.0
+     },
+     "exploratory": true
     }
    ]
   },

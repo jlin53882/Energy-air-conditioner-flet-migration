@@ -34,7 +34,7 @@ from . import moist_air as psy
 from .wet_coil import CoilParameters, coil_performance, invariant_violations
 
 MODEL_ID = "DYN2.QS"
-MODEL_VERSION = "2.1.0"  # 2.1.0：模型限制改以步初運轉點判斷、其他用電為未知、失敗時能量與事件停在有效時間
+MODEL_VERSION = "2.1.1"  # 2.1.1：階梯時間表的步末評估取左極限、終點的控制事件不計入整段指標；2.1.0：限制改以步初運轉點判斷
 
 
 class RefMode(str, Enum):

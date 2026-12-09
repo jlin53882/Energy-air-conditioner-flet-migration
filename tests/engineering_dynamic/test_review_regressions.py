@@ -303,7 +303,7 @@ def test_snapshot_actions_are_ignored_while_running(make_view):  # noqa: F811
 
 # ---------------------------------------------------------------------- 複核後補上的回歸
 def _rising_edges(run) -> int:
-    on = [bool(x) for x in run.result.columns["compressor_on"]]
+    on = [bool(x) for x in run.result.columns["compressor_on"]][:-1]  # 最後一列是期末取樣，不計入整段
     return sum(1 for a, b in zip([False, *on], on) if b and not a)
 
 
@@ -368,3 +368,119 @@ def test_undefined_cop_and_unreached_setpoint_are_shown_in_words(dyn):
     assert "undefined" not in cop["note"] and "partial" not in cop["note"]
     shown = next(row for row in display.comparison_rows(cmp) if "COP" in row[0])
     assert "未定義" in shown
+
+
+# ---- 外部審查（Codex）第 1 輪：PR #19 ----
+ROOM_ONLY = {"manual": {"compressor_on": False, "fcu_on": False, "cold_pump_hz": 0, "hot_pump_hz": 0}, "duration_s": 600}
+
+
+@pytest.mark.parametrize("dt", [30, 10])
+def test_step_schedule_does_not_leak_into_the_step_before_the_switch(dyn, dt):
+    """負載在 300 s 才加上：300 s 那個時間點的室溫要和完全沒有負載時相同（與步長無關）。"""
+    stepped = dyn.run(doc(**ROOM_ONLY, dt_s=dt, internal_sensible_w={"kind": "step", "points": [[0, 0], [300, 6000]]}))
+    none = dyn.run(doc(**ROOM_ONLY, dt_s=dt, internal_sensible_w=0))
+    i = stepped.result.columns["time_s"].index(300.0)
+    assert stepped.result.columns["room_k"][i] == none.result.columns["room_k"][i]
+    assert stepped.result.columns["room_k"][-1] > none.result.columns["room_k"][-1]  # 切換後負載確實有作用
+
+
+def test_step_schedule_energy_does_not_depend_on_the_time_step(dyn):
+    """階梯負載造成的室溫上升只來自切換後的時間：兩種步長的結果差異遠小於修正前的一階誤差（dt 30 時約 0.03 K）。"""
+    def rise(dt):
+        on = dyn.run(doc(**ROOM_ONLY, dt_s=dt, internal_sensible_w={"kind": "step", "points": [[0, 0], [300, 6000]]}))
+        off = dyn.run(doc(**ROOM_ONLY, dt_s=dt, internal_sensible_w=0))
+        return on.result.columns["room_k"][-1] - off.result.columns["room_k"][-1]
+    assert abs(rise(30) - rise(5)) < 1e-3
+
+
+def test_linear_schedule_is_unchanged_by_the_left_limit(dyn):
+    from domain.engineering.dynamic.simulate import Schedule
+    linear, step = Schedule(((0.0, 0.0), (300.0, 6000.0)), "linear"), Schedule(((0.0, 0.0), (300.0, 6000.0)), "step")
+    assert linear.at(300.0, left=True) == linear.at(300.0) == 6000.0 and linear.at(150.0, left=True) == 3000.0
+    assert (step.at(300.0), step.at(300.0, left=True), step.at(299.0, left=True), step.at(301.0, left=True)) == (6000.0, 0.0, 0.0, 6000.0)
+    assert step.at(0.1 * 3000, left=True) == 0.0 and step.at(0.1 * 3000) == 6000.0  # 0.1 × 3000 的浮點誤差不影響切換點比對
+
+
+def test_step_switch_inside_a_time_step_is_rejected(dyn):
+    with pytest.raises(ScenarioError, match="不是步長"):
+        dyn.run(doc(**ROOM_ONLY, internal_sensible_w={"kind": "step", "points": [[0, 0], [310, 6000]]}))
+    # 模擬時間之外的切換點、以及值沒有改變的點不受限制
+    dyn.run(doc(**ROOM_ONLY, internal_sensible_w={"kind": "step", "points": [[0, 0], [310, 0], [905, 6000]]}))
+
+
+def test_replay_uses_the_same_left_limit_as_the_simulation(dyn):
+    from domain.engineering.dynamic.simulate import replay_step
+    from domain.engineering.trace import CalculationTrace
+    run = dyn.run(doc(**ROOM_ONLY, internal_sensible_w={"kind": "step", "points": [[0, 0], [300, 6000]]}))
+    i = run.result.columns["time_s"].index(270.0)  # 步末剛好是切換點的那一步
+    out = replay_step(run.scenario, run.result, i, dyn.properties, CalculationTrace("t"))
+    assert out["next_state"].room_k == pytest.approx(run.result.columns["room_k"][i + 1], rel=1e-12)
+
+
+def test_start_at_the_end_point_is_not_counted(dyn):
+    """模擬剛好停在一次啟動的時刻：那次啟動之後沒有運轉時間，不計入啟動次數，事件另列。"""
+    long = dyn.run(doc(duration_s=5400))
+    t = next(e.time_s for e in long.result.events if e.code == "start" and e.time_s > 0)
+    run = dyn.run(doc(duration_s=t))
+    assert run.result.starts == run.metrics.starts == 1 == _rising_edges(run)
+    assert [(e.time_s, e.code) for e in run.result.end_events] == [(t, "start")]
+    assert all(e.time_s < t for e in run.result.events) and run.result.columns["compressor_on"][-1]
+    assert any("期末取樣" in row[2] for row in display.event_rows(run))
+    assert run.summary()["end_events"][0]["code"] == "start"
+
+
+def test_cancelled_sweep_is_not_ranked(dyn):
+    from application.engineering.dynamic.study import SweepOutcome
+    base = doc(room=False, control={"room_thermostat": False})
+    values = (303.15, 309.15)
+    points = dyn.sweep(base, "outdoor_k", values[:1])  # 取消後只跑完第一個端點
+    assert len(points) == 1
+    for done in (points, []):
+        sweep = SweepOutcome("outdoor_k", "室外溫度", "K", "測試", None, list(done), values)
+        row = sensitivity_ranking(dyn.run(base), [sweep])[0]
+        assert not sweep.complete and row["rank"] is None and "掃描未完成" in row["failures"][0]
+        assert all(span["span"] is None for span in row["spans"].values())
+
+
+def test_case_with_a_missing_or_short_sweep_is_partial(dyn, cases):
+    from application.engineering.dynamic.study import CaseOutcome, SweepOutcome
+    case = next(c for c in cases if c.sweeps)
+    runs = {v: dyn.run({**find_variant(cases, v), "duration_s": 60}) for v in case.variant_ids}
+    assert CaseOutcome(case, runs).status == "partial"  # 預定的掃描一個都不在
+    full = [SweepOutcome(s.target, s.target, "", "", None, [], (1.0,)) for s in case.sweeps]
+    assert CaseOutcome(case, runs, sweeps=full).status == "partial"  # 掃描在，但預定的點沒跑
+
+
+def test_both_runs_missing_the_setpoint_are_not_comparable(dyn):
+    hot = {"duration_s": 600, "internal_sensible_w": 9000, "initial": {"cold_tank_k": 293.15, "hot_tank_k": 303.15, "room_k": 308.15}}
+    from dataclasses import replace
+
+    from domain.engineering.dynamic.energy import comparable
+    a = dyn.run(doc(**hot))
+    over = a.metrics.service["over_band_k_h"]
+    assert a.metrics.service["unmet_k_h"] is None and over > 0
+    worse = replace(a.metrics, service={**a.metrics.service, "over_band_k_h": over * 1.2})
+    ok, reasons = comparable(a.metrics, worse)
+    assert not ok and any("兩方都未達室溫設定" in r for r in reasons)
+    assert comparable(a.metrics, replace(a.metrics, service={**a.metrics.service, "over_band_k_h": over * 1.01}))[0]
+    # 輸入相同的兩次執行：仍可比較，但要說明兩方都沒達標
+    same = compare(a, dyn.run(doc(**hot)))
+    assert same.comparable and any("兩方都未達室溫設定" in d for d in same.disclosures)
+
+
+def test_unknown_fan_heat_is_flagged_next_to_the_service_metrics(dyn, cases):
+    base = dyn.run({**find_variant(cases, "D02-BASE"), "duration_s": 600})
+    assert base.metrics.service["fan_heat_zero_s"] > 0
+    assert any("風機熱為 0" in row[1] for row in display.service_rows(base))
+    fan = dyn.run({**find_variant(cases, "D06-FAN125"), "duration_s": 600})
+    assert "fan_heat_zero_s" not in fan.metrics.service and fan.result.columns["room_k"][-1] > base.result.columns["room_k"][-1]
+    cmp = compare(base, fan)
+    assert any("風機熱為 0" in d for d in cmp.disclosures) and any("FCU 風機熱的處理不同" in r for r in cmp.reasons)
+
+
+@pytest.mark.parametrize("bad", [-1, 0, "x", True, float("inf")])
+@pytest.mark.parametrize("name", ["limit_condensing_k", "limit_discharge_k", "limit_freeze_k"])
+def test_limit_values_must_be_positive_numbers_or_null(dyn, name, bad):
+    with pytest.raises(ScenarioError, match=name):
+        dyn.run(doc(duration_s=30, control={name: bad}))
+    assert getattr(dyn.run(doc(duration_s=30, control={name: None})).scenario.control, name) is None

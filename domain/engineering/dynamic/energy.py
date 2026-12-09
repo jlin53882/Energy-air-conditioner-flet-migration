@@ -19,6 +19,9 @@ from .simulate import COMPLETED, POWER_TERMS, SimulationResult
 
 J_PER_KWH = 3.6e6
 DRY_PROXY_NOTE = "FCU 乾盤管適用範圍外"
+# 兩方都未達室溫設定時，「整段高於設定帶的度時」相差超過這個比例就不可直接比較（研究約定，不是標準）
+OVER_BAND_TOLERANCE = 0.05
+FAN_HEAT_NOTE = "FCU 風機功率未知"  # plant.evaluate 在風機運轉但功率未知時加的適用性說明
 
 
 @dataclass(frozen=True)
@@ -140,7 +143,7 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
     ]
     limit_events, limit_hold, hold_from = 0, 0.0, None
     for event in result.events:
-        if event.time_s > valid:
+        if event.time_s >= valid:  # 終點的事件不屬於有效時間 [0, valid)
             break
         if event.code in ("limit_stop", "limit_blocked"):
             limit_events += 1
@@ -179,7 +182,12 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
                 "setpoint_k": setpoint_k, "time_to_setpoint_s": reached,
                 # 達設定點之後才算未滿足：拉低溫階段另以 time_to_setpoint_s 表示
                 "unmet_k_h": None if reached is None else sum(max(0.0, temps[i] - limit) * dt for i in range(n) if c["time_s"][i] >= reached) / 3600.0,
-                "above_band_s": sum(dt for i in range(n) if temps[i] > limit)})
+                "above_band_s": sum(dt for i in range(n) if temps[i] > limit),
+                # 整段（含拉低溫階段）高於設定帶的度時：兩方都沒達到設定時用它揭露服務差異
+                "over_band_k_h": sum(max(0.0, temps[i] - limit) * dt for i in range(n)) / 3600.0})
+        fan_zero_s = sum(seconds for note, seconds in result.notes.items() if FAN_HEAT_NOTE in note)
+        if fan_zero_s > 0:
+            service["fan_heat_zero_s"] = fan_zero_s  # 室溫是在 FCU 風機熱為 0 的假設下算出的時間（風機功率未知）
     return PeriodMetrics(
         result.scenario_id, result.termination, valid, valid / result.requested_duration_s if result.requested_duration_s else 0.0,
         dict(e), dict(result.unknown_power_s), tuple(cops), simultaneous, result.starts, run_s / valid if valid else 0.0,
@@ -191,7 +199,7 @@ def comparable(a: PeriodMetrics, b: PeriodMetrics, *, tolerance_k_h: float = 0.2
     """兩個情境的整段指標能否直接比較（公平性檢查）。
 
 回傳 (可否, 原因)。不可直接比較的原因包括：終止原因不同或未跑完、有效時間不同、缺項不同、
-代理分子、服務品質（達設定點與未滿足度時）差異超過容許值、因模型限制而停機的時間占比相差超過 5 個百分點。"""
+代理分子、服務品質（達設定點與未滿足度時；兩方都未達設定時比整段高於設定帶的度時）差異超過容許值、因模型限制而停機的時間占比相差超過 5 個百分點。"""
     reasons: list[str] = []
     for m, tag in ((a, "基準"), (b, "方案")):
         if m.termination != COMPLETED:
@@ -206,8 +214,15 @@ def comparable(a: PeriodMetrics, b: PeriodMetrics, *, tolerance_k_h: float = 0.2
         reasons.append(f"因模型限制而停機的時間占比不同（{a.limit_hold_fraction:.0%} 對 {b.limit_hold_fraction:.0%}）："
                        "耗電差異主要來自被限制停機，不是效率")
     ua, ub = a.service.get("unmet_k_h"), b.service.get("unmet_k_h")
+    both_have_setpoint = "setpoint_k" in a.service and "setpoint_k" in b.service
     if (ua is None) != (ub is None):
         reasons.append("一方未達室溫設定")
+    elif ua is None and ub is None and both_have_setpoint:
+        # 兩方都沒達到設定：「到達後的未滿足度時」兩邊都算不出來，改比整段高於設定帶的度時（兩邊都算得出來）。
+        # 不能用平均室溫差：前後半段一正一負會互相抵銷。
+        oa, ob = a.service.get("over_band_k_h"), b.service.get("over_band_k_h")
+        if oa is not None and ob is not None and abs(oa - ob) > OVER_BAND_TOLERANCE * max(oa, ob):
+            reasons.append(f"兩方都未達室溫設定，而且離設定的程度不同（整段高於設定帶 {oa:.2f} 對 {ob:.2f} K·h）")
     elif ua is not None and ub is not None and abs(ua - ub) > tolerance_k_h:
         reasons.append(f"服務品質不同（未滿足度時 {ua:.2f} 對 {ub:.2f} K·h）")
     return not reasons, reasons

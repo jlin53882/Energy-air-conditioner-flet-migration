@@ -40,6 +40,12 @@ class SweepOutcome:
     basis: str
     base_value: float | None
     points: list[SweepPoint]
+    requested: tuple[float, ...] = ()  # 預定要跑的掃描值；被取消時 points 會比它少
+
+    @property
+    def complete(self) -> bool:
+        """預定的掃描值是否都有對應的結果（順序與數值逐項相同）。"""
+        return bool(self.points) and (not self.requested or [p.value for p in self.points] == list(self.requested))
 
     def metric(self, point: SweepPoint, key: str) -> float | None:
         """掃描點的指標值（未完成或失敗為 None）。"""
@@ -56,6 +62,7 @@ class CaseOutcome:
     comparisons: list[Comparison] = field(default_factory=list)
     sweeps: list[SweepOutcome] = field(default_factory=list)
     consistency: list[dict[str, Any]] = field(default_factory=list)
+    sweeps_skipped: bool = False  # 這次執行指定不跑單參數掃描（不是被取消）
 
     @property
     def status(self) -> str:
@@ -64,8 +71,11 @@ class CaseOutcome:
         if not ids or not (self.runs or self.errors):
             return "not_run"
         done = [i for i in ids if i in self.runs and self.runs[i].result.termination == COMPLETED]
-        if len(done) == len(ids) and all(p.run is not None and p.run.result.termination == COMPLETED
-                                         for s in self.sweeps for p in s.points):
+        # 掃描：每個預定的掃描都要在、每個預定的點都要跑完（被取消而缺少的掃描或掃描點不算完成）
+        targets = {s.target for s in self.sweeps}
+        sweeps_done = (self.sweeps_skipped or all(s.target in targets for s in self.case.sweeps)) and all(
+            s.complete and all(p.run is not None and p.run.result.termination == COMPLETED for p in s.points) for s in self.sweeps)
+        if len(done) == len(ids) and sweeps_done:
             return "completed"
         return "partial" if done else "failed"
 
@@ -175,7 +185,8 @@ def run_study(service: DynamicService, cases: Sequence[CaseDef], *, select: Sequ
         done += 1
     outcomes: list[CaseOutcome] = []
     for c in chosen:
-        out = CaseOutcome(c, {v: runs[v] for v in c.variant_ids if v in runs}, {v: errors[v] for v in c.variant_ids if v in errors})
+        out = CaseOutcome(c, {v: runs[v] for v in c.variant_ids if v in runs}, {v: errors[v] for v in c.variant_ids if v in errors},
+                          sweeps_skipped=skip_sweeps)
         base = runs.get(c.baseline) if c.baseline else None
         if base is not None:
             out.comparisons = [compare(base, runs[v]) for v in c.variant_ids if v in runs]
@@ -202,7 +213,7 @@ def run_study(service: DynamicService, cases: Sequence[CaseDef], *, select: Sequ
                     progress(f"{c.case_id} 掃描 {s.target}", done, total)
                 points = service.sweep(base.doc, s.target, values, cancelled=cancelled)
                 done += len(values)
-                out.sweeps.append(SweepOutcome(s.target, name, unit, basis, current, points))
+                out.sweeps.append(SweepOutcome(s.target, name, unit, basis, current, points, tuple(values)))
         outcomes.append(out)
     if progress is not None:
         progress("", done, total)
@@ -218,6 +229,9 @@ def sensitivity_ranking(base: ScenarioRun, sweeps: Sequence[SweepOutcome]) -> li
     for s in sweeps:
         row: dict[str, Any] = {"target": s.target, "name": s.name, "unit": s.unit, "basis": s.basis, "base_value": s.base_value,
                                "values": [p.value for p in s.points], "failures": [], "spans": {}}
+        if not s.complete:
+            # 掃描被取消或沒有任何點：只有部分端點時算不出區間內的變動幅度，不能排名
+            row["failures"].append(f"掃描未完成：預定 {len(s.requested)} 個點，完成 {len(s.points)} 個")
         for p in s.points:
             if p.run is None:
                 row["failures"].append(f"{p.value:g}：{p.error}")

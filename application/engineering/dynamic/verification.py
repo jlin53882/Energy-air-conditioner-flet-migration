@@ -448,7 +448,8 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     add(_cond("DV13", "啟動時冰水桶 ≥ 啟動溫度、一般停機時 ≤ 停機溫度", start_ok and stop_ok,
               formula="T_cold(t_start) ≥ T_on；T_cold(t_stop) ≤ T_off", inputs={"T_on": fx["cold_on"], "T_off": fx["cold_off"]},
               method="事件時間對時間序列"))
-    edges = sum(1 for a, b in zip([False, *on], on) if b and not a)
+    # 最後一列是期末取樣：那個時間點的啟動之後沒有已接受的時間步，不計入啟動次數，所以上升緣不看最後一列
+    edges = sum(1 for a, b in zip([False, *on[:-1]], on[:-1]) if b and not a)
     add(_row("DV13", "啟動次數 = 時間序列的上升緣數 = 啟動事件數", expected=float(edges), model=float(fx["starts"]), unit="次",
              formula="計數", inputs={"啟動事件數": len(starts)}, method="三種計數互相比對", tol_abs=0.0, tol_rel=None,
              tol_basis="整數計數"))

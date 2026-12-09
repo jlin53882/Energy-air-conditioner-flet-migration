@@ -83,6 +83,7 @@ class ScenarioRun:
             "valid_duration_s": r.valid_duration_s, "solver_evaluations": r.solver_evaluations, "wall_time_s": r.wall_time_s,
             "known_electric_j": self.known_electric_j, "metrics": as_dict(m),
             "events": [{"time_s": e.time_s, "code": e.code, "message": e.message} for e in r.events],
+            "end_events": [{"time_s": e.time_s, "code": e.code, "message": e.message} for e in r.end_events],
             "applicability_s": dict(r.notes),
             "final_state": {k: r.columns[k][-1] for k in ("cold_tank_k", "hot_tank_k", "room_k", "room_w") if r.columns.get(k)},
             "parameters": [{"parameter_id": p.parameter_id, "name": p.name, "si_value": p.si_value, "si_unit": p.si_unit,
@@ -255,10 +256,10 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     row("運轉占比", "1", mb.run_fraction, mo.run_fraction)
     row("已知電功率峰值", "W", mb.peak_known_power_w, mo.peak_known_power_w, "依時間步解析度，不是啟動浪湧")
     for key, label in (("time_to_setpoint_s", "達室溫設定時間"), ("unmet_k_h", "未滿足度時"), ("room_final_k", "期末室溫"),
-                       ("room_rh_mean", "平均相對濕度")):
+                       ("room_rh_mean", "平均相對濕度"), ("over_band_k_h", "整段高於設定帶的度時")):
         if key in mb.service or key in mo.service:
             unreached = "未達" if key in ("time_to_setpoint_s", "unmet_k_h") else ""
-            row(label, {"time_to_setpoint_s": "s", "unmet_k_h": "K·h", "room_final_k": "K", "room_rh_mean": "1"}[key],
+            row(label, {"time_to_setpoint_s": "s", "unmet_k_h": "K·h", "room_final_k": "K", "room_rh_mean": "1", "over_band_k_h": "K·h"}[key],
                 mb.service.get(key), mo.service.get(key), missing=(unreached, unreached))
     disclosures = []
     for key, label in (("cold_tank", "冰水桶"), ("hot_tank", "熱水桶"), ("room", "房間")):
@@ -271,6 +272,16 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
             if cool and abs(a - b) > STORAGE_FAIRNESS_FRACTION * abs(cool):
                 ok = False
                 reasons.append(f"{label}期末儲能差超過基準有效能量的 {STORAGE_FAIRNESS_FRACTION:.0%}：耗電與 COP 差異含儲能效應")
+    if "setpoint_k" in mb.service and "setpoint_k" in mo.service and mb.service.get("unmet_k_h") is None             and mo.service.get("unmet_k_h") is None:
+        disclosures.append("兩方都未達室溫設定：這是兩個都沒滿足服務目標的情境之間的比較，耗電較低不代表在滿足目標的前提下較省")
+    fa, fb = mb.service.get("fan_heat_zero_s"), mo.service.get("fan_heat_zero_s")
+    if fa or fb:
+        which = "兩方" if fa and fb else ("基準" if fa else "方案")
+        disclosures.append(f"{which}的 FCU 風機功率未知：室溫、達設定時間與未滿足度時是在風機熱為 0 的假設下算出，"
+                           "實際室溫會略高、壓縮機運轉時間會略長")
+        if bool(fa) != bool(fb):
+            ok = False
+            reasons.append("FCU 風機熱的處理不同（一方未知按 0 計算，一方有給值）")
     wa, wb = mb.service.get("room_w_final"), mo.service.get("room_w_final")
     if wa is not None and wb is not None:
         row("期末室內含濕量", "kg/kg", wa, wb, "潛熱服務：含濕量不同時除濕量不同")
