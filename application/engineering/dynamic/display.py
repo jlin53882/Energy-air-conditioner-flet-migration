@@ -220,7 +220,8 @@ def energy_rows(run: ScenarioRun) -> list[list[str]]:
 SERVICE_LABELS = (("room_final_k", "期末室溫", "temp"), ("room_mean_k", "平均室溫", "temp"), ("room_rh_mean", "平均相對濕度", "ratio"),
                   ("room_rh_final", "期末相對濕度", "ratio"), ("setpoint_k", "室溫設定", "temp"),
                   ("time_to_setpoint_s", "到達設定所需時間", "time"), ("above_band_s", "高於設定帶的時間", "time"),
-                  ("unmet_k_h", "到達後的未滿足度數時", "K·h"))
+                  ("unmet_k_h", "到達後的未滿足度數時", "K·h"), ("over_band_k_h", "整段高於設定帶的度數時", "K·h"))
+FAN_HEAT_CAPTION = "FCU 風機功率未知：室溫與服務品質是在風機熱為 0 的假設下算出"
 
 
 def service_rows(run: ScenarioRun) -> list[list[str]]:
@@ -239,6 +240,9 @@ def service_rows(run: ScenarioRun) -> list[list[str]]:
             rows.append([label, fmt(None if value is None else value * 100, 3), "%" if value is not None else ""])
         else:
             rows.append([label, fmt(value, 4), kind if value is not None else ""])
+    fan_zero = run.metrics.service.get("fan_heat_zero_s")
+    if fan_zero:
+        rows.append(["計算條件", f"{FAN_HEAT_CAPTION}（{fan_zero / 60:.4g} min）", ""])
     return rows
 
 
@@ -259,7 +263,10 @@ def control_rows(run: ScenarioRun) -> list[list[str]]:
 
 def event_rows(run: ScenarioRun, limit: int = 400) -> list[list[str]]:
     """事件紀錄（時間、代碼、說明）。"""
-    return [[clock(e.time_s), e.code, e.message] for e in run.result.events[:limit]]
+    rows = [[clock(e.time_s), e.code, e.message] for e in run.result.events[:limit]]
+    # 終點的事件：控制器在有效時間的最後一個時間點做的決定，之後沒有已接受的時間步，不計入整段次數
+    rows += [[clock(e.time_s), e.code, f"{e.message}（期末取樣：不計入整段次數）"] for e in run.result.end_events]
+    return rows
 
 
 def applicability_rows(run: ScenarioRun) -> list[list[str]]:

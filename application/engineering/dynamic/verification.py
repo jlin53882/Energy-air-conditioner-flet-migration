@@ -226,7 +226,40 @@ def _control_data(run: Any) -> dict[str, Any]:
             "on": list(c["compressor_on"]), "frequency": list(c["frequency_hz"]), "cold": list(c["cold_tank_k"]), "mode": list(c["mode"]),
             "min_off": cfg.min_off_s, "cold_on": cfg.cold_on_k, "cold_off": cfg.cold_off_k, "vfd_min": cfg.vfd_min_hz, "vfd_max": cfg.vfd_max_hz,
             "rate": cfg.vfd_rate_hz_per_s, "target": cfg.vfd_target_k, "deadband": cfg.vfd_deadband_k,
-            "kp": cfg.vfd_kp_hz_per_k, "ti": cfg.vfd_ti_s}
+            "kp": cfg.vfd_kp_hz_per_k, "ti": cfg.vfd_ti_s, "sample_s": cfg.sample_s, "service": cfg.service}
+
+
+def _replay_pi(vf: Mapping[str, Any], begin: int, end: int) -> dict[str, float] | None:
+    """由同一次啟動重放到飽和段結束（索引 end：第一個離開上限的取樣）。
+
+兩個控制器吃同一段紀錄的冰水桶溫度：模型的 PI（飽和時停止積分）與對照（飽和時照樣積分）。啟動那個取樣由最低頻率
+起步、積分項為 0（與控制器相同）。找不到這段運轉的啟動點時回傳 None。"""
+    on, cold, freq = vf["on"], vf["cold"], vf["frequency"]
+    start = begin
+    while start > 0 and on[start - 1]:
+        start -= 1
+    if not on[start] or freq[start] != vf["vfd_min"]:
+        return None
+    lo, hi, kp, ti, dt = vf["vfd_min"], vf["vfd_max"], vf["kp"], vf["ti"], vf["dt"]
+    out = {}
+    mismatch = 0.0
+    for anti_windup in (True, False):
+        f, integral = lo, 0.0
+        for k in range(start + 1, end + 1):
+            error = cold[k] - vf["target"]
+            if abs(error) < vf["deadband"]:
+                error = 0.0
+            raw = lo + kp * error + integral
+            saturated = (raw >= hi and error > 0) or (raw <= lo and error < 0)
+            if ti > 0 and not (anti_windup and saturated):
+                integral += kp * error * dt / ti
+                raw = lo + kp * error + integral
+            step = vf["rate"] * dt
+            f = min(f + step, max(f - step, min(hi, max(lo, raw))))
+            if anti_windup:
+                mismatch = max(mismatch, abs(f - freq[k]))
+        out[anti_windup] = (f, integral)
+    return {"mismatch": mismatch, "exit_error": cold[end] - vf["target"], "windup_hz": out[False][0], "windup_integral": out[False][1]}
 
 
 def _row(vid: str, check: str, *, expected: float | None, model: float | None, unit: str, formula: str, inputs: Mapping[str, Any],
@@ -449,7 +482,8 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     add(_cond("DV13", "啟動時冰水桶 ≥ 啟動溫度、一般停機時 ≤ 停機溫度", start_ok and stop_ok,
               formula="T_cold(t_start) ≥ T_on；T_cold(t_stop) ≤ T_off", inputs={"T_on": fx["cold_on"], "T_off": fx["cold_off"]},
               method="事件時間對時間序列"))
-    edges = sum(1 for a, b in zip([False, *on], on) if b and not a)
+    # 最後一列是期末取樣：那個時間點的啟動之後沒有已接受的時間步，不計入啟動次數，所以上升緣不看最後一列
+    edges = sum(1 for a, b in zip([False, *on[:-1]], on[:-1]) if b and not a)
     add(_row("DV13", "啟動次數 = 時間序列的上升緣數 = 啟動事件數", expected=float(edges), model=float(fx["starts"]), unit="次",
              formula="計數", inputs={"啟動事件數": len(starts)}, method="三種計數互相比對", tol_abs=0.0, tol_rel=None,
              tol_basis="整數計數"))
@@ -468,8 +502,12 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     first = [freq[int(t / vf["dt"])] for t, code in vf["events"] if code == "start"]
     add(_cond("DV14", "每次啟動都由最低頻率起步（無突跳）", bool(first) and all(f == vf["vfd_min"] for f in first),
               formula="f(t_start) = f_min", inputs={"啟動頻率": first}, method="事件時間對時間序列"))
-    # 抗飽和：頻率飽和在上限的每一段，都要在誤差還沒反號（冰水仍高於目標 − 死區）時就離開上限，而且壓縮機仍在運轉。
-    # 積分項若在飽和期間繼續累積，會遠超過輸出範圍（見 inputs 的「若持續積分」），頻率會卡在上限直到壓縮機停機。
+    # 抗飽和：只看「飽和後有離開上限」分辨不出有沒有抗飽和（增益小、積分時間長時，沒有抗飽和也會離開）。
+    # 所以用同一段紀錄的冰水桶溫度重放兩個控制器：(a) 模型的 PI（飽和時停止積分）、(b) 對照（飽和時照樣積分）。
+    # 通過要同時成立：重放 (a) 與紀錄的頻率逐點相同、紀錄在誤差還沒反號時離開上限、對照 (b) 這時還卡在上限。
+    # (b) 也離開了上限表示這個情境分辨不出來，列為待驗證，不算通過。
+    check = "抗飽和：飽和在上限後及時離開，而且不做抗飽和的對照控制器這時還卡在上限"
+    formula = "重放 PI（條件積分）= 紀錄；離開上限時 T_cold − T_target > −死區；對照（持續積分）仍 = f_max"
     stops = {t for t, code in vf["events"] if code in ("limit_stop", "sensor_invalid")}
     spans, begin = [], None
     for i, (f, o) in enumerate(zip(freq, von)):
@@ -479,18 +517,26 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
             if i - begin >= 2 and i * vf["dt"] not in stops:  # 至少連續兩個取樣才算飽和；被限制或感測失效打斷的不算
                 spans.append((begin, i))
             begin = None
-    if spans:
-        exits = [vf["cold"][end] - vf["target"] for _, end in spans]
-        wound = [sum(max(vf["cold"][k] - vf["target"], 0.0) for k in range(a, b)) * vf["kp"] * vf["dt"] / vf["ti"] for a, b in spans]
-        add(_cond("DV14", "抗飽和：飽和在上限後，誤差還沒反號就離開上限",
-                  all(von[end] and e > -vf["deadband"] for (_, end), e in zip(spans, exits)),
-                  formula="離開上限時：壓縮機仍運轉且 T_cold − T_target > −死區",
-                  inputs={"飽和段數": len(spans), "離開上限時的誤差 K": exits, "若持續積分，積分項會到 Hz": wound,
-                          "輸出範圍 Hz": vf["vfd_max"] - vf["vfd_min"]}, method="時間序列檢查"))
+    replays = [_replay_pi(vf, a, b) for a, b in spans if von[b]]
+    replays = [r for r in replays if r is not None]
+    if vf["sample_s"] > vf["dt"] or vf["service"] == "heating":
+        replays = []  # 重放只支援每步取樣、以冰水桶溫度為被控量的設定
+    if replays:
+        inputs = {"飽和段數": len(replays), "重放與紀錄的最大頻率差 Hz": max(r["mismatch"] for r in replays),
+                  "離開上限時的誤差 K": [r["exit_error"] for r in replays], "離開上限時對照控制器的頻率 Hz": [r["windup_hz"] for r in replays],
+                  "對照控制器的積分項 Hz": [r["windup_integral"] for r in replays], "上限 Hz": vf["vfd_max"]}
+        faithful = all(r["mismatch"] <= 1e-9 for r in replays)
+        left_in_time = all(r["exit_error"] > -vf["deadband"] for r in replays)
+        discriminating = all(r["windup_hz"] == vf["vfd_max"] for r in replays)
+        if faithful and left_in_time and not discriminating:
+            add(_row("DV14", check, expected=None, model=None, unit="1", formula=formula, inputs=inputs, method="以紀錄的水溫重放兩個控制器",
+                     independence=PENDING, reason="不做抗飽和的對照控制器在這個情境也離開了上限：這個情境分辨不出抗飽和有沒有作用"))
+        else:
+            add(_cond("DV14", check, faithful and left_in_time and discriminating, formula=formula, inputs=inputs,
+                      method="以紀錄的水溫重放兩個控制器"))
     else:
-        add(_row("DV14", "抗飽和：飽和在上限後，誤差還沒反號就離開上限", expected=None, model=None, unit="1",
-                 formula="離開上限時：壓縮機仍運轉且 T_cold − T_target > −死區", inputs={}, method="時間序列檢查",
-                 independence=PENDING, reason="這個情境沒有出現頻率連續飽和在上限的時段；由單元測試覆蓋"))
+        add(_row("DV14", check, expected=None, model=None, unit="1", formula=formula, inputs={}, method="以紀錄的水溫重放兩個控制器",
+                 independence=PENDING, reason="這個情境沒有可重放的飽和段（沒有連續飽和在上限後仍運轉的時段，或取樣設定不支援重放）；由單元測試覆蓋"))
     du = d["dual"]
     modes = [(t, code) for t, code in du["events"] if code == "mode"]
     changes = sum(1 for a, b, oa, ob in zip(du["mode"], du["mode"][1:], du["on"], du["on"][1:]) if a != b and oa and ob)

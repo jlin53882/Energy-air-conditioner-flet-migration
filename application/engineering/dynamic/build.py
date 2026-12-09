@@ -44,7 +44,8 @@ CONTROL_PARAMETERS = {
     "hot_off_k": "P2.CTRL.HOT_OFF", "vfd_min_hz": "P.CMP.F_MIN", "vfd_max_hz": "P.CMP.F_MAX", "vfd_kp_hz_per_k": "P2.VFD.KP",
     "vfd_ti_s": "P2.VFD.TI", "vfd_rate_hz_per_s": "P2.VFD.RATE", "fixed_frequency_hz": "P.CMP.FREQ_DEMO",
     "limit_condensing_k": "P2.LIMIT.TC", "limit_discharge_k": "P2.LIMIT.TD", "limit_freeze_k": "P.FREEZE.WARN",
-    "limit_lift_k": "P2.LIMIT.LIFT",
+    "limit_lift_k": "P2.LIMIT.LIFT", "envelope_te_min_k": "P2.ENV.TE_MIN", "envelope_te_max_k": "P2.ENV.TE_MAX",
+    "envelope_tc_min_k": "P2.ENV.TC_MIN",
     "room_setpoint_k": "P2.ROOM.SETPOINT",
 }
 
@@ -204,6 +205,10 @@ def validate_document(doc: Mapping[str, Any]) -> None:
             raise ScenarioError(f"sensor_invalid 的每一段需要是 [開始, 結束]，且開始早於結束：{pair!r}")
 
 
+LIMIT_FIELDS = ("limit_condensing_k", "limit_discharge_k", "limit_freeze_k", "limit_lift_k", "envelope_te_min_k", "envelope_te_max_k",
+                "envelope_tc_min_k")
+
+
 def validate_control(c: ControlConfig) -> None:
     """控制設定的範圍與一致性。"""
     def fail(text: str) -> None:
@@ -222,6 +227,10 @@ def validate_control(c: ControlConfig) -> None:
         x = getattr(c, name)
         if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0:
             fail(f"{name} 必須是大於 0 的有限數值：{x!r}")
+    for name in LIMIT_FIELDS:
+        x = getattr(c, name)
+        if x is not None and (isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0):
+            fail(f"{name} 必須是大於 0 的有限數值（單位 K），或 null 表示不設這項限制：{x!r}")
     if c.vfd_min_hz > c.vfd_max_hz:
         fail("vfd_min_hz 不可大於 vfd_max_hz")
     if c.cold_on_k <= c.cold_off_k:
@@ -242,7 +251,7 @@ def build_control(reg: ParameterRegistry, doc: Mapping[str, Any]) -> ControlConf
         raise ScenarioError(f"控制設定有未知欄位：{', '.join(sorted(unknown))}")
     if not doc.get("limits", True):
         base.update({"limit_condensing_k": None, "limit_discharge_k": None, "limit_freeze_k": None, "limit_lift_k": None})
-    return replace(ControlConfig(), **{**{k: x for k, x in base.items() if x is not None or k.startswith("limit_")}, **over})
+    return replace(ControlConfig(), **{**{k: x for k, x in base.items() if x is not None or k.startswith(("limit_", "envelope_"))}, **over})
 
 
 def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tuple[Scenario, ParameterRegistry]:
@@ -297,7 +306,25 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
         internal_sensible_w=_schedule(doc.get("internal_sensible_w", 0.0), "internal_sensible_w"), moisture_gain_kg_s=_schedule(doc.get("moisture_gain_kg_s", 0.0), "moisture_gain_kg_s"),
         method=doc.get("method", "heun"), manual=manual,
         sensor_invalid=tuple((float(a), float(b)) for a, b in doc.get("sensor_invalid", ())), purpose=doc.get("purpose", ""))
+    _check_switch_times(scn)
     return scn, reg
+
+
+SCHEDULE_FIELDS = ("outdoor_k", "outdoor_rh", "ambient_k", "air_in_k", "air_in_rh", "fcu_on", "hot_load_on", "internal_sensible_w",
+                   "moisture_gain_kg_s")
+
+
+def _check_switch_times(scn: Scenario) -> None:
+    """階梯時間表在模擬時間內的切換點必須落在時間步上。
+
+切換點落在一個時間步的中間時，那一步用的是整步都還沒切換（或整步都已切換）的值，誤差與步長成正比，
+而且不會因為用了 Heun 而變小；所以直接拒絕，請使用者把切換時間或步長對齊。線性時間表沒有這個問題。"""
+    for name in SCHEDULE_FIELDS:
+        for t in getattr(scn, name).switch_times():
+            steps = t / scn.dt_s
+            if 0.0 < t < scn.duration_s and abs(steps - round(steps)) > 1e-9 * max(1.0, steps):
+                raise ScenarioError(f"{name} 的切換時間 {t:g} s 不是步長 {scn.dt_s:g} s 的整數倍；請把切換時間或步長對齊"
+                                    "（階梯時間表的切換點落在時間步中間時，那一步的結果會有與步長成正比的誤差）。")
 
 
 def used_parameters(reg: ParameterRegistry) -> list[Parameter]:

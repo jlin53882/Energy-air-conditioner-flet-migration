@@ -178,8 +178,10 @@ def test_controller_is_called_once_per_accepted_step_not_per_stage(dyn):
     r = run.result
     assert all(e.time_s % r.dt_s == 0 for e in r.events)
     assert r.starts == sum(e.code == "start" for e in r.events)
-    on = r.columns["compressor_on"]
+    on = r.columns["compressor_on"][:-1]  # 最後一列是期末取樣：終點的啟動不計入整段
     assert sum(1 for a, b in zip([False, *on], on) if b and not a) == r.starts
+    # 這個情境剛好在終點（3600 s）啟動：事件另列於 end_events，最後一列顯示運轉
+    assert [(e.time_s, e.code) for e in r.end_events] == [(3600.0, "start")] and r.columns["compressor_on"][-1]
     for e in r.events:
         if e.code in ("stop", "limit_stop", "no_valid_mode"):
             i = int(e.time_s / r.dt_s)

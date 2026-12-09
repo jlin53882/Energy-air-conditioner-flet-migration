@@ -213,7 +213,7 @@ def test_timeseries_export_has_units_time_basis_and_missing_semantics(dyn):
 def test_summary_is_serialisable_and_lists_parameter_sources(base_run):
     s = base_run.summary()
     json.dumps(s)
-    assert s["model_version"] == "DYN2.QS/2.2.0" and s["input_fingerprint"] == base_run.fingerprint
+    assert s["model_version"] == "DYN2.QS/2.2.1" and s["input_fingerprint"] == base_run.fingerprint
     sources = {p["parameter_id"]: p["source_type"] for p in s["parameters"]}
     assert sources["P.EVAP.UA"] == "D" and sources["P2.ROOM.C"] == "E" and "P2.FCU.B.UA_AIR" in sources
     assert find_variant  # 匯入檢查

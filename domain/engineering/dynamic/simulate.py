@@ -23,7 +23,7 @@ from ..properties import TracedPropertyProvider
 from ..trace import CalculationTrace, NullTrace
 from . import formulas as DF
 from . import moist_air as psy
-from .control import ControlConfig, ControlEvent, Measurements, Supervisor
+from .control import ControlConfig, ControlEvent, Measurements, Supervisor, envelope_notes
 from .plant import Boundary, Controls, PlantSpec, RefMode, State, StepEval, evaluate
 
 COMPLETED, CANCELLED, SOLVER_FAILED, OUT_OF_RANGE = "completed", "cancelled", "solver_failed", "model_out_of_range"
@@ -52,15 +52,30 @@ class Schedule:
         """常數。"""
         return cls(((0.0, float(value)),))
 
-    def at(self, t: float) -> float:
-        """時間 t 的值（超出範圍取端點）。"""
+    def at(self, t: float, *, left: bool = False) -> float:
+        """時間 t 的值（超出範圍取端點）。
+
+階梯型在切換點預設回傳切換後的值（右極限）；``left=True`` 回傳切換前的值（左極限），供一個時間步的
+「步末」評估使用：切換點落在步末時，這一步整段都還是切換前的值。線性型連續，兩者相同。
+切換點的比對容許 1e-9 的相對誤差（時間由步數乘步長得到，會有浮點誤差）。"""
         pts = self.points
         if t <= pts[0][0]:
             return pts[0][1]
         for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
-            if t < t1:
-                return v0 if self.kind == "step" else v0 + (v1 - v0) * (t - t0) / (t1 - t0)
+            if self.kind != "step":
+                if t < t1:
+                    return v0 + (v1 - v0) * (t - t0) / (t1 - t0)
+                continue
+            eps = 1e-9 * max(1.0, abs(t1))
+            if (t <= t1 + eps) if left else (t < t1 - eps):
+                return v0
         return pts[-1][1]
+
+    def switch_times(self) -> tuple[float, ...]:
+        """階梯型的切換時間（第一個點之後值有改變的時間點）；線性型沒有。"""
+        if self.kind != "step":
+            return ()
+        return tuple(b[0] for a, b in zip(self.points, self.points[1:]) if b[1] != a[1])
 
 
 @dataclass(frozen=True)
@@ -90,12 +105,15 @@ class Scenario:
     sensor_invalid: tuple[tuple[float, float], ...] = ()
     purpose: str = ""
 
-    def boundary(self, t: float) -> Boundary:
-        """時間 t 的外界條件。"""
-        t_out, t_in = self.outdoor_k.at(t), self.air_in_k.at(t)
-        return Boundary(outdoor_k=t_out, outdoor_w=psy.humidity_ratio(t_out, self.outdoor_rh.at(t)), ambient_k=self.ambient_k.at(t),
-                        air_in_k=t_in, air_in_w=psy.humidity_ratio(t_in, self.air_in_rh.at(t)),
-                        internal_sensible_w=self.internal_sensible_w.at(t), moisture_gain_kg_s=self.moisture_gain_kg_s.at(t))
+    def boundary(self, t: float, *, left: bool = False) -> Boundary:
+        """時間 t 的外界條件。``left=True`` 取階梯時間表在 t 的左極限（一個時間步的步末評估用）。"""
+        def at(s: Schedule) -> float:
+            return s.at(t, left=left)
+
+        t_out, t_in = at(self.outdoor_k), at(self.air_in_k)
+        return Boundary(outdoor_k=t_out, outdoor_w=psy.humidity_ratio(t_out, at(self.outdoor_rh)), ambient_k=at(self.ambient_k),
+                        air_in_k=t_in, air_in_w=psy.humidity_ratio(t_in, at(self.air_in_rh)),
+                        internal_sensible_w=at(self.internal_sensible_w), moisture_gain_kg_s=at(self.moisture_gain_kg_s))
 
 
 @dataclass
@@ -110,7 +128,10 @@ class SimulationResult:
     requested_duration_s: float
     valid_duration_s: float
     columns: dict[str, list[Any]] = field(default_factory=dict)
-    events: list[ControlEvent] = field(default_factory=list)
+    events: list[ControlEvent] = field(default_factory=list)  # 有效時間 [0, valid_duration_s) 內的控制事件
+    # 期末取樣（最後一列）那個時間點的控制事件：控制器在有效時間的終點做的決定，之後沒有任何已接受的時間步，
+    # 不計入啟動次數、限制事件等整段指標。最後一列的控制欄位就是這些決定之後的輸出。
+    end_events: list[ControlEvent] = field(default_factory=list)
     notes: dict[str, float] = field(default_factory=dict)  # 適用性說明 → 累計秒數
     energies_j: dict[str, float | None] = field(default_factory=dict)
     unknown_power_s: dict[str, float] = field(default_factory=dict)
@@ -245,6 +266,11 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
                 sup.events[:] = [e for e in sup.events if e.time_s < t]
                 sup.starts = sum(1 for e in sup.events if e.code == "start")
             break
+        if u.compressor_on:
+            # 類比壓縮機運轉範圍圖上沒有採用為停機條件的邊界：運轉點在外面時只標示（計入適用性說明）
+            extra = envelope_notes(scn.control, ev1.values)
+            if extra:
+                ev1 = replace(ev1, notes=(*ev1.notes, *extra))
         _row(cols, t, state, u, ev1, used_guess, energy)
         guess = ev1.z if ev1.z is not None else guess
         if n == steps:
@@ -254,7 +280,9 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
             break
         ev2 = ev1
         if scn.method == "heun":
-            ev2 = evaluate(scn.plant, state.advanced(ev1.rates, scn.dt_s), u, scn.boundary(t + scn.dt_s), props, fast, ev1.z)
+            # 步末評估取邊界時間表的左極限：切換點落在步末時，這一步整段都還是切換前的值
+            ev2 = evaluate(scn.plant, state.advanced(ev1.rates, scn.dt_s), u, scn.boundary((n + 1) * scn.dt_s, left=True), props, fast,
+                           ev1.z)
             nfev += ev2.nfev
             if not ev2.ok:
                 termination, message = SOLVER_FAILED, f"t = {t:g} s 的預測點：{ev2.message}"
@@ -289,13 +317,17 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
         cols = _NoRows()
     if termination != COMPLETED and progress is not None:
         progress(valid, scn.duration_s)
-    result = SimulationResult(
-        scn.scenario_id, termination, message, scn.dt_s, scn.method, scn.duration_s, valid, cols,
-        list(sup.events) if sup is not None else [], notes,
+    # 整段指標只算有效時間 [0, valid) 內的事件；發生在終點（最後一列的時間）的事件另外保存，不計入啟動次數
+    events = [e for e in sup.events if e.time_s < valid] if sup is not None else []
+    end_events = [e for e in sup.events if e.time_s >= valid] if sup is not None else []
+    if sup is not None:
+        starts = sum(1 for e in events if e.code == "start")
+    else:
+        starts = 1 if scn.manual and scn.manual.compressor_on and valid > 0 else 0
+    return SimulationResult(
+        scn.scenario_id, termination, message, scn.dt_s, scn.method, scn.duration_s, valid, cols, events, end_events, notes,
         {k: (None if unknown_s.get(k, 0.0) > 0 else v) for k, v in energy.items()},
-        {k: v for k, v in unknown_s.items() if v > 0 and k in POWER_TERMS}, sup.starts if sup is not None else (1 if scn.manual and scn.manual.compressor_on else 0),
-        nfev, _time.perf_counter() - started)
-    return result
+        {k: v for k, v in unknown_s.items() if v > 0 and k in POWER_TERMS}, starts, nfev, _time.perf_counter() - started)
 
 
 def step_snapshot(result: SimulationResult, index: int) -> tuple[State, Controls, tuple[float, float] | None]:
@@ -336,7 +368,8 @@ def replay_step(scn: Scenario, result: SimulationResult, index: int, properties:
     ev2 = ev1
     if scn.method == "heun":
         with trace.group("預測點評估（Heun 第二段）", "T* = T_n + Δt·Ṫ_1；控制輸出不變"):
-            ev2 = evaluate(scn.plant, state.advanced(ev1.rates, dt), u, scn.boundary(t + dt), props, trace, ev1.z)
+            ev2 = evaluate(scn.plant, state.advanced(ev1.rates, dt), u,
+                           scn.boundary(result.columns["time_s"][index + 1], left=True), props, trace, ev1.z)
     with trace.group("狀態更新", "Heun：x_{n+1} = x_n + Δt·(ẋ_1 + ẋ_2)/2；Euler：x_{n+1} = x_n + Δt·ẋ_1"):
         def step(name: str, x0: float, key: str, humidity: bool = False) -> float:
             if scn.method == "heun":

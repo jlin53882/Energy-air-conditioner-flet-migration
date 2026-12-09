@@ -13,7 +13,8 @@ from typing import Any
 from domain.engineering.dynamic.simulate import HEAT_TERMS, POWER_TERMS
 
 MISSING_SEMANTICS = "空值＝未知或不適用，不是 0；失敗或取消之後的時間點不存在（不補值）"
-TIME_BASIS = "time_s 為模擬時間（秒，自情境開始），每列為該時間點步初的狀態與運轉點"
+TIME_BASIS = ("time_s 為模擬時間（秒，自情境開始），每列為該時間點步初的狀態與運轉點。最後一列是期末取樣：控制欄位是控制器在終點做的決定，"
+              "之後沒有已接受的時間步，那個時間點的事件另列於 end_events，不計入啟動次數等整段指標")
 
 
 @dataclass(frozen=True)
