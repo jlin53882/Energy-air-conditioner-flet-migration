@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import equals, plain
 import dataclasses
 import math
 import time
@@ -219,8 +220,8 @@ class EngineeringPhase1Service:
         props = self._props(trace)
         for variant in case.payload["variants"]:
             b = Bindings(registry, variant["bindings"])
-            values = (f"Te {b.v('Te') - 273.15:.2f}／Tc {b.v('Tc') - 273.15:.2f} °C、SH {b.v('SH'):g}／SC {b.v('SC'):g} K、"
-                      f"η_is {b.v('eta_is'):g}、ṁ {b.v('m_r'):g} kg/s")  # 由實際執行參數產生，避免固定文字過時
+            values = (f"Te {b.v('Te') - 273.15:.2f}／Tc {b.v('Tc') - 273.15:.2f} °C、SH {plain(b.v('SH'))}／SC {plain(b.v('SC'))} K、"
+                      f"η_is {plain(b.v('eta_is'))}、ṁ {plain(b.v('m_r'))} kg/s")  # 由實際執行參數產生，避免固定文字過時
             with trace.group(f"{variant['variant_id']}：{variant['label']}：{values}", variant.get("kind_note", "")):
                 result = run_design_point_cycle(props, VaporCompressionInputs(
                     fluid, b.v("Te"), b.v("Tc"), b.v("SH"), b.v("SC"), b.v("eta_is"), mass_flow_kg_s=b.v("m_r"),
@@ -380,7 +381,7 @@ class EngineeringPhase1Service:
             alpha = F.TP_ALPHA.evaluate(trace, x=x, rho_l=rl, rho_g=rg)
             rho_mix = F.TP_RHO_MIX.evaluate(trace, alpha=alpha, rho_g=rg, rho_l=rl)
             rho_hem = F.TP_RHO_HEM.evaluate(trace, x=x, rho_g=rg, rho_l=rl)
-            limits = {f"alpha_x{xx:g}": F.TP_ALPHA.evaluate(trace, title=f"端點 x = {xx:g}", x=xx, rho_l=rl, rho_g=rg) for xx in (0.0, 1.0)}
+            limits = {f"alpha_x{plain(xx)}": F.TP_ALPHA.evaluate(trace, title=f"端點 x {equals(xx)}", x=xx, rho_l=rl, rho_g=rg) for xx in (0.0, 1.0)}
             r["spec_hem_demo"] = {"alpha": alpha, "rho_mix": rho_mix, "rho_hem": rho_hem,
                                   "mass_kg": F.INV_MASS.evaluate(trace, rho=rho_mix, V=v), **limits}
         pe, pc = cyc.evaporating_pressure_pa, cyc.condensing_pressure_pa
@@ -449,7 +450,7 @@ class EngineeringPhase1Service:
             r["system_inventory"] = system_inventory(register, r["inventory_complete_demo"], bounds)
             trace.note("系統存量狀態", r["system_inventory"].statement,
                        warnings=[] if r["system_inventory"].total_confirmable else ["系統總冷媒存量無法確認：只有簡化迴路與已知元件小計"])
-        r["mass_flow_vs_inventory_note"] = (f"冷媒質量流率 {cyc.mass_flow_kg_s:.4g} kg/s 與存量（kg）為不同物理量；"
+        r["mass_flow_vs_inventory_note"] = (f"冷媒質量流率 {plain(cyc.mass_flow_kg_s, 4)} kg/s 與存量（kg）為不同物理量；"
                                             "存量只由 ρ×V 計算。")
         outcome.results.update(r)
         outcome.raw.update(r)
@@ -699,7 +700,7 @@ class EngineeringPhase1Service:
             "歷史資料未提供同一工況的冷量；ṁ 與 Te/Tc 是否同一工況待核對")
         with trace.group(f"H4 壓縮機額定點條件式校正（假設工況 Te {g('P.CMP.RATED_TE_ASSUMED') - 273.15:.2f}／Tc "
                          f"{g('P.CMP.RATED_TC_ASSUMED') - 273.15:.2f} °C、SH {g('P.CMP.RATED_SH_ASSUMED'):.1f} K、"
-                         f"SC {g('P.CMP.RATED_SC_ASSUMED'):.1f} K、{g('P.CMP.RATED_F_ASSUMED'):g} Hz）",
+                         f"SC {g('P.CMP.RATED_SC_ASSUMED'):.1f} K、{plain(g('P.CMP.RATED_F_ASSUMED'))} Hz）",
                          "以額定冷量反推 η_v、以額定電功率反推 η_is·η_em；這是校正，不是驗證"):
             rated = run_design_point_cycle(props, VaporCompressionInputs(fluid, g("P.CMP.RATED_TE_ASSUMED"), g("P.CMP.RATED_TC_ASSUMED"),
                                                                          g("P.CMP.RATED_SH_ASSUMED"), g("P.CMP.RATED_SC_ASSUMED"), 1.0,
@@ -713,7 +714,7 @@ class EngineeringPhase1Service:
                                            Q=w_isentropic, P=g("P.CMP.RATED_PEL"))
             trace.note("校正限制", "兩個額定數據（冷量、電功率）只能決定 η_v 與 η_is·η_em 乘積，無法分離 η_is 與 η_em；"
                        "額定工況與頻率皆為假設。以同一點重現額定值不構成獨立驗證。", warnings=["壓縮機參數僅為單點條件式校正"])
-        row("容積效率 η_v（由額定冷量校正）", None, eta_v, "—", "校正（非驗證）", f"假設 N = f × k_rev（k_rev = {g('P.CMP.REV_PER_HZ'):g}、f = {g('P.CMP.RATED_F_ASSUMED'):g} Hz）；額定頻率不同時會改變")
+        row("容積效率 η_v（由額定冷量校正）", None, eta_v, "—", "校正（非驗證）", f"假設 N = f × k_rev（k_rev {equals(g('P.CMP.REV_PER_HZ'))}、f {equals(g('P.CMP.RATED_F_ASSUMED'))} Hz）；額定頻率不同時會改變")
         row("η_is·η_em（由額定電功率校正）", None, eta_total, "—", "校正（非驗證）", "無法分離等熵與機電效率")
         with trace.group("H5 表 8.1.1 FCU 空氣側與水側（27 °C／70 %、60 Hz）", "原樣比較"):
             fcu = fcu_specified_states(self.psychro, dry_air_flow_kg_s=g("P.T811.AIR_FLOW"), inlet_tdb_k=g("P.T811.AIR_IN_T"),

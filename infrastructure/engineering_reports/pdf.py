@@ -30,8 +30,10 @@ FONT_CANDIDATES = (
 )
 FONT_NAME = "ReportCJK"
 FALLBACK_NAME = "ReportFallback"
+# 後備字型依序嘗試；Windows 的符號字型沒有帶點拉丁字母（ṁ、Ṫ），所以再加一個一般拉丁字型。
 FALLBACK_CANDIDATES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/seguisym.ttf",
-                       "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")
+                       "C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")
+_FALLBACKS: list[str] = []
 _GLYPHS: dict[str, set[int]] = {}
 UNRENDERABLE: dict[str, int] = {}
 
@@ -60,24 +62,24 @@ def register_font() -> str:
         raise PdfFontError("系統未安裝可用的 CJK 字型（例如 WenQuanYi Zen Hei 或 Noto Sans CJK）；無法產生中文 PDF。")
     for fallback in FALLBACK_CANDIDATES:
         if Path(fallback).is_file():
-            font = TTFont(FALLBACK_NAME, fallback)
+            name = f"{FALLBACK_NAME}{len(_FALLBACKS)}"
+            font = TTFont(name, fallback)
             pdfmetrics.registerFont(font)
-            _GLYPHS[FALLBACK_NAME] = set(font.face.charToGlyph)
-            break
+            _GLYPHS[name] = set(font.face.charToGlyph)
+            _FALLBACKS.append(name)
     return path
 
 
 def _glyph_safe(text: str, markup: bool) -> str:
     """CJK 字型缺字（例如 − U+2212、ṁ）改用系統後備字型；兩者皆缺時以 □ 標示並計數（不默默刪除）。"""
     main = _GLYPHS.get(FONT_NAME, set())
-    fb = _GLYPHS.get(FALLBACK_NAME, set())
     out = []
     for ch in text:
         code = ord(ch)
         if code < 128 or code in main:
             out.append(ch)
-        elif code in fb and markup:
-            out.append(f'<font name="{FALLBACK_NAME}">{ch}</font>')
+        elif markup and (name := next((n for n in _FALLBACKS if code in _GLYPHS[n]), None)):
+            out.append(f'<font name="{name}">{ch}</font>')
         elif ch == "\u2212":
             out.append("-")
         else:

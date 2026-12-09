@@ -33,6 +33,9 @@ from .ui.views.thermo_diagram_view import ThermoDiagramView
 from .ui.views.unit_converter_view import UnitConverterView
 from .ui.views.engineering import EngineeringWorkspaceView
 from .engineering.composition import build_session
+from .engineering.dynamic_composition import build_dynamic_session
+from .ui.views.engineering_dynamic import DynamicWorkspaceView
+from .ui.views.heat_pump_simulation_view import HeatPumpSimulationView
 from .ui_components.analysis_modules.air_load_module import AirLoadModule
 from .ui_components.analysis_modules.batch_module import BatchModule
 from .ui_components.analysis_modules.hvac_compressor_module import CompressorModule
@@ -53,6 +56,7 @@ from .ui_components.unit.ThermoStateCalculator import ThermoStateCalculator
 from .ui_components.unit.UnitConverter import UnitConverter
 from application.air_loads import AirLoadService
 from application.batch import BatchService
+from application.heat_pump_simulation import HeatPumpSimulationService
 from application.air_processes import AirProcessService
 from application.property_queries import PropertyQueryService
 from application.refrigeration import RefrigerationService
@@ -182,6 +186,12 @@ def main(page: ft.Page) -> None:
         psychrometric_chart_module, workspace_state=workspace_state
     )
     diagram_view = ThermoDiagramView(diagram_module)
+    # 熱泵動態模擬：性質表在背景建立，動畫協程在 page 事件迴圈執行。
+    heat_pump_view = HeatPumpSimulationView(
+        HeatPumpSimulationService(state_calculator.state_service),
+        runner=FletCalculationRunner(page),
+        start_loop=lambda loop: page.run_task(loop),
+    )
 
     # 使用者保存的狀態點與工作區設定（家目錄下的工作區資料夾）；可保存狀態點的畫面共用同一個服務。
     workspace_store = JsonDocumentStore(workspace_directory())
@@ -233,6 +243,10 @@ def main(page: ft.Page) -> None:
         on_fluid=choose_fluid,
     )
     engineering_view = EngineeringWorkspaceView(build_session(workspace_store), runner=FletCalculationRunner(page))
+    # 第二階段：自己的工作區（草稿、快照、比較基準、人工紀錄都與第一階段分開），只讀取第一階段的參數快照與物性服務。
+    dynamic_session, dynamic_exporter = build_dynamic_session(workspace_store)
+    dynamic_view = DynamicWorkspaceView(dynamic_session, runner=FletCalculationRunner(page), exporter=dynamic_exporter,
+                                        start_loop=lambda loop: page.run_task(loop))
     views = {
         "home": home_view,
         "state_library": state_library_view,
@@ -244,6 +258,7 @@ def main(page: ft.Page) -> None:
         "saturation": saturation_view,
         "superheat_subcooling": superheat_view,
         "batch": batch_view,
+        "heat_pump_simulation": heat_pump_view,
         "psychrometrics": psychrometrics_view,
         "air_processes": air_process_view,
         "air_loads": air_load_view,
@@ -254,6 +269,7 @@ def main(page: ft.Page) -> None:
         # 第一階段「工程建模與驗證」：單一側欄入口，內含八個按需建立的分頁；與命令列入口共用同一組合根，
         # 計算在背景執行緒進行。第二階段「動態模擬與性能改善」將是另一個主頁面，共用同一組服務。
         "engineering_phase1": engineering_view,
+        "engineering_phase2": dynamic_view,
     }
 
     def on_unit_system_change(unit_system: str) -> None:

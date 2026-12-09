@@ -294,7 +294,7 @@ def test_literature_report_has_all_deliverables(full_run):
     for label in ("實測資料", "原廠資料", "歷史設計資料", "文獻推估", "理論計算", "研究假設"):
         assert label in md
     assert "Shrestha" in md and "Pub44928" in md
-    assert "| C03.ROUGH.CU | A-ROUGH-CU | 1.5e-06 |" in md  # 案例專屬參數的模型值也比對
+    assert "| C03.ROUGH.CU | A-ROUGH-CU | 0.0000015 |" in md  # 案例專屬參數的模型值也比對
     no_study = literature_report(ReportContext(full_run["outcomes"], full_run["rows"], {}, full_run["registry"], {},
                                                literature=full_run["params"][LITERATURE_KEY]))
     assert "未包含不確定參數敏感度結果" in no_study
