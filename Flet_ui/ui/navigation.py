@@ -61,6 +61,11 @@ ROUTES = (
         description="冷凍循環與冷凝器 Exergy 的參數掃描、冷媒比較與敏感度分析（龍捲風圖）。",
     ),
     WorkspaceRoute(
+        "heat_pump_simulation", "熱泵即時動畫示範", "冷凍系統", "ANIMATION",
+        description="多元取熱雙效熱泵的即時動畫示範（PR17 的獨立示範模型，供操作與歷史比對）：電磁閥流路、變頻控制、水溫趨勢與 P-h 圖。"
+                    "正式的情境研究請用「工程模型 → 動態模擬與性能改善」。",
+    ),
+    WorkspaceRoute(
         "psychrometrics", "濕空氣性質", "空氣處理", "AIR_OUTLINED",
         description="依海拔與乾濕球溫度或相對濕度計算濕空氣完整性質。",
     ),
@@ -87,6 +92,10 @@ ROUTES = (
     WorkspaceRoute(
         "engineering_phase1", "工程建模與驗證", "工程模型", "ENGINEERING_OUTLINED",
         description="雙效熱泵第一階段：依總覽、參數試算、系統細節、驗證、研究與報告五個任務區組織（理論模型，非實機認證）。",
+    ),
+    WorkspaceRoute(
+        "engineering_phase2", "動態模擬與性能改善", "工程模型", "TIMELINE",
+        description="雙效熱泵第二階段：系統配置、動態模擬、控制策略、性能改善、驗證與報告五個任務區（理論與情境研究，不是性能認證）。",
     ),
     WorkspaceRoute(
         "unit_converter", "單位換算", "工具", "SWAP_HORIZ",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 
 import pytest
 
@@ -17,6 +18,10 @@ def _view(session, runner=None):
     from Flet_ui.ui.views.engineering import EngineeringWorkspaceView
 
     return EngineeringWorkspaceView(session, runner=runner or ImmediateRunner())
+
+
+# 獨立的科學記號數字（不含雜湊、路徑、識別碼裡的片段）
+EXPONENT = re.compile(r"(?<![\w.#/-])[-+]?\d+(?:\.\d+)?e[-+]?\d+(?!\w)")
 
 
 def _texts(control) -> str:
@@ -41,19 +46,20 @@ def _texts(control) -> str:
 
 
 # ------------------------------------------------------------------ 側欄與分頁
-def test_sidebar_has_single_phase1_entry_and_keeps_existing_routes():
+def test_sidebar_has_one_entry_per_phase_and_keeps_existing_routes():
     from Flet_ui.ui.navigation import ROUTES
 
-    # 主分支（7ee1b10）既有的 17 個入口全部保留，第一階段只新增 1 個
+    # 主分支（7ee1b10）既有的 17 個入口全部保留；第一、二階段各只有一個側欄入口；PR17 的即時動畫示範維持原入口
     main_routes = ["home", "state_library", "thermo_properties", "compressor", "evaporator", "condenser", "refrigeration_cycle",
                    "saturation", "superheat_subcooling", "batch", "psychrometrics", "air_loads", "air_processes", "ph_chart", "ts_chart",
                    "psychrometric_chart", "unit_converter"]
     keys = [r.key for r in ROUTES]
-    assert [k for k in keys if k not in main_routes] == ["engineering_phase1"]
+    assert [k for k in keys if k not in main_routes] == ["heat_pump_simulation", "engineering_phase1", "engineering_phase2"]
     assert set(main_routes) <= set(keys)
     phase1 = [r for r in ROUTES if r.section == "工程模型"]
-    assert [(r.key, r.label) for r in phase1] == [("engineering_phase1", "工程建模與驗證")]
-    assert not any("動態" in r.label or "第二階段" in r.label for r in ROUTES)  # 第二階段不預先建立空白頁
+    assert [(r.key, r.label) for r in phase1] == [("engineering_phase1", "工程建模與驗證"), ("engineering_phase2", "動態模擬與性能改善")]
+    # 「動態」只有一個入口：PR17 的示範頁不以動態模擬為名，避免兩個入口看起來是同一件事
+    assert [r.key for r in ROUTES if "動態" in r.label or "第二階段" in r.label] == ["engineering_phase2"]
 
 
 def test_nine_tabs_in_spec_order():
@@ -78,16 +84,19 @@ def test_every_tab_and_subsection_renders_with_results(make_session):
         tab = view.tabs[key]
         assert tab.root.controls, key
         assert STALE_TEXT not in _texts(tab.root), key
+        assert not EXPONENT.findall(_texts(tab.root)), (key, EXPONENT.findall(_texts(tab.root))[:5])  # 畫面不出現 1e-06 這類寫法
     eq = view.tabs["equipment"]
     for device in ("cycle", "compressor", "evaporator", "condenser", "expansion", "pump", "fcu"):
         eq.device = device
         eq.touch()
         assert eq.root.controls
+        assert not EXPONENT.findall(_texts(eq.root)), (device, EXPONENT.findall(_texts(eq.root))[:5])
     ver = view.tabs["verification"]
     for section in ("formulas", "trace", "matrix", "errors"):
         ver.section = section
         ver.touch()
         assert len(ver.root.controls) >= 2, section
+        assert not EXPONENT.findall(_texts(ver.root)), (section, EXPONENT.findall(_texts(ver.root))[:5])
     ana = view.tabs["analysis"]
     for section in ("sensitivity", "matching", "tank", "history", "report"):
         ana.section = section
