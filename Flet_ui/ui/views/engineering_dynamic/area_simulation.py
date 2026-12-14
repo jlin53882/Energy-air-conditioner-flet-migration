@@ -81,9 +81,10 @@ class SimulationArea:
         out.append(card("適用範圍與未知項", table(["說明", "持續時間", "單位"], notes, [640, 100, 60]) if notes
                         else caption("這個情境沒有適用範圍警示或未知項。"), icon=ft.Icons.REPORT_PROBLEM_OUTLINED))
         out.append(collapsible_card("整段 COP 與能量帳",
+                                    caption(f"計算期間：模擬時間 0–{display.clock(run.result.valid_duration_s)}。分母有未知項時只是部分邊界的 COP。"),
                                     table(["邊界", "整段 COP", "狀態", "分子", "分母已含", "分母未含（未知）"], display.cop_rows(run),
-                                          [90, 90, 90, 240, 300, 150]),
-                                    table(["項目", "能量", "單位", "說明"], display.energy_rows(run), [280, 110, 60, 200], page_size=40),
+                                          [90, 90, 90, 260, 330, 150]),
+                                    table(["項目", "能量", "單位", "說明"], display.energy_rows(run), [280, 110, 60, 420], page_size=40),
                                     table(["服務品質", "值", "單位"], display.service_rows(run), [220, 110, 60]),
                                     section_key="simulation.energy", open_sections=v.open_sections, icon=ft.Icons.CALCULATE_OUTLINED))
         return out

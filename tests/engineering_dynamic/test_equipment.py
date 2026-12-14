@@ -6,6 +6,7 @@ import math
 
 import pytest
 
+from application.engineering.dynamic.build import ScenarioError
 from domain.engineering.dynamic import moist_air as psy
 from domain.engineering.dynamic.plant import OutOfDataRange, PumpSpec
 from domain.engineering.dynamic.wet_coil import (
@@ -130,10 +131,9 @@ def test_frequency_outside_confirmed_range_is_marked_exploratory(dyn):
     assert not math.isclose(a["P_comp_el_w"][0], 5 * 745.7, rel_tol=0.05)
 
 
-def test_pump_frequency_without_data_stops_the_run_instead_of_extrapolating(dyn):
-    run = dyn.run(doc(duration_s=60, control={"cold_pump_hz": 15.0}))
-    assert run.result.termination == "solver_failed"
-    assert "不外插" in run.result.message and run.result.valid_duration_s == 0.0
+def test_pump_frequency_without_data_is_rejected_instead_of_extrapolating(dyn):
+    with pytest.raises(ScenarioError, match="不外插"):
+        dyn.run(doc(duration_s=60, control={"cold_pump_hz": 15.0}))
 
 
 def test_unknown_power_factor_makes_pump_energy_unknown_not_zero(dyn):

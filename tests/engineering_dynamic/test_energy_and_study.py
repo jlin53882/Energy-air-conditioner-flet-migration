@@ -109,7 +109,7 @@ def test_sweep_changes_one_input_and_keeps_failures(dyn):
     points = dyn.sweep(doc(duration_s=120), "control:cold_pump_hz", [60.0, 50.0, 15.0])
     assert [p.value for p in points] == [60.0, 50.0, 15.0]
     assert points[0].run.result.termination == "completed"
-    assert points[2].run.result.termination == "solver_failed"  # 失敗點保留，不略過
+    assert points[2].run is None and "15 Hz" in points[2].error  # 沒有流量資料的點在建立時拒絕：保留原因，不略過
     a, b = points[0].run.doc, points[1].run.doc
     assert {k for k in a if a[k] != b[k]} == {"scenario_id", "control"}
     by_param = dyn.sweep(doc(duration_s=120), "param:P.EVAP.UA", [1000.0, 2500.0])
@@ -213,7 +213,7 @@ def test_timeseries_export_has_units_time_basis_and_missing_semantics(dyn):
 def test_summary_is_serialisable_and_lists_parameter_sources(base_run):
     s = base_run.summary()
     json.dumps(s)
-    assert s["model_version"] == "DYN2.QS/2.2.2" and s["input_fingerprint"] == base_run.fingerprint
+    assert s["model_version"] == "DYN2.QS/2.2.3" and s["input_fingerprint"] == base_run.fingerprint
     sources = {p["parameter_id"]: p["source_type"] for p in s["parameters"]}
     assert sources["P.EVAP.UA"] == "D" and sources["P2.ROOM.C"] == "E" and "P2.FCU.B.UA_AIR" in sources
     assert find_variant  # 匯入檢查

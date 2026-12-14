@@ -80,11 +80,78 @@ def scenario_fingerprint(parameters: Mapping[str, Any], doc: Mapping[str, Any]) 
     return fingerprint(DYNAMIC_MODEL_VERSION, {"parameters": parameters["parameters"]}, dict(doc))
 
 
+# 參數的物理條件：研究覆寫可以超出「登錄範圍」（研究外推，會標示），但不可違反這裡的條件。
+# 效率與功率因數：(0, 1]。功率因數 0 表示泵在送水卻完全不耗實功率；大於 1 表示實功率大於視在功率。
+UNIT_INTERVAL_OPEN = frozenset({"P.CMP.ETA_IS_DEMO", "P.CMP.ETA_IS_IDEAL", "P.CMP.ETA_V_DEMO", "P.CMP.ETA_EM_DEMO", "P.PUMP.PF",
+                                "P.PUMP.PF_SCENARIO", "P.PUMP.ETA"})
+RELATIVE_HUMIDITY = frozenset({"P.FCU.AIR_RH_DEMO", "P.T811.AIR_IN_RH", "P.T811.AIR_OUT_RH", "P2.ROOM.RH0", "P2.OUT.RH"})
+ZERO_ALLOWED_UNITS = frozenset({"W", "VA", "m", "s", "Pa"})  # 沒有負載、沒有揚程、沒有延遲都是合法情境
+ZERO_ALLOWED = frozenset({"P.CYC.SH_DEMO", "P.CYC.SC_DEMO", "P.TANK.UA", "P2.ROOM.UA", "P2.ROOM.OUTDOOR_AIR", "P.HOT.LOAD_UA_DEMO",
+                          "P2.FCU.WATER_EXP", "P2.LOAD.MOISTURE"})
+# 濕空氣公式（ASHRAE 飽和壓力式）的溫度範圍
+AIR_TEMPERATURE_K = (173.15, 473.15)
+
+
+EXTRAPOLATION = "研究外推："  # 參數備註中標示「超出登錄範圍」的開頭
+
+
+def _finite(x: Any) -> bool:
+    return not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(x)
+
+
+def check_override(p: Parameter, value: Any) -> None:
+    """覆寫值的物理條件（None＝改為未知，允許；由讀取它的公式決定是否缺值）。"""
+    if value is None:
+        return
+    where = f"overrides.{p.parameter_id}（{p.name}）"
+    unit = "" if p.si_unit == "1" else f" {p.si_unit}"
+    if not _finite(value):
+        raise ScenarioError(f"{where} 需要有限的數值（單位 {p.si_unit}）：{value!r}")
+    if p.parameter_id in UNIT_INTERVAL_OPEN:
+        ok, rule = 0 < value <= 1, "大於 0 且不超過 1（無因次比例，不是百分比）"
+    elif p.parameter_id in RELATIVE_HUMIDITY:
+        ok, rule = 0 <= value <= 1, "在 0–1 之間（相對濕度比例，不是百分比；65% 要寫 0.65）"
+    elif p.si_unit in ZERO_ALLOWED_UNITS or p.parameter_id in ZERO_ALLOWED:
+        ok, rule = value >= 0, f"不小於 0{unit}"
+    else:
+        ok, rule = value > 0, f"大於 0{unit}"
+    if not ok:
+        raise ScenarioError(f"{where} = {plain(value)}{unit} 違反物理條件：必須{rule}。研究覆寫不可繞過這個條件。")
+
+
+def range_note(p: Parameter, value: float | None) -> str | None:
+    """覆寫值超出登錄範圍時的說明（研究外推）；在範圍內或沒有登錄範圍時為 None。"""
+    if value is None or (p.lower is None and p.upper is None):
+        return None
+    if (p.lower is None or value >= p.lower) and (p.upper is None or value <= p.upper):
+        return None
+    low, high = ("未登錄" if x is None else plain(x) for x in (p.lower, p.upper))
+    return (f"{EXTRAPOLATION}{p.parameter_id}（{p.name}）= {plain(value)} {p.si_unit}，超出登錄範圍 {low}–{high} {p.si_unit}"
+            f"（依據：{p.bounds_basis}）。物理上允許，但沒有資料支持")
+
+
 def apply_overrides(registry: ParameterRegistry, overrides: Mapping[str, float | None], reason: str) -> ParameterRegistry:
-    """套用參數覆寫（來源改為研究假設，保留原值說明）。"""
+    """套用參數覆寫（來源改為研究假設，保留原值與原登錄範圍）。
+
+違反物理條件的值直接拒絕；超出登錄範圍但物理上合法的值照常執行，並在參數備註寫明是研究外推。"""
     for pid, value in overrides.items():
+        original = registry.parameters.get(pid)
+        if original is None:
+            raise ScenarioError(f"overrides 有未登錄的參數：{pid}")
+        check_override(original, value)
         registry = registry.with_value(pid, value, reason=reason, source_type=SourceType.ASSUMPTION)
+        note = range_note(original, value)
+        if note is None:  # 仍在登錄範圍內：上下界照舊保留
+            kept = replace(registry.parameters[pid], lower=original.lower, upper=original.upper, bounds_basis=original.bounds_basis)
+        else:  # 登錄範圍不能掛在範圍外的值上（Parameter 會拒絕），原範圍寫在備註
+            kept = replace(registry.parameters[pid], notes="；".join(x for x in (original.notes, note) if x))
+        registry.parameters[pid] = kept
     return registry
+
+
+def extrapolations(registry: ParameterRegistry) -> tuple[str, ...]:
+    """這個情境有哪些參數覆寫超出登錄範圍（研究外推）。"""
+    return tuple(p.notes[p.notes.index(EXTRAPOLATION):] for p in registry.parameters.values() if EXTRAPOLATION in p.notes)
 
 
 def build_plant(reg: ParameterRegistry, doc: Mapping[str, Any]) -> PlantSpec:
@@ -196,6 +263,8 @@ def validate_document(doc: Mapping[str, Any]) -> None:
         raise ScenarioError(f"fcu_units 需要是 A、B 的非空清單：{units!r}")
     for key, value in doc.get("initial", {}).items():
         number(doc["initial"], key, "initial.")
+        if key == "room_rh" and value is not None and not 0 <= value <= 1:
+            raise ScenarioError(f"initial.room_rh 必須在 0–1 之間（相對濕度比例，不是百分比；65% 要寫 0.65）：{value!r}")
         if key in STATE_RANGE_K and value is not None and not STATE_RANGE_K[key][0] <= value <= STATE_RANGE_K[key][1]:
             raise ScenarioError(f"initial.{key} 超出模型範圍 {plain(STATE_RANGE_K[key][0])}–{plain(STATE_RANGE_K[key][1])} K：{value!r}")
     manual = doc.get("manual", {})
@@ -228,6 +297,11 @@ def validate_control(c: ControlConfig) -> None:
         x = getattr(c, name)
         if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0:
             fail(f"{name} 必須是大於 0 的有限數值：{x!r}")
+    for name in ("cold_on_k", "cold_off_k", "hot_on_k", "hot_off_k", "hot_limit_k", "hot_return_k", "cold_limit_k", "cold_return_k",
+                 "vfd_target_k", "room_setpoint_k", "vfd_kp_hz_per_k"):
+        x = getattr(c, name)
+        if not _finite(x) or x <= 0:
+            fail(f"{name} 必須是大於 0 的有限數值（單位 {'Hz/K' if name == 'vfd_kp_hz_per_k' else 'K'}）：{x!r}")
     for name in LIMIT_FIELDS:
         x = getattr(c, name)
         if x is not None and (isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0):
@@ -309,8 +383,65 @@ def build_scenario(parameters: Mapping[str, Any], doc: Mapping[str, Any]) -> tup
         internal_sensible_w=_schedule(doc.get("internal_sensible_w", 0.0), "internal_sensible_w"), moisture_gain_kg_s=_schedule(doc.get("moisture_gain_kg_s", 0.0), "moisture_gain_kg_s"),
         method=doc.get("method", "heun"), manual=manual,
         sensor_invalid=tuple((float(a), float(b)) for a, b in doc.get("sensor_invalid", ())), purpose=doc.get("purpose", ""))
+    _check_setpoint(doc, control)
+    _check_ranges(scn)
+    _check_pumps(scn)
     _check_switch_times(scn)
     return scn, reg
+
+
+def _check_setpoint(doc: Mapping[str, Any], control: ControlConfig) -> None:
+    """情境文件頂層的 setpoint_k 只能與控制設定相同：評估和控制用同一個室溫目標。
+
+兩邊不同時，恆溫器照 control.room_setpoint_k 開關 FCU，服務品質卻對另一個目標計算；
+而且兩次執行的控制設定相同，比較時看不出評估目標不同。"""
+    target = doc.get("setpoint_k")
+    if target is None:
+        return
+    if not _finite(target):
+        raise ScenarioError(f"setpoint_k 需要有限的數值（單位 K）：{target!r}")
+    if abs(target - control.room_setpoint_k) > 1e-9:
+        raise ScenarioError(f"setpoint_k = {plain(target, 7)} K 與控制用的室溫設定 control.room_setpoint_k = "
+                            f"{plain(control.room_setpoint_k, 7)} K 不同：評估與控制必須用同一個目標，請只改 control.room_setpoint_k。")
+
+
+def _check_ranges(scn: Scenario) -> None:
+    """時間表每個時間點的物理範圍。"""
+    for name, (low, high), unit in (("outdoor_rh", (0.0, 1.0), "比例（0–1，不是百分比）"), ("air_in_rh", (0.0, 1.0), "比例（0–1，不是百分比）"),
+                                    ("fcu_on", (0.0, 1.0), "0＝關、1＝開"), ("hot_load_on", (0.0, 1.0), "0＝關、1＝開"),
+                                    ("outdoor_k", AIR_TEMPERATURE_K, "K"), ("air_in_k", AIR_TEMPERATURE_K, "K"),
+                                    ("ambient_k", AIR_TEMPERATURE_K, "K")):
+        for t, value in getattr(scn, name).points:
+            if not low <= value <= high:
+                raise ScenarioError(f"{name} 在 {plain(t)} s 的值 {plain(value)} 超出允許範圍 {plain(low, 5)}–{plain(high, 5)}（{unit}）")
+
+
+def _check_pumps(scn: Scenario) -> None:
+    """水泵頻率要有流量資料；情境一定會用到的水路不可設成停泵。
+
+手動固定工況依實際流路判斷。監督控制時只看設定能不能走到那個水路：板式蒸發器與 FCU 都要冰水；
+純冷房、不做熱回收、也沒有熱水負載時用不到熱水泵。"""
+    c, m, plant = scn.control, scn.manual, scn.plant
+    fcu = any(x >= 0.5 for _, x in scn.fcu_on.points)
+    load = any(x >= 0.5 for _, x in scn.hot_load_on.points)
+    if m is not None:
+        where, cold_hz, hot_hz = "manual", m.cold_pump_hz, m.hot_pump_hz
+        need_cold = (m.fcu_on and fcu) or (m.compressor_on and m.mode is not RefMode.HEAT_AIR)
+        need_hot = m.hot_load_on or load or (m.compressor_on and m.mode is not RefMode.COOL_AIR)
+    else:
+        where, cold_hz, hot_hz = "control", c.cold_pump_hz, c.hot_pump_hz
+        need_cold = True
+        need_hot = c.service != "cooling" or c.heat_recovery or load
+    for key, label, hz, pump, needed in (("cold_pump_hz", "冰水泵", cold_hz, plant.cold_pump, need_cold),
+                                         ("hot_pump_hz", "熱水泵", hot_hz, plant.hot_pump, need_hot)):
+        low, high = pump.flow_by_hz[0][0], pump.flow_by_hz[-1][0]
+        span = f"{plain(low)} Hz" if low == high else f"{plain(low)}–{plain(high)} Hz"
+        if hz == 0:
+            if needed:
+                raise ScenarioError(f"{where}.{key} = 0 Hz：這個情境需要{label}通水，不可設為停泵（有流量資料的頻率：{span}）。"
+                                    "只有用不到這個水路的情境才可以停泵")
+        elif not low <= hz <= high:
+            raise ScenarioError(f"{where}.{key} = {plain(hz)} Hz 沒有流量資料：{label}只支援 {span}，不外插流量")
 
 
 SCHEDULE_FIELDS = ("outdoor_k", "outdoor_rh", "ambient_k", "air_in_k", "air_in_rh", "fcu_on", "hot_load_on", "internal_sensible_w",

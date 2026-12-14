@@ -149,7 +149,9 @@ def collect(service: DynamicService, cases: list[CaseDef], phase1: Mapping[str, 
                     "energies": dict(fixed.metrics.energies_j), "cop_cycle": fixed.metrics.cop["循環"].value,
                     "cop_system": fixed.metrics.cop["系統冷房"].value, "starts": fixed.metrics.starts}
     # --- 失敗、取消、未知功率
-    failed = service.run(_base(control={"cold_pump_hz": 15.0}))
+    # 第一個時間點就失敗：關閉模型限制、室外 76.85 °C、冰水桶已經偏冷，冷媒側無解
+    failed = service.run(_base(room=False, outdoor_k=350.0, limits=False, initial={"cold_tank_k": 278.15, "hot_tank_k": 303.15},
+                               manual={"mode": "cool_air", "frequency_hz": 60}))
     # 中途失敗：關閉模型限制、室外 76.85 °C，冰水桶降溫幾步後冷媒側無解（第 3 個時間點）
     midway = service.run(_base(room=False, duration_s=600, outdoor_k=350.0, limits=False,
                                initial={"cold_tank_k": 280.2, "hot_tank_k": 303.15},
@@ -175,7 +177,8 @@ def collect(service: DynamicService, cases: list[CaseDef], phase1: Mapping[str, 
                    "E_end": cancel.result.energies_j["P_comp_el_w"], "E_col": cancel.result.columns["E_P_comp_el_j"][-1]},
         "unknown": {"E_pump": unknown.metrics.energies_j["P_cold_pump_w"], "status": unknown.metrics.cop["系統冷房"].status,
                     "missing": list(unknown.metrics.cop["系統冷房"].missing), "included": list(unknown.metrics.cop["系統冷房"].included),
-                    "column_none": all(v is None for v in unknown.result.columns["P_cold_pump_w"])},
+                    "column_none": all(v is None for v in unknown.result.columns["P_cold_pump_w"]),
+                    "E_column": list(unknown.result.columns["E_P_cold_pump_j"])},
     }
     # --- 比較公平性
     def cmp(doc: dict[str, Any]) -> dict[str, Any]:
@@ -580,7 +583,7 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
     pt = d["partial"]
     add(_cond("DV16", "求解失敗：終止原因為 solver_failed、有效時間 0、沒有補值的時間點、COP 未定義",
               pt["failed"]["termination"] == "solver_failed" and pt["failed"]["valid"] == 0.0 and pt["failed"]["rows"] == 0 and pt["failed"]["cop"] is None,
-              formula="第一個時間點就無法計算時沒有任何資料列", inputs=pt["failed"], method="刻意讓冰水泵在沒有資料的頻率運轉"))
+              formula="第一個時間點就無法計算時沒有任何資料列", inputs=pt["failed"], method="關閉模型限制、室外溫度設為 76.85 °C、冰水桶 5 °C，冷媒側在第一個時間點無解（泵頻率沒有資料的情境已在建立時拒絕）"))
     mw = pt["midway"]
     add(_cond("DV16", "中途求解失敗：有效時間 = 最後一列的時間、累積能量停在最後一列、水桶能量平衡殘差 ≤ 0.000001 J",
               mw["termination"] == "solver_failed" and mw["rows"] >= 2 and mw["valid"] == mw["last_time"] and mw["energy_gap"] == 0.0
@@ -591,8 +594,8 @@ def build_rows(d: Mapping[str, Any]) -> list[VerificationRow]:
               pt["cancel"]["termination"] == "cancelled" and abs(pt["cancel"]["coverage"] - pt["cancel"]["valid"] / 600.0) < 1e-12
               and pt["cancel"]["E_end"] == pt["cancel"]["E_col"], formula="覆蓋率 = t_valid / t_requested", inputs=pt["cancel"],
               method="第 6 個時間步要求取消"))
-    add(_cond("DV16", "功率因數未知：泵電能為未知（不是 0）、系統 COP 標為部分邊界並列出缺項",
-              pt["unknown"]["E_pump"] is None and pt["unknown"]["column_none"] and pt["unknown"]["status"] == "partial"
+    add(_cond("DV16", "功率因數未知：泵電能與時間序列的累計欄為未知（不是 0；起點的累計 0 是已知）、系統 COP 標為部分邊界並列出缺項",
+              pt["unknown"]["E_pump"] is None and pt["unknown"]["column_none"] and pt["unknown"]["E_column"] == [0.0, None, None] and pt["unknown"]["status"] == "partial"
               and "冰水泵" in pt["unknown"]["missing"] and "冰水泵" not in pt["unknown"]["included"],
               formula="未知 ≠ 0", inputs={k: v for k, v in pt["unknown"].items() if k != "E_pump"}, method="改用未提供功率因數的參數"))
     # ---------------- DV17 公平性

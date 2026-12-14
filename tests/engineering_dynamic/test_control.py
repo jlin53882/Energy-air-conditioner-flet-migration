@@ -95,11 +95,13 @@ def test_heating_service_follows_hot_tank_and_uses_outdoor_source_when_cold_tank
 
 
 def test_conflict_cold_tank_low_and_hot_tank_full_stops_with_reason():
+    # 熱水桶 43 °C 時供熱需求已解除（45 °C 解除、42 °C 才再叫），只剩冷房需求，且冰水側因防凍停用：兩個板式換熱器都不能用
     sup = Supervisor(ControlConfig(service="dual", min_off_s=0.0, hot_on_k=42 + C, hot_off_k=45 + C))
-    assert sup.update(0.0, _m(9, 39), True, True).compressor_on
-    u = sup.update(10.0, _m(4.9, 40.5), True, True)
+    assert sup.update(0.0, _m(9, 45), True, True).mode is RefMode.COOL_AIR
+    sup.plate_evap_ok, sup.evap_return_k = False, 14 + C
+    u = sup.update(10.0, _m(9, 43), True, True)
     assert not u.compressor_on and sup.events[-1].code == "no_valid_mode" and "需求衝突" in sup.events[-1].message
-    assert not sup.update(20.0, _m(4.9, 40.5), True, True).compressor_on  # 沒有可用流路時不會重新啟動
+    assert not sup.update(20.0, _m(9, 43), True, True).compressor_on  # 沒有可用流路時不會重新啟動
 
 
 def test_invalid_sensor_stops_and_recovers():

@@ -35,7 +35,7 @@ from .wet_coil import CoilParameters, coil_performance, invariant_violations
 from domain.number_text import equals, plain
 
 MODEL_ID = "DYN2.QS"
-MODEL_VERSION = "2.2.2"  # 2.2.2：合入 2.1.2（室溫帶寬、期末取樣不計入峰值）；2.2.1：限制與替代流路的順序；2.2.0：新增冷凝與蒸發溫度差限制
+MODEL_VERSION = "2.2.3"  # 2.2.3：合入 2.1.3（流路依需求選擇、未知電能累計留空、輸入檢查）；2.2.2：合入 2.1.2（室溫帶寬、期末取樣不計入峰值）；2.2.1：限制與替代流路的順序；2.2.0：新增冷凝與蒸發溫度差限制
 
 
 class RefMode(str, Enum):

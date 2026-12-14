@@ -19,8 +19,10 @@ from .simulate import COMPLETED, POWER_TERMS, SimulationResult
 
 J_PER_KWH = 3.6e6
 DRY_PROXY_NOTE = "FCU 乾盤管適用範圍外"
-# 兩方都未達室溫設定時，「整段高於設定帶的度時」相差超過這個比例就不可直接比較（研究約定，不是標準）
+# 「整段高於設定帶的度時」相差超過這個比例就不可直接比較（研究約定，不是標準）；不論兩方有沒有達到設定都適用。
+# 相差不到 0.01 K·h（報告顯示的最小位數）視為相同：兩方都接近 0 時，比例沒有意義
 OVER_BAND_TOLERANCE = 0.05
+OVER_BAND_RESOLUTION_K_H = 0.01
 FAN_HEAT_NOTE = "FCU 風機功率未知"  # plant.evaluate 在風機運轉但功率未知時加的適用性說明
 
 
@@ -61,8 +63,25 @@ class PeriodMetrics:
     service: dict[str, float | None] = field(default_factory=dict)
     applicability_s: dict[str, float] = field(default_factory=dict)
     # 模型限制：事件次數（停機＋啟動不成立），以及「因限制而停著」的時間（限制事件起，到下一次成功啟動或期末）
-    limit_events: int = 0
+    # 停機與拒啟分開計數：一次停機後可能多次嘗試啟動都不成立，事件筆數不是停機次數
+    limit_stops: int = 0
+    limit_blocked: int = 0
     limit_hold_s: float = 0.0
+    # 每一段「因限制而停著」的時間與這段時間的能量（區間兩端累計量相減；未知為 None）
+    limit_windows: tuple[dict[str, Any], ...] = ()
+    # 需求（水桶遲滯的呼叫）與未滿足的時間（s）；手動固定工況沒有控制器時為空
+    demand_s: dict[str, float] = field(default_factory=dict)
+    known_subtotal_j: dict[str, float] = field(default_factory=dict)  # 部分時段未知的功率項：已知時段小計
+
+    @property
+    def limit_events(self) -> int:
+        """限制事件筆數（停機＋啟動不成立）。"""
+        return self.limit_stops + self.limit_blocked
+
+    def limit_energy_j(self, key: str) -> float | None:
+        """所有限制停機時段內某能量項的合計（任一段未知則未知）。"""
+        values = [w["energies_j"].get(key) for w in self.limit_windows]
+        return None if any(v is None for v in values) else sum(values)
 
     @property
     def limit_hold_fraction(self) -> float:
@@ -110,6 +129,19 @@ def _cop(boundary: str, label: str, numerator: float | None, terms: list[tuple[s
                      tuple(n for n, _ in known), missing, statement, proxy)
 
 
+def _window(result: SimulationResult, start: float, end: float, stops: int, blocked: int) -> dict[str, Any]:
+    """一段限制停機時間的能量：用累計欄在區間兩端的差，與整段指標同一套積分。"""
+    c = result.columns
+    i, j = (int(round(t / result.dt_s)) for t in (start, end))
+
+    def delta(key: str) -> float | None:
+        a, b = c["E_" + key[:-2] + "_j"][i], c["E_" + key[:-2] + "_j"][j]
+        return None if a is None or b is None else b - a
+
+    return {"start_s": start, "end_s": end, "duration_s": end - start, "stops": stops, "blocked": blocked,
+            "energies_j": {k: delta(k) for k in (*POWER_TERMS, "Q_cool_useful_w", "Q_heat_useful_w", "cold_tank_net_w", "hot_tank_net_w")}}
+
+
 def period_metrics(result: SimulationResult, plant: PlantSpec, trace: CalculationTrace | None = None, *,
                    setpoint_k: float | None = None, band_k: float = 0.5) -> PeriodMetrics:
     """由模擬結果計算整段指標（只使用原始時間序列與同權重的累積能量，不使用降採樣資料）。
@@ -141,18 +173,25 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
         _cop("雙效", "E_cool,useful + E_heat,useful", (cool or 0.0) + (heat or 0.0), terms, trace, proxy,
              reason=empty or (None if (cool or 0) > 0 and (heat or 0) > 0 else "這段時間內有效冷量或有效熱量為 0（排到室外的熱不計）")),
     ]
-    limit_events, limit_hold, hold_from = 0, 0.0, None
+    stops = blocked = 0
+    opened = (0, 0)
+    windows: list[dict[str, Any]] = []
+    hold_from: float | None = None
     for event in result.events:
         if event.time_s >= valid:  # 終點的事件不屬於有效時間 [0, valid)
             break
         if event.code in ("limit_stop", "limit_blocked"):
-            limit_events += 1
-            hold_from = event.time_s if hold_from is None else hold_from
+            if hold_from is None:
+                hold_from, opened = event.time_s, (stops, blocked)
+            stops, blocked = stops + (event.code == "limit_stop"), blocked + (event.code == "limit_blocked")
         elif event.code == "start" and hold_from is not None:
-            limit_hold += event.time_s - hold_from
+            windows.append(_window(result, hold_from, event.time_s, stops - opened[0], blocked - opened[1]))
             hold_from = None
     if hold_from is not None:
-        limit_hold += valid - hold_from
+        windows.append(_window(result, hold_from, valid, stops - opened[0], blocked - opened[1]))
+    demand: dict[str, float] = {}
+    if n > 0 and c["cool_call"][0] is not None:
+        demand = {f"{key}_s": sum(dt for i in range(n) if c[key][i]) for key in ("cool_call", "cool_unmet", "heat_call", "heat_unmet")}
     on = c.get("compressor_on", [])
     run_s = sum(dt for i in range(n) if on[i])
     # 峰值只看有效時間內的取樣（不含最後一列的期末取樣：那是終點的控制決定，之後沒有已接受的時間步）
@@ -180,7 +219,9 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
             limit = setpoint_k + band_k
             reached = next((c["time_s"][i] for i in range(n + 1) if temps[i] <= limit), None)
             service.update({
-                "setpoint_k": setpoint_k, "time_to_setpoint_s": reached,
+                # time_to_setpoint_s：首次進入容許帶（≤ 設定 ＋ 帶寬）；time_to_center_s：首次到設定值本身。起始就在帶內時為 0
+                "setpoint_k": setpoint_k, "band_k": band_k, "time_to_setpoint_s": reached,
+                "time_to_center_s": next((c["time_s"][i] for i in range(n + 1) if temps[i] <= setpoint_k), None),
                 # 達設定點之後才算未滿足：拉低溫階段另以 time_to_setpoint_s 表示
                 "unmet_k_h": None if reached is None else sum(max(0.0, temps[i] - limit) * dt for i in range(n) if c["time_s"][i] >= reached) / 3600.0,
                 "above_band_s": sum(dt for i in range(n) if temps[i] > limit),
@@ -193,14 +234,14 @@ def period_metrics(result: SimulationResult, plant: PlantSpec, trace: Calculatio
         result.scenario_id, result.termination, valid, valid / result.requested_duration_s if result.requested_duration_s else 0.0,
         dict(e), dict(result.unknown_power_s), tuple(cops), simultaneous, result.starts, run_s / valid if valid else 0.0,
         result.starts / (valid / 3600.0) if valid else 0.0, max(known_power) if known_power else None, storage, residual, service,
-        dict(result.notes), limit_events, limit_hold)
+        dict(result.notes), stops, blocked, sum(w["duration_s"] for w in windows), tuple(windows), demand, dict(result.known_subtotal_j))
 
 
 def comparable(a: PeriodMetrics, b: PeriodMetrics, *, tolerance_k_h: float = 0.25) -> tuple[bool, list[str]]:
     """兩個情境的整段指標能否直接比較（公平性檢查）。
 
 回傳 (可否, 原因)。不可直接比較的原因包括：終止原因不同或未跑完、有效時間不同、缺項不同、
-代理分子、服務品質（達設定點與未滿足度時；兩方都未達設定時比整段高於設定帶的度時）差異超過容許值、因模型限制而停機的時間占比相差超過 5 個百分點。"""
+代理分子、服務品質（一方未達設定、進入設定帶後的未滿足度時、整段高於設定帶的度時）差異超過容許值、因模型限制而停機的時間占比相差超過 5 個百分點。"""
     reasons: list[str] = []
     for m, tag in ((a, "基準"), (b, "方案")):
         if m.termination != COMPLETED:
@@ -213,19 +254,19 @@ def comparable(a: PeriodMetrics, b: PeriodMetrics, *, tolerance_k_h: float = 0.2
         reasons.append("冷量口徑不同（一方為乾盤管適用範圍外的顯熱代理值）")
     if abs(a.limit_hold_fraction - b.limit_hold_fraction) > 0.05:
         reasons.append(f"因模型限制而停機的時間占比不同（{a.limit_hold_fraction:.0%} 對 {b.limit_hold_fraction:.0%}）："
-                       "耗電差異主要來自被限制停機，不是效率")
-    ua, ub = a.service.get("unmet_k_h"), b.service.get("unmet_k_h")
-    both_have_setpoint = "setpoint_k" in a.service and "setpoint_k" in b.service
-    if (ua is None) != (ub is None):
-        reasons.append("一方未達室溫設定")
-    elif ua is None and ub is None and both_have_setpoint:
-        # 兩方都沒達到設定：「到達後的未滿足度時」兩邊都算不出來，改比整段高於設定帶的度時（兩邊都算得出來）。
-        # 不能用平均室溫差：前後半段一正一負會互相抵銷。
+                       "耗電差異含限制停機的影響，不能當成效率差異")
+    if "setpoint_k" in a.service and "setpoint_k" in b.service:
+        ua, ub = a.service.get("unmet_k_h"), b.service.get("unmet_k_h")
+        if (ua is None) != (ub is None):
+            reasons.append("一方未達室溫設定")
+        elif ua is not None and ub is not None and abs(ua - ub) > tolerance_k_h:
+            reasons.append(f"服務品質不同（進入設定帶之後的未滿足度時 {ua:.2f} 對 {ub:.2f} K·h）")
+        # 整段（含拉低溫）高於設定帶的度時：不論有沒有達到設定都要比。只看「都進過設定帶」會把降溫比較慢的一方當成同等服務。
+        # 不用平均室溫差：前後半段一正一負會互相抵銷。
         oa, ob = a.service.get("over_band_k_h"), b.service.get("over_band_k_h")
-        if oa is not None and ob is not None and abs(oa - ob) > OVER_BAND_TOLERANCE * max(oa, ob):
-            reasons.append(f"兩方都未達室溫設定，而且離設定的程度不同（整段高於設定帶 {oa:.2f} 對 {ob:.2f} K·h）")
-    elif ua is not None and ub is not None and abs(ua - ub) > tolerance_k_h:
-        reasons.append(f"服務品質不同（未滿足度時 {ua:.2f} 對 {ub:.2f} K·h）")
+        if oa is not None and ob is not None and abs(oa - ob) > max(OVER_BAND_TOLERANCE * max(oa, ob), OVER_BAND_RESOLUTION_K_H):
+            head = "兩方都未達室溫設定，而且離設定的程度不同" if ua is None and ub is None else "服務品質不同"
+            reasons.append(f"{head}（整段高於設定帶 {oa:.2f} 對 {ob:.2f} K·h，相差超過 {OVER_BAND_TOLERANCE:.0%}）")
     return not reasons, reasons
 
 
@@ -240,6 +281,8 @@ def as_dict(m: PeriodMetrics) -> dict[str, Any]:
                   "missing": list(x.missing), "proxy_numerator": x.proxy_numerator, "statement": x.statement} for x in m.cops],
         "simultaneous_s": m.simultaneous_s, "starts": m.starts, "run_fraction": m.run_fraction, "cycles_per_hour": m.cycles_per_hour,
         "peak_known_power_w": m.peak_known_power_w, "storage_change_j": m.storage_change_j, "balance_residual_j": m.balance_residual_j,
-        "service": m.service, "applicability_s": m.applicability_s, "limit_events": m.limit_events, "limit_hold_s": m.limit_hold_s,
+        "service": m.service, "applicability_s": m.applicability_s, "limit_events": m.limit_events, "limit_stops": m.limit_stops,
+        "limit_blocked": m.limit_blocked, "limit_hold_s": m.limit_hold_s, "limit_windows": list(m.limit_windows), "demand_s": m.demand_s,
+        "known_subtotal_j": m.known_subtotal_j,
         "limit_hold_fraction": m.limit_hold_fraction,
     }

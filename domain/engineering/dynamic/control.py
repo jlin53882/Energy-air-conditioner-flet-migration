@@ -114,6 +114,9 @@ def envelope_notes(config: ControlConfig, values: Mapping[str, Any]) -> tuple[st
     return tuple(out)
 
 
+LIMIT_HOLD = "模型限制"  # 因模型限制停著（直到下一次成功啟動）
+
+
 def _valid(x: float | None) -> bool:
     return x is not None and math.isfinite(x)
 
@@ -142,6 +145,7 @@ class Supervisor:
     _held: Controls | None = None
     _started_at: float | None = None  # 最近一次啟動的時間（判斷「啟動當下就超限」）
     _start_undo: tuple[int, bool, float | None] = (0, True, None)
+    _blocked: str = ""  # 停機等待中的原因（沒有可用流路、模型限制）；空字串＝一般的最短停機時間
     evap_return_k: float | None = None  # 防凍改走室外取熱後，冰水桶回到這個溫度才重新使用板式蒸發器
 
     def _event(self, t: float, code: str, message: str) -> None:
@@ -160,32 +164,53 @@ class Supervisor:
             elif m.hot_tank_k >= c.hot_off_k:
                 self.heat_demand = False
 
-    def _select_mode(self, t: float, m: Measurements) -> RefMode | None:
-        """依水桶溫度決定可用的板式換熱器；兩者都不可用時回傳 None（需求衝突，停機）。"""
+    def _serves(self, mode: RefMode) -> bool:
+        """這個流路能不能滿足目前至少一項需求（雙效兩項都能；冷房排熱只有冷、室外取熱只有熱）。"""
+        return (self.cool_demand and mode is not RefMode.HEAT_AIR) or (self.heat_demand and mode is not RefMode.COOL_AIR)
+
+    def _select_mode(self, t: float, m: Measurements) -> tuple[RefMode | None, RefMode | None]:
+        """回傳 (能滿足目前需求的流路, 只看水桶溫度時可用的流路)；沒有則為 None。
+
+兩組水桶門檻在 PR17 分屬兩種運轉（docs/simulation-model.md §2.2），這裡依「目前有哪一項需求」套用：
+    - 熱水桶 40／38 °C（hot_limit／hot_return）是**冷房時餘熱回收**的規則：熱水夠熱就改排室外。
+    - 熱水桶 42／45 °C（hot_on／hot_off）是**供熱**的啟停規則：有供熱需求時板式冷凝器一直可用，直到需求解除。
+      供熱呼叫若套用 40 °C 的規則，會變成為了供熱而啟動、卻把熱全部排到室外。
+流路要先能滿足需求才會被選用；切換後的最短停留時間只擋「還能滿足需求」的流路，不強迫停在沒有用的流路上。"""
         c = self.config
-        dwell = t - self.mode_since_s >= c.mode_dwell_s
+        useless = self.on and (self.cool_demand or self.heat_demand) and not self._serves(self.mode)  # 運轉中的流路已不能滿足任何需求：不受停留時間限制
+        settled = t - self.mode_since_s >= c.mode_dwell_s or useless
         if c.service == "heating":
             self.plate_cond_ok = True  # 供熱：熱水桶上限由 hot_off 遲滯停機處理，不改走室外排熱
         elif not c.heat_recovery:
             self.plate_cond_ok = False
+        elif self.heat_demand:
+            self.plate_cond_ok = self.plate_cond_ok or settled
         elif self.plate_cond_ok and m.hot_tank_k >= c.hot_limit_k:
             self.plate_cond_ok = False
-        elif not self.plate_cond_ok and m.hot_tank_k <= c.hot_return_k and dwell:
+        elif not self.plate_cond_ok and m.hot_tank_k <= c.hot_return_k and settled:
             self.plate_cond_ok = True
         if c.service == "cooling":
             self.plate_evap_ok = True
         elif self.plate_evap_ok and m.cold_tank_k <= c.cold_limit_k:
             self.plate_evap_ok = False
-        elif not self.plate_evap_ok and m.cold_tank_k >= (self.evap_return_k or c.cold_return_k) and dwell:
+        elif not self.plate_evap_ok and m.cold_tank_k >= (self.evap_return_k or c.cold_return_k) and settled:
             self.plate_evap_ok = True
             self.evap_return_k = None
-        if self.plate_evap_ok and self.plate_cond_ok:
-            return RefMode.DUAL
-        if self.plate_evap_ok:
-            return RefMode.COOL_AIR
-        if self.plate_cond_ok:
-            return RefMode.HEAT_AIR
-        return None
+        usable = ([RefMode.DUAL] if self.plate_evap_ok and self.plate_cond_ok else []) + (
+            [RefMode.COOL_AIR] if self.plate_evap_ok else []) + ([RefMode.HEAT_AIR] if self.plate_cond_ok else [])
+        return next((x for x in usable if self._serves(x)), None), (usable[0] if usable else None)
+
+    def unmet(self) -> tuple[bool, bool, str]:
+        """(冷房需求未滿足, 供熱需求未滿足, 原因)。需求＝水桶遲滯的呼叫，不是末端的合格判定。"""
+        cool = self.cool_demand and not (self.on and self.mode is not RefMode.HEAT_AIR)
+        heat = self.heat_demand and not (self.on and self.mode is not RefMode.COOL_AIR)
+        if not (cool or heat):
+            return cool, heat, ""
+        if self.sensor_fault:
+            return cool, heat, "感測器無效"
+        if self.on:
+            return cool, heat, "目前流路只能滿足另一項需求"
+        return cool, heat, self._blocked or "最短停機時間"
 
     def _stop(self, t: float, code: str, message: str) -> None:
         if self.on:
@@ -243,20 +268,26 @@ class Supervisor:
         self.sensor_fault = fault
         if not fault:
             self._hysteresis(m)
-            mode = self._select_mode(t, m)
+            mode, tank_mode = self._select_mode(t, m)
             demand = self.cool_demand or self.heat_demand
             started = False
             limit = self._limit(m.discharge_k, m.condensing_k, m.evaporator_water_out_k)[0] if self.on else None
             if limit is not None:  # 限制優先於一般控制與最短運轉時間
+                self._blocked = LIMIT_HOLD
                 self._stop(t, "limit_stop", f"{limit}：停機（模型適用範圍條件，非設備保護規格）")
-            elif self.on and mode is None:
-                self._stop(t, "no_valid_mode", "冰水桶已達下限且熱水桶已達上限：沒有可用流路，停機（需求衝突）")
+            elif self.on and tank_mode is None:  # 兩個板式換熱器都不可用：立即停機，不受最短運轉時間限制
+                self._blocked = self._no_path()
+                self._stop(t, "no_valid_mode", f"{self._blocked}：停機（需求衝突）")
+            elif self.on and demand and mode is None and t - self.since_s >= c.min_on_s:
+                self._blocked = self._no_path()
+                self._stop(t, "no_valid_mode", f"{self._blocked}：停機")
             elif self.on and not demand and t - self.since_s >= c.min_on_s:
                 self._stop(t, "stop", "達停機溫度，壓縮機停機")
             elif not self.on and demand and mode is not None and t - self.since_s >= c.min_off_s:
                 self.on = True
                 self.since_s = t
                 self.starts += 1
+                self._blocked = ""
                 self.mode = mode
                 self.mode_since_s = t
                 self.frequency_hz = c.fixed_frequency_hz if c.strategy == "fixed" else c.vfd_min_hz
@@ -266,6 +297,13 @@ class Supervisor:
                 # 啟動當下若超限，這次啟動要整個撤回：記下啟動事件的位置與啟動前的流路可用狀態
                 self._start_undo = (len(self.events), self.plate_evap_ok, self.evap_return_k)
                 self._event(t, "start", f"壓縮機啟動（{plain(self.frequency_hz)} Hz，{mode.value}）")
+            elif not self.on and demand and mode is None and self._blocked != self._no_path():
+                self._blocked = self._no_path()
+                self._event(t, "no_path", f"{self._blocked}：等待，不啟動")
+            if not self.on and (not demand or (mode is not None and self._blocked != LIMIT_HOLD)):
+                self._blocked = ""  # 需求解除，或流路又可用了：剩下的只是最短停機時間
+            if mode is None and self.on:
+                mode = tank_mode  # 需求已解除或在最短運轉時間內：沿用水桶溫度允許的流路，直到可以停機
             if self.on and mode is not None and mode is not self.mode:
                 self._event(t, "mode", f"冷媒流路 {self.mode.value} → {mode.value}")
                 self.mode = mode
@@ -274,6 +312,12 @@ class Supervisor:
                 self.frequency_hz = self._pi(t, m)
         self.last_update_s = t
         return self._outputs(fcu_on, hot_load_on)
+
+    def _no_path(self) -> str:
+        """目前的需求沒有可用流路的原因。"""
+        wants = "、".join(x for x, on in (("冷房", self.cool_demand), ("供熱", self.heat_demand)) if on) or "目前沒有"
+        shut = "、".join(x for x, ok in (("板式蒸發器（冰水側）", self.plate_evap_ok), ("板式冷凝器（熱水側）", self.plate_cond_ok)) if not ok)
+        return f"{wants}需求沒有可用流路（{shut}停用）"
 
     def _limit(self, discharge_k: float | None, condensing_k: float | None, water_out_k: float | None,
                evaporating_k: float | None = None) -> tuple[str | None, bool]:
@@ -301,7 +345,7 @@ class Supervisor:
         """以本步步初的運轉點檢查模型限制；超限時改變控制輸出並回傳，否則回傳 None。
 
 超限的運轉點不被接受（呼叫端以回傳的控制輸出重算本步）：
-    - 防凍限制成立（不論是否同時超出其他限制）、目前為冷熱同時流路、且不是純冷房服務：改走室外取熱
+    - 防凍限制成立（不論是否同時超出其他限制）、目前為冷熱同時流路、且有供熱需求：改走室外取熱
       （板式蒸發器停用），壓縮機不停。冰水桶回升到「觸發時的桶溫＋流路回復帶寬」才重新使用板式蒸發器，
       避免在限制邊緣反覆切換。呼叫端以新流路重算後會再檢查一次全部限制；新流路仍超限就走下一項（停機或撤回啟動）。
       每個時間點最多換一次流路：換過之後流路是室外取熱，防凍限制不再成立，第二次只可能停機。
@@ -319,7 +363,8 @@ class Supervisor:
         reason, freeze = self._limit(values.get("T_discharge_k"), values.get("Tc_k"), water_out, values.get("Te_k"))
         if reason is None:
             return None
-        if freeze and self.mode is RefMode.DUAL and c.service != "cooling" and self.plate_cond_ok:
+        # 改走室外取熱只有在確實有供熱需求時才有意義；只有冷房需求時那個流路不供冷，要停機
+        if freeze and self.mode is RefMode.DUAL and self.heat_demand and self.plate_cond_ok:
             self.plate_evap_ok = False
             self.evap_return_k = max(c.cold_return_k, cold_tank_k + (c.cold_return_k - c.cold_limit_k))
             self._event(t, "mode", f"{reason}：冷媒流路 {self.mode.value} → {RefMode.HEAT_AIR.value}"
@@ -333,9 +378,11 @@ class Supervisor:
             # 撤回這個時間點的啟動事件，以及同一時間點因防凍而做的流路切換（沒有任何運轉發生，不留下狀態）
             index, self.plate_evap_ok, self.evap_return_k = self._start_undo
             del self.events[index:]
+            self._blocked = LIMIT_HOLD
             self._event(t, "limit_blocked", f"{reason}：啟動條件下的運轉點已超出限制，不啟動"
                                             "（模型適用範圍條件，非設備保護規格）")
         else:
+            self._blocked = LIMIT_HOLD
             self._stop(t, "limit_stop", f"{reason}：停機（模型適用範圍條件，非設備保護規格）")
         return self._outputs(self._held.fcu_on, self._held.hot_load_on)
 
@@ -352,6 +399,7 @@ class Supervisor:
         self.starts -= 1
         index, self.plate_evap_ok, self.evap_return_k = self._start_undo
         del self.events[index:]
+        self._blocked = LIMIT_HOLD
         self._event(t, "limit_blocked", f"啟動條件下冷媒側無解（運轉點超出模型可解範圍）：不啟動。{message}")
         return self._outputs(self._held.fcu_on, self._held.hot_load_on)
 
