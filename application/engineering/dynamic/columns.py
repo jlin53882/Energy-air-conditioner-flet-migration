@@ -46,6 +46,11 @@ _BASE = (
     _c("hot_pump_hz", "熱水泵頻率", "Hz", "", "control"),
     _c("fcu_on", "FCU 運轉", "bool", "", "control"),
     _c("hot_load_on", "熱水負載取熱", "bool", "", "control"),
+    _c("cool_call", "冷房需求", "bool", "冰水桶遲滯的呼叫；固定工況沒有控制器時為空", "control"),
+    _c("heat_call", "供熱需求", "bool", "熱水桶遲滯的呼叫，不代表當下有熱水負載取熱", "control"),
+    _c("cool_unmet", "冷房需求未滿足", "bool", "有需求，但壓縮機停著或流路不供冷", "control"),
+    _c("heat_unmet", "供熱需求未滿足", "bool", "有需求，但壓縮機停著或流路不供熱", "control"),
+    _c("unmet_reason", "需求未滿足原因", "text", "", "control"),
     _c("Te_k", "蒸發溫度", "K", "準穩態運轉點（停機時為空）"),
     _c("Tc_k", "冷凝溫度", "K", "準穩態運轉點（停機時為空）"),
     _c("P_evap_pa", "蒸發壓力", "Pa", "絕對壓力"),
@@ -98,7 +103,7 @@ _HEAT_LABELS = {
 _POWER = tuple(_c(k, label + "電功率", "W", "空值＝未知", "power") for k, label in POWER_TERMS.items())
 _HEAT = tuple(_c(k, *(_HEAT_LABELS[k][0], "W", _HEAT_LABELS[k][1]), "heat") for k in HEAT_TERMS)
 _ENERGY = tuple(_c("E_" + k[:-2] + "_j", "累積：" + (POWER_TERMS.get(k) or _HEAT_LABELS[k][0]), "J",
-                   "到該時間點的積分（與狀態積分相同權重）；有未知時段時整段能量未知", "energy") for k in (*POWER_TERMS, *HEAT_TERMS))
+                   "到該時間點的積分（與狀態積分相同權重）；空值＝從第一個未知時段的終點起，累計量未知；之後功率又有值也不會恢復", "energy") for k in (*POWER_TERMS, *HEAT_TERMS))
 COLUMNS: dict[str, Column] = {c.key: c for c in (*_BASE, *_POWER, *_HEAT, *_ENERGY)}
 
 
@@ -114,7 +119,7 @@ def derive(columns: dict[str, list[Any]]) -> dict[str, list[Any]]:
     for i in range(n):
         powers = [columns[k][i] for k in POWER_TERMS]
         total = sum(p for p in powers if p is not None)
-        known.append(total)
+        known.append(total if any(p is not None for p in powers) else None)
         w_r, q_e = columns["W_r_w"][i], columns["Q_e_cycle_w"][i]
         cycle.append(q_e / w_r if columns["compressor_on"][i] and w_r and w_r > 0 else None)
         q = columns["Q_cool_useful_w"][i]

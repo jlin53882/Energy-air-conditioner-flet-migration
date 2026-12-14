@@ -23,6 +23,9 @@ HOT_OUTDOOR = {"room": False, "duration_s": 600, "outdoor_k": 313.15, "control":
 # 室外 76.85 °C 且關閉模型限制：冷媒側在第 3 個時間點無解（中途求解失敗）
 NO_SOLUTION = {**HOT_OUTDOOR, "outdoor_k": 350.0, "limits": False, "initial": {"cold_tank_k": 280.2, "hot_tank_k": 303.15}}
 
+# 第一個時間點就無解：冰水桶更冷、直接以冷房排熱運轉
+FIRST_POINT = {**NO_SOLUTION, "initial": {"cold_tank_k": 278.15, "hot_tank_k": 303.15}, "manual": {"mode": "cool_air", "frequency_hz": 60}}
+
 
 # ---------------------------------------------------------------------- 模型限制
 def test_no_accepted_step_exceeds_a_model_limit(dyn, cases):
@@ -75,7 +78,7 @@ def test_midway_failure_keeps_energy_and_valid_time_consistent(dyn):
 
 
 def test_failure_at_the_first_point_has_no_rows_and_no_cop(dyn):
-    run = dyn.run(doc(control={"cold_pump_hz": 15.0}))
+    run = dyn.run(doc(**FIRST_POINT))
     assert run.result.termination == "solver_failed" and run.result.valid_duration_s == 0.0 and run.result.steps == 0
     assert all(c.status == "undefined" and c.value is None for c in run.metrics.cops)
     # 顯示與匯出都要能處理沒有任何時間點的結果
@@ -107,7 +110,7 @@ def test_boundary_and_service_target_differences_are_not_comparable(dyn, change,
 def test_limit_hold_difference_makes_runs_not_comparable(dyn):
     cmp = compare(dyn.run(doc(room=False, control={"room_thermostat": False})), dyn.run(doc(**HOT_OUTDOOR)))
     assert not cmp.comparable and any("模型限制" in reason for reason in cmp.reasons)
-    assert any("模型限制事件" in text for text in cmp.disclosures)
+    assert any("啟動不成立" in text and "水泵仍耗電" in text for text in cmp.disclosures)
     assert all(row[5] == "—（不可比）" for row in display.comparison_rows(cmp))
 
 
@@ -227,9 +230,10 @@ def test_render_failure_never_leaks_the_calculation_slot(make_view):  # noqa: F8
     assert view.session.busy is None and not view.running
 
 
-def test_first_point_failure_can_be_shown_and_recovered_from(make_view):  # noqa: F811
+@pytest.mark.parametrize("change", [FIRST_POINT, {"control": {"cold_pump_hz": 15.0}}])  # 求解失敗、建立時拒絕
+def test_first_point_failure_can_be_shown_and_recovered_from(make_view, change):  # noqa: F811
     view = make_view()
-    view.session.update_draft({"control": {**view.session.draft.get("control", {}), "cold_pump_hz": 15.0}})
+    view.session.update_draft({**change, "control": {**view.session.draft.get("control", {}), **change.get("control", {})}})
     view.perform_calculation()
     for key in ("system", "simulation", "control", "improvement", "report"):
         view.select_area(key)

@@ -13,10 +13,11 @@ from typing import Any
 from application.engineering.dynamic import catalog as cat
 from application.engineering.dynamic.cases import CaseDef
 from application.engineering.dynamic.columns import MISSING_SEMANTICS, TIME_BASIS
-from application.engineering.dynamic.service import STORAGE_FAIRNESS_FRACTION, ScenarioRun
+from application.engineering.dynamic.service import STORAGE_FAIRNESS_FRACTION, ScenarioRun, limit_text
 from application.engineering.dynamic.study import D01_RELATIVE_TOLERANCE, StudyOutcome, run_metric, sensitivity_ranking
 from application.engineering.dynamic.verification import ITEMS
 from domain.engineering.dynamic import formulas as DF
+from domain.engineering.dynamic.energy import OVER_BAND_TOLERANCE
 from domain.engineering.dynamic.simulate import COMPLETED, TERMINATION_LABELS
 from domain.engineering.parameters import SOURCE_LABELS
 from domain.engineering.trace import CalculationTrace
@@ -85,13 +86,13 @@ def _run_row(run: ScenarioRun, label: str) -> list[Any]:
     return [run.run_id, label, TERMINATION_LABELS[r.termination], f"{r.valid_duration_s / 60:.0f} / {r.requested_duration_s / 60:.0f}",
             _kwh(run.known_electric_j), _kwh(m.energies_j.get("Q_cool_useful_w")), _kwh(m.energies_j.get("Q_heat_useful_w")),
             _cop_text(m.cop["循環"]), _cop_text(m.cop["系統冷房"]), _cop_text(m.cop["雙效"]), m.starts,
-            f"{m.run_fraction:.3f}", f"{m.limit_events}（{m.limit_hold_fraction:.0%}）",
+            f"{m.run_fraction:.3f}", f"停機 {m.limit_stops}、啟動不成立 {m.limit_blocked}（{m.limit_hold_fraction:.0%}）",
             "—" if "time_to_setpoint_s" not in m.service else ("未達" if m.service["time_to_setpoint_s"] is None else f"{m.service['time_to_setpoint_s'] / 60:.1f}"),
             "—" if "room_final_k" not in m.service else c(m.service["room_final_k"], 2)]
 
 
 RUN_HEADERS = ["情境", "說明", "終止原因", "有效／要求（分）", "已知電能 kWh", "有效冷量 kWh", "有效熱量 kWh", "循環 COP", "系統冷房 COP",
-               "雙效 COP", "啟動次數", "運轉占比", "模型限制事件（因限制停機的時間占比）", "達設定時間（分）", "期末室溫 °C"]
+               "雙效 COP", "啟動次數", "運轉占比", "模型限制事件（因限制停機的時間占比）", "首次進入設定帶（分）", "期末室溫 °C"]
 
 
 # ====================================================================== 1 模型與拓樸
@@ -108,8 +109,9 @@ def model_specification(ctx: DynamicReportContext) -> str:
             table(["元件", "狀態", "說明"], [[n, cat.COMPONENT_STATUS[s], t] for n, s, t in cat.COMPONENTS]), "",
             "## 3. 冷媒流路、啟用元件與有效輸出", "",
             table(["流路", "名稱", "冷媒路徑", "啟用元件", "有效輸出定義", "能量邊界"], [list(m) for m in cat.MODES]), "",
-            "流路由控制器依水桶溫度選擇：熱水桶到上限就不再進板式冷凝器（改排到室外）；冰水桶到下限就不再進板式蒸發器（改由室外取熱）。"
-            "兩者都不可用時停機並記錄「需求衝突」。", "",
+            "流路由控制器依「目前有哪一項需求」和水桶溫度選擇，只選得到能滿足需求的流路：只有供熱需求時不走室外排熱，只有冷房需求時不走室外取熱。"
+            "沒有供熱需求時，熱水桶到餘熱回收上限就不再進板式冷凝器（改排到室外）；有供熱需求時，板式冷凝器可用到供熱停機溫度。"
+            "冰水桶到下限就不再進板式蒸發器（改由室外取熱）。沒有能滿足需求的流路時停機或等待，並記錄原因與未滿足的時間。", "",
             "## 4. 狀態變數與方程", "",
             "狀態變數共四個：冰水桶溫度、熱水桶溫度、室溫、室內含濕量。冷媒側沒有狀態變數：每個時間點解一次準穩態運轉點"
             "（未知數為蒸發溫度與冷凝溫度；兩條殘差是蒸發器與冷凝器「冷媒側熱量 = 二次側換熱量」，與第一階段相同）。", "",
@@ -150,7 +152,7 @@ def model_specification(ctx: DynamicReportContext) -> str:
             "## 7. 控制策略", "",
             table(["功能", "作法", "數值來源"], [
                 ["定頻啟停", "冰水桶溫度遲滯（供熱時為熱水桶）；最短停機、最短運轉時間", "8／7 °C、180 s 為 PR17 歷史設定，不是原廠保護規格"],
-                ["流路選擇", "熱水桶上限／回復、冰水桶下限／回復，切換後有最短停留時間", "40／38 °C、5／7 °C、300 s 為歷史設定"],
+                ["流路選擇", "先看需求，再看熱水桶上限／回復（只用在沒有供熱需求時）、冰水桶下限／回復，切換後有最短停留時間", "40／38 °C 是 PR17 冷房運轉的餘熱回收規則，42／45 °C 是供熱啟停規則；5／7 °C、300 s 為歷史設定"],
                 ["模型限制停機", "冷凝溫度、排氣溫度、蒸發器出水溫度達限制即停機，優先於一般控制與最短運轉時間", "60、110、4 °C 為歷史設定；只是模型適用範圍條件"],
                 ["變頻 PI", "以冰水桶溫度為回授；上下限、死區、變化率限制、條件積分抗飽和、啟動由最低頻率起步", "Kp、Ti 為 PR17 歷史值；變化率為假設"],
                 ["室溫恆溫器", "室溫高於設定 + 帶寬開 FCU、低於設定 − 帶寬關", "26 °C、±0.5 K 為研究設定"],
@@ -235,23 +237,37 @@ def verification_report(ctx: DynamicReportContext) -> str:
     out += ["## 5. 時間步長與能量平衡", "",
             _convergence_text(rows), "",
             "## 6. 各情境的終止原因與控制事件", "",
-            table(["情境", "終止原因", "有效時間 s", "啟動", "一般停機", "限制停機", "啟動不成立（限制）", "流路切換", "需求衝突", "FCU 開關", "適用性說明（累計秒數）"],
+            table(["情境", "終止原因", "有效時間 s", "啟動", "一般停機", "限制停機", "啟動不成立（限制）", "流路切換", "沒有可用流路（停機／等待）", "FCU 開關", "適用性說明（累計秒數）"],
                   [_event_row(run) for run in ctx.study.runs.values()]), "",
             "模型限制以每一步步初的運轉點判斷，超限的運轉點不被接受：運轉中超限記為「限制停機」，啟動當下就超限記為「啟動不成立」"
-            "（不計入啟動次數），之後每隔最短停機時間重試。這兩種事件多的情境，表示在該組假設下系統大部分時間無法在限制內運轉"
-            "（多半是冷房排熱模式的冷凝溫度達 60 °C）：耗電低是因為停著，不是效率好。"
+            "（不計入啟動次數），之後每隔最短停機時間重試；所以事件筆數不是停機次數。這兩種事件多的情境，表示在該組假設下系統大部分時間無法在限制內運轉"
+            "（多半是冷房排熱模式的冷凝溫度達 60 °C）：耗電低是因為壓縮機停著，不是效率好。"
             "這是模型在該組假設下的結果，不代表實機會如此運轉，也不代表限制值能保護設備。", "",
-            "## 7. 資料格式", "",
+            "停著的時間裡只有壓縮機不耗電：水泵照常運轉，FCU 仍以桶內冰水供冷。各情境的時段與能量（區間兩端累計量相減）：", "",
+            table(["情境", "說明"], [[run.run_id, text] for run in ctx.study.runs.values() if (text := limit_text(run.metrics))] or [["—", "沒有限制事件"]]), "",
+            "## 7. 需求與流路", "",
+            "需求是水桶溫度遲滯的呼叫（冰水桶 ≥ 8 °C、熱水桶 ≤ 42 °C 起算），不代表末端當下在用冷或用熱，也不是合格判定。未滿足＝有呼叫，但壓縮機停著或流路不供應那一項。", "",
+            table(["情境", "雙效（分）", "冷房排熱（分）", "室外取熱（分）", "停機（分）", "冷房需求／未滿足（分）", "供熱需求／未滿足（分）", "冰水桶最低 °C", "熱水桶最高 °C"],
+                  [_path_row(run) for run in ctx.study.runs.values() if run.metrics.demand_s]), "",
+            "## 8. 資料格式", "",
             f"- 時間基準：{TIME_BASIS}。", f"- 缺值語意：{MISSING_SEMANTICS}。",
             "- 每個情境的完整精度時間序列在 `timeseries/<情境>.csv`（第二列為單位）與 `.json`（含欄位說明、指紋、終止原因）。", ""]
     return "\n".join(out)
+
+
+def _path_row(run: ScenarioRun) -> list[Any]:
+    cols, n, d, dt = run.result.columns, run.result.steps, run.metrics.demand_s, run.result.dt_s
+    on = [cols["mode"][i] if cols["compressor_on"][i] else "off" for i in range(n)]
+    return [run.run_id, *(num(on.count(k) * dt / 60, 5) for k in ("dual", "cool_air", "heat_air", "off")),
+            f"{d['cool_call_s'] / 60:.1f}／{d['cool_unmet_s'] / 60:.1f}", f"{d['heat_call_s'] / 60:.1f}／{d['heat_unmet_s'] / 60:.1f}",
+            c(min(cols["cold_tank_k"]), 2), c(max(cols["hot_tank_k"]), 2)]
 
 
 def _event_row(run: ScenarioRun) -> list[Any]:
     codes = [e.code for e in run.result.events]
     notes = "；".join(f"{k}（{plain(v)} s）" for k, v in sorted(run.result.notes.items(), key=lambda kv: -kv[1])[:4]) or "—"
     return [run.run_id, TERMINATION_LABELS[run.result.termination], f"{plain(run.result.valid_duration_s)}", codes.count("start"),
-            codes.count("stop"), codes.count("limit_stop"), codes.count("limit_blocked"), codes.count("mode"), codes.count("no_valid_mode"),
+            codes.count("stop"), codes.count("limit_stop"), codes.count("limit_blocked"), codes.count("mode"), codes.count("no_valid_mode") + codes.count("no_path"),
             codes.count("fcu_on") + codes.count("fcu_off"), notes]
 
 
@@ -263,7 +279,7 @@ def performance_study(ctx: DynamicReportContext) -> str:
             "- 所有差異都是模型在同一組假設下的理論差異，不是實機節能量。",
             "- 系統冷房 COP 的分母不含 FCU 風機、室外風機與其他用電（控制器、待機、變頻器損失；功率未知），一律是**部分邊界**；泵實功率是假設值（量測的視在功率 × 情境功率因數 0.85，熱水泵沒有量測、沿用冰水泵資料）。",
             f"- 「可直接比較」的條件：模型版本、冷媒、FCU 模型、外界與負載時間表、初始狀態、模擬時間、控制服務目標、缺項都相同，雙方都跑完，"
-            f"室溫服務品質相近，而且水桶期末儲能差不超過基準有效能量的 {STORAGE_FAIRNESS_FRACTION:.0%}。不符合的仍列出數值，但標明原因、不排名。",
+            f"室溫服務品質相近（都進入設定帶或都沒有；進入後的未滿足度時相差不超過 0.25 K·h；整段高於設定帶的度時相差不超過 {OVER_BAND_TOLERANCE:.0%}），而且水桶期末儲能差不超過基準有效能量的 {STORAGE_FAIRNESS_FRACTION:.0%}。不符合的仍列出數值，但標明原因、不排名。",
             "- 水桶與房間的期末儲能差一律揭露：只比耗電會把「少存了冷量」誤當成省電。", "",
             "## 2. 案例對照表", "",
             table(["案例", "研究目的", "執行狀態", "變體數", "不適用或未耦合項目"],
@@ -289,6 +305,8 @@ def performance_study(ctx: DynamicReportContext) -> str:
         if listing:
             out += [table(RUN_HEADERS, [_run_row(run, ("基準：" if vid == case.baseline else "") + run.doc.get("title", "")
                                                + ("（探索情境）" if vid in case.exploratory else "")) for vid, run in listing]), ""]
+        for vid, run in listing:
+            out += [f"- **{vid}** {text}" for text in run.extrapolations]
         for vid, err in o.errors.items():
             out += [f"- **{vid} 未能執行**：{err}", ""]
         for vid, run in runs:
@@ -338,7 +356,7 @@ def performance_study(ctx: DynamicReportContext) -> str:
 def _sweep_row(r: Mapping[str, Any], outcome: Any) -> list[Any]:
     spans = r["spans"]
     sweep = next(s for s in outcome.sweeps if s.target == r["target"])
-    limits = [("—" if p.run is None else f"{p.run.metrics.limit_events}（{p.run.metrics.limit_hold_fraction:.0%}）") for p in sweep.points]
+    limits = [("—" if p.run is None else f"停機 {p.run.metrics.limit_stops}、不成立 {p.run.metrics.limit_blocked}（{p.run.metrics.limit_hold_fraction:.0%}）") for p in sweep.points]
 
     def rel(key: str) -> str:
         v = spans[key]["relative"]

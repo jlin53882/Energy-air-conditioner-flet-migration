@@ -28,7 +28,7 @@ from domain.engineering.parameters import ParameterRegistry
 from domain.engineering.properties import TracedPropertyProvider
 from domain.engineering.trace import CalculationTrace
 
-from .build import DYNAMIC_MODEL_VERSION, ScenarioError, build_scenario, scenario_fingerprint, used_parameters
+from .build import DYNAMIC_MODEL_VERSION, ScenarioError, build_scenario, extrapolations, scenario_fingerprint, used_parameters
 from .columns import MISSING_SEMANTICS, TIME_BASIS, derive, schema
 from domain.number_text import plain
 
@@ -73,6 +73,11 @@ class ScenarioRun:
         """已知電能合計（未知項不含在內）。"""
         return sum(v for k in POWER_TERMS if (v := self.metrics.energies_j.get(k)) is not None)
 
+    @property
+    def extrapolations(self) -> tuple[str, ...]:
+        """超出登錄範圍的參數覆寫（研究外推）。"""
+        return extrapolations(self.registry)
+
     def summary(self) -> dict[str, Any]:
         """摘要（JSON；完整精度）。"""
         m, r = self.metrics, self.result
@@ -85,7 +90,7 @@ class ScenarioRun:
             "known_electric_j": self.known_electric_j, "metrics": as_dict(m),
             "events": [{"time_s": e.time_s, "code": e.code, "message": e.message} for e in r.events],
             "end_events": [{"time_s": e.time_s, "code": e.code, "message": e.message} for e in r.end_events],
-            "applicability_s": dict(r.notes),
+            "applicability_s": dict(r.notes), "extrapolations": list(self.extrapolations),
             "final_state": {k: r.columns[k][-1] for k in ("cold_tank_k", "hot_tank_k", "room_k", "room_w") if r.columns.get(k)},
             "parameters": [{"parameter_id": p.parameter_id, "name": p.name, "si_value": p.si_value, "si_unit": p.si_unit,
                             "source_type": p.source_type.value, "status": p.status.value, "source_locator": p.source_locator}
@@ -114,10 +119,9 @@ class SweepPoint:
     error: str | None = None
 
 
-def _setpoint(run_doc: Mapping[str, Any], scn: Scenario) -> float | None:
-    if scn.plant.room is None:
-        return None
-    return float(run_doc.get("setpoint_k", scn.control.room_setpoint_k))
+def _setpoint(scn: Scenario) -> float | None:
+    """服務品質的室溫目標：一律是控制器用的設定（建立情境時已拒絕不同的 setpoint_k）。"""
+    return None if scn.plant.room is None else scn.control.room_setpoint_k
 
 
 class DynamicService:
@@ -161,7 +165,7 @@ class DynamicService:
         except (ValueError, ArithmeticError, LookupError) as exc:
             # 公式定義域、除以零等：屬於這個情境的輸入不合理，回報為情境錯誤（掃描與案例研究會保留原因、繼續其他點）
             raise ScenarioError(f"情境 {doc.get('scenario_id', '?')} 無法計算：{exc}") from exc
-        metrics = period_metrics(result, scn.plant, setpoint_k=_setpoint(doc, scn), band_k=scn.control.room_band_k)
+        metrics = period_metrics(result, scn.plant, setpoint_k=_setpoint(scn), band_k=scn.control.room_band_k)
         return ScenarioRun(doc, scn, reg, result, metrics, scenario_fingerprint(self.parameters, doc))
 
     def replay(self, run: ScenarioRun, index: int) -> tuple[CalculationTrace, dict[str, Any]]:
@@ -172,7 +176,7 @@ class DynamicService:
     def metrics_trace(self, run: ScenarioRun) -> tuple[CalculationTrace, PeriodMetrics]:
         """整段指標的演算紀錄（整段 COP、儲能變化）。"""
         trace = CalculationTrace(f"{run.run_id}-PERIOD")
-        return trace, period_metrics(run.result, run.scenario.plant, trace, setpoint_k=_setpoint(run.doc, run.scenario),
+        return trace, period_metrics(run.result, run.scenario.plant, trace, setpoint_k=_setpoint(run.scenario),
                                      band_k=run.scenario.control.room_band_k)
 
     def sweep(self, base_doc: Mapping[str, Any], target: str, values: Sequence[float], *,
@@ -211,6 +215,23 @@ def _kwh(value: float | None) -> float | None:
     return None if value is None else value / J_PER_KWH
 
 
+def limit_text(m: PeriodMetrics) -> str:
+    """限制停機時段的說明：次數分開寫，能量用區間兩端的累計量相減。沒有限制事件時為空字串。"""
+    if not m.limit_windows:
+        return ""
+
+    def kwh(*keys: str) -> str:
+        values = [m.limit_energy_j(k) for k in keys]
+        return "未知" if any(v is None for v in values) else f"{plain(sum(values) / J_PER_KWH, 4)} kWh"  # type: ignore[arg-type]
+
+    spans = "、".join(f"{plain(w['start_s'])}–{plain(w['end_s'])} s" for w in m.limit_windows[:4])
+    more = f"等 {len(m.limit_windows)} 段" if len(m.limit_windows) > 4 else ""
+    return (f"因模型限制停機 {m.limit_stops} 次、啟動不成立 {m.limit_blocked} 次，合計停著 {plain(m.limit_hold_s / 60, 4)} 分鐘（{spans}{more}）。"
+            f"這段時間壓縮機耗電 {kwh('P_comp_el_w')}，水泵仍耗電 {kwh('P_cold_pump_w', 'P_hot_pump_w')}，"
+            f"FCU 仍以桶內冰水供冷 {kwh('Q_cool_useful_w')}（冰水桶淨得熱 {kwh('cold_tank_net_w')}），FCU 風機耗電 {kwh('P_fcu_fan_w')}。"
+            "壓縮機停著而少用的電不是效率改善")
+
+
 def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     """比較兩次執行。
 
@@ -234,6 +255,11 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
         if pid.startswith(BOUNDARY_PARAMETER_PREFIXES) and base.registry.optional(pid) != other.registry.optional(pid):
             ok, reasons = False, [*reasons, f"外界／負載參數 {pid} 不同"]
     mb, mo = base.metrics, other.metrics
+    if base.scenario.control.service != "cooling" and other.scenario.control.service != "cooling":
+        # 熱水沒有合格標準（42 °C 是啟動點，不是交付溫度）：至少有效熱量要相近，才談得上耗電與 COP 的比較
+        ha, hb = mb.energies_j.get("Q_heat_useful_w") or 0.0, mo.energies_j.get("Q_heat_useful_w") or 0.0
+        if abs(ha - hb) > STORAGE_FAIRNESS_FRACTION * max(ha, hb):
+            ok, reasons = False, [*reasons, f"有效熱量交付不同（{ha / J_PER_KWH:.2f} 對 {hb / J_PER_KWH:.2f} kWh，相差超過 {STORAGE_FAIRNESS_FRACTION:.0%}）"]
     rows: list[dict[str, Any]] = []
 
     def row(label: str, unit: str, a: float | None, b: float | None, note: str = "", missing: tuple[str, str] = ("", "")) -> None:
@@ -257,11 +283,12 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     row("啟動次數", "次", float(mb.starts), float(mo.starts))
     row("運轉占比", "1", mb.run_fraction, mo.run_fraction)
     row("已知電功率峰值", "W", mb.peak_known_power_w, mo.peak_known_power_w, "依時間步解析度，不是啟動浪湧")
-    for key, label in (("time_to_setpoint_s", "達室溫設定時間"), ("unmet_k_h", "未滿足度時"), ("room_final_k", "期末室溫"),
+    for key, label in (("time_to_setpoint_s", "首次進入設定帶的時間"), ("time_to_center_s", "首次到設定值的時間"),
+                       ("unmet_k_h", "進入設定帶後的未滿足度時"), ("room_final_k", "期末室溫"),
                        ("room_rh_mean", "平均相對濕度"), ("over_band_k_h", "整段高於設定帶的度時")):
         if key in mb.service or key in mo.service:
-            unreached = "未達" if key in ("time_to_setpoint_s", "unmet_k_h") else ""
-            row(label, {"time_to_setpoint_s": "s", "unmet_k_h": "K·h", "room_final_k": "K", "room_rh_mean": "1", "over_band_k_h": "K·h"}[key],
+            unreached = "未達" if key in ("time_to_setpoint_s", "time_to_center_s", "unmet_k_h") else ""
+            row(label, {"time_to_setpoint_s": "s", "time_to_center_s": "s", "unmet_k_h": "K·h", "room_final_k": "K", "room_rh_mean": "1", "over_band_k_h": "K·h"}[key],
                 mb.service.get(key), mo.service.get(key), missing=(unreached, unreached))
     disclosures = []
     for key, label in (("cold_tank", "冰水桶"), ("hot_tank", "熱水桶"), ("room", "房間")):
@@ -290,11 +317,16 @@ def compare(base: ScenarioRun, other: ScenarioRun) -> Comparison:
     if base.result.termination != COMPLETED or other.result.termination != COMPLETED:
         disclosures.append("至少一方未跑完：指標只代表各自的有效時間範圍")
     if mb.limit_events or mo.limit_events:
-        row("模型限制事件（停機＋啟動不成立）", "次", float(mb.limit_events), float(mo.limit_events))
+        row("模型限制：運轉中停機", "次", float(mb.limit_stops), float(mo.limit_stops))
+        row("模型限制：啟動不成立", "次", float(mb.limit_blocked), float(mo.limit_blocked), "嘗試啟動就超限，沒有運轉；不是停機次數")
         row("因模型限制而停機的時間占比", "1", mb.limit_hold_fraction, mo.limit_hold_fraction)
-        disclosures.append(f"模型限制事件：基準 {mb.limit_events} 次、方案 {mo.limit_events} 次。"
-                           "被限制停機的時段不耗電也不供冷，耗電較低不代表效率較好")
+        disclosures += [f"{tag}{text}" for tag, m in (("基準", mb), ("方案", mo)) if (text := limit_text(m))]
+    if "room_rh_mean" in mb.service:
+        disclosures.append("室內濕度沒有設定合格標準：只列出平均相對濕度與期末含濕量，是否等服務要另外判斷")
+    if base.scenario.control.service != "cooling":
+        disclosures.append("熱水沒有設定合格的交付溫度：42 °C 是熱水桶的啟動溫度，不是交付合格線；有效熱量包含所有水溫下取走的熱")
     for run, tag in ((base, "基準"), (other, "方案")):
+        disclosures += [f"{tag}有{text}" for text in run.extrapolations]
         seconds = sum(v for k, v in run.result.notes.items() if "不在已確認範圍" in k)
         if seconds > 0:
             disclosures.append(f"{tag}有 {plain(seconds)} s 運轉在已確認的壓縮機頻率範圍之外（探索情境）："

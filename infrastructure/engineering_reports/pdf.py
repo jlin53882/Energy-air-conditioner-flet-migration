@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import struct
 from html import escape
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import Image, KeepTogether, LongTable, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, TableStyle
 
 from .figures import render_formula_png
@@ -29,6 +30,7 @@ FONT_CANDIDATES = (
     ("/System/Library/Fonts/PingFang.ttc", 0),
 )
 FONT_NAME = "ReportCJK"
+_REQUIRED_GLYPHS = frozenset(map(ord, "冷凍空調體積實驗數據"))  # 繁體中文報告的代表字
 FALLBACK_NAME = "ReportFallback"
 # 後備字型依序嘗試；Windows 的符號字型沒有帶點拉丁字母（ṁ、Ṫ），所以再加一個一般拉丁字型。
 FALLBACK_CANDIDATES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/seguisym.ttf",
@@ -49,21 +51,35 @@ def register_font() -> str:
     字型檔路徑。
 
 引發：
-    PdfFontError：找不到字型時。"""
+    PdfFontError：沒有任何候選字型可以載入時（訊息列出每個候選檔的原因）。"""
     if FONT_NAME in pdfmetrics.getRegisteredFontNames():
         return "已註冊"
+    tried: list[str] = []
     for path, index in FONT_CANDIDATES:
-        if Path(path).is_file():
+        if not Path(path).is_file():
+            continue
+        try:
             font = TTFont(FONT_NAME, path, subfontIndex=index)
-            pdfmetrics.registerFont(font)
-            _GLYPHS[FONT_NAME] = set(font.face.charToGlyph)
-            break
+        except (TTFError, OSError, struct.error) as exc:  # 檔案在，但 ReportLab 不支援（例如 Noto TTC 的 PostScript 輪廓）：試下一個
+            tried.append(f"{path}（{exc}）")
+            continue
+        glyphs = set(font.face.charToGlyph)
+        if not _REQUIRED_GLYPHS <= glyphs:
+            tried.append(f"{path}（缺少繁體中文字形）")
+            continue
+        pdfmetrics.registerFont(font)
+        _GLYPHS[FONT_NAME] = glyphs
+        break
     else:
-        raise PdfFontError("系統未安裝可用的 CJK 字型（例如 WenQuanYi Zen Hei 或 Noto Sans CJK）；無法產生中文 PDF。")
+        detail = "候選字型都不能用：" + "；".join(tried) if tried else "系統未安裝候選字型"
+        raise PdfFontError(f"{detail}。無法產生中文 PDF，請安裝 TrueType 輪廓的 CJK 字型（例如 WenQuanYi Zen Hei 或微軟正黑體）。")
     for fallback in FALLBACK_CANDIDATES:
         if Path(fallback).is_file():
             name = f"{FALLBACK_NAME}{len(_FALLBACKS)}"
-            font = TTFont(name, fallback)
+            try:
+                font = TTFont(name, fallback)
+            except (TTFError, OSError, struct.error):  # 後備字型只補符號，載入失敗就跳過
+                continue
             pdfmetrics.registerFont(font)
             _GLYPHS[name] = set(font.face.charToGlyph)
             _FALLBACKS.append(name)

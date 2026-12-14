@@ -144,6 +144,8 @@ class SimulationResult:
     starts: int = 0
     solver_evaluations: int = 0
     wall_time_s: float = 0.0
+    # 有未知時段的功率項：已知時段的電能小計（J）。涵蓋時間 = 有效時間 − unknown_power_s；不可當成整段總量
+    known_subtotal_j: dict[str, float] = field(default_factory=dict)
 
     @property
     def steps(self) -> int:
@@ -174,7 +176,7 @@ def _controls(scn: Scenario, sup: Supervisor | None, t: float, state: State) -> 
 
 
 def _row(cols: dict[str, list[Any]], t: float, state: State, u: Controls, ev: StepEval, guess: tuple[float, float] | None,
-         energy: dict[str, float]) -> None:
+         energy: dict[str, float | None], unmet: tuple[bool, bool, bool, bool, str] | None) -> None:
     def put(key: str, value: Any) -> None:
         cols.setdefault(key, []).append(value)
 
@@ -190,6 +192,9 @@ def _row(cols: dict[str, list[Any]], t: float, state: State, u: Controls, ev: St
     put("hot_pump_hz", u.hot_pump_hz)
     put("fcu_on", u.fcu_on)
     put("hot_load_on", u.hot_load_on)
+    # 水桶遲滯的需求呼叫、目前的運轉有沒有滿足它，以及沒滿足的原因（手動固定工況沒有控制器：留空）
+    for i, key in enumerate(("cool_call", "heat_call", "cool_unmet", "heat_unmet", "unmet_reason")):
+        put(key, None if unmet is None else unmet[i])
     put("guess_z0", None if guess is None else guess[0])
     put("guess_z1", None if guess is None else guess[1])
     for key, value in ev.values.items():
@@ -233,13 +238,14 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
     sup = None if scn.manual is not None else Supervisor(scn.control)
     state = scn.initial
     cols: dict[str, list[Any]] = {}
-    energy = {k: 0.0 for k in (*POWER_TERMS, *HEAT_TERMS)}
+    energy: dict[str, float | None] = {k: 0.0 for k in (*POWER_TERMS, *HEAT_TERMS)}
+    subtotal = {k: 0.0 for k in POWER_TERMS}  # 已知時段的小計：不是整段總量，只和未知時間一起回報
     unknown_s = {k: 0.0 for k in POWER_TERMS}
     notes: dict[str, float] = {}
     guess: tuple[float, float] | None = None
     nfev = 0
     termination, message = COMPLETED, TERMINATION_LABELS[COMPLETED]
-    accepted: tuple[dict[str, float], dict[str, float], dict[str, float]] | None = None
+    accepted: tuple[dict[str, float | None], dict[str, float], dict[str, float], dict[str, float]] | None = None
     t = 0.0
     n = 0
     while True:
@@ -269,12 +275,12 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
         if not ev1.ok:
             termination, message = SOLVER_FAILED, f"t {equals(t)} s：{ev1.message}"
             if accepted is not None:  # 上一步積分到這個時間點，但這個時間點沒有資料列：能量退回最後一列
-                energy, unknown_s, notes = accepted
+                energy, unknown_s, notes, subtotal = accepted
             if sup is not None and n > 0:  # 這個時間點的控制事件與啟動也不算（沒有對應的資料列）
                 sup.events[:] = [e for e in sup.events if e.time_s < t]
                 sup.starts = sum(1 for e in sup.events if e.code == "start")
             break
-        _row(cols, t, state, u, ev1, used_guess, energy)
+        _row(cols, t, state, u, ev1, used_guess, energy, None if sup is None else (sup.cool_demand, sup.heat_demand, *sup.unmet()))
         guess = ev1.z if ev1.z is not None else guess
         if n == steps:
             break
@@ -302,13 +308,19 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
             termination, message = OUT_OF_RANGE, f"t {equals((n + 1) * scn.dt_s)} s：" + "；".join(bad)
             break
         state = new_state
-        accepted = (dict(energy), dict(unknown_s), dict(notes))
+        accepted = (dict(energy), dict(unknown_s), dict(notes), dict(subtotal))
         for key in energy:
             a, b = ev1.values.get(key), ev2.values.get(key)
             if a is None or b is None:
+                # 有一步未知，從這一步的終點起整段累計就是未知；之後又有功率值也補不回缺的那一段
                 unknown_s[key] = unknown_s.get(key, 0.0) + scn.dt_s
-            else:
-                energy[key] += 0.5 * (a + b) * scn.dt_s
+                energy[key] = None
+                continue
+            step = 0.5 * (a + b) * scn.dt_s
+            if key in subtotal:
+                subtotal[key] += step
+            if (so_far := energy[key]) is not None:
+                energy[key] = so_far + step
         for note in ev1.notes:
             key = _NOTE_VALUE.sub(r"\1", note)  # 同一種說明合併計時（逐點數值留在 applicability 欄）
             notes[key] = notes.get(key, 0.0) + scn.dt_s
@@ -329,8 +341,8 @@ def simulate(scn: Scenario, properties: TracedPropertyProvider, *, progress: Cal
         starts = 1 if scn.manual and scn.manual.compressor_on and valid > 0 else 0
     return SimulationResult(
         scn.scenario_id, termination, message, scn.dt_s, scn.method, scn.duration_s, valid, cols, events, end_events, notes,
-        {k: (None if unknown_s.get(k, 0.0) > 0 else v) for k, v in energy.items()},
-        {k: v for k, v in unknown_s.items() if v > 0 and k in POWER_TERMS}, starts, nfev, _time.perf_counter() - started)
+        dict(energy), {k: v for k, v in unknown_s.items() if v > 0 and k in POWER_TERMS}, starts, nfev, _time.perf_counter() - started,
+        {k: subtotal[k] for k in POWER_TERMS if unknown_s[k] > 0})
 
 
 def step_snapshot(result: SimulationResult, index: int) -> tuple[State, Controls, tuple[float, float] | None]:
@@ -388,7 +400,7 @@ def replay_step(scn: Scenario, result: SimulationResult, index: int, properties:
                     None if state.room_w is None else step("室內含濕量", state.room_w, "room_w", True))
         for key, label in (("P_comp_el_w", "壓縮機電能"), ("Q_cool_useful_w", "有效冷量"), ("Q_heat_useful_w", "有效熱量")):
             a, b = ev1.values.get(key), ev2.values.get(key)
-            if a is not None and b is not None:
+            if a is not None and b is not None and result.columns["E_" + key[:-2] + "_j"][index] is not None:
                 DF.ENERGY_STEP.evaluate(trace, title=f"本步累積：{label}", E0=result.columns["E_" + key[:-2] + "_j"][index],
                                         P1=a, P2=b, dt=dt)
     out.update({"stage2": ev2, "next_state": nxt, "has_step": True})

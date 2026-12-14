@@ -727,7 +727,7 @@
    "name": "變頻 PI 比例增益",
    "symbol": "Kp",
    "si_value": 10.0,
-   "si_unit": "1/s",
+   "si_unit": "Hz/K",
    "source_type": "E",
    "source_locator": "PR #17 domain/heat_pump（39bbdb7） control.py PidController Kp = 10 Hz/K（歷史設定，整定方法未記錄）",
    "raw_value": "",
@@ -740,7 +740,7 @@
    "upper": null,
    "bounds_basis": "",
    "version": "1",
-   "notes": "單位 Hz/K"
+   "notes": ""
   },
   {
    "parameter_id": "P2.VFD.TI",
@@ -767,7 +767,7 @@
    "name": "頻率變化率限制",
    "symbol": "df/dt",
    "si_value": 0.5,
-   "si_unit": "1/s",
+   "si_unit": "Hz/s",
    "source_type": "E",
    "source_locator": "研究情境 0.5 Hz/s；原廠加減速限制未取得",
    "raw_value": "",
@@ -780,7 +780,7 @@
    "upper": null,
    "bounds_basis": "",
    "version": "1",
-   "notes": "單位 Hz/s"
+   "notes": ""
   },
   {
    "parameter_id": "P2.HOT.T0",

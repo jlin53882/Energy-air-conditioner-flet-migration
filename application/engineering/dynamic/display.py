@@ -202,9 +202,13 @@ def kpis(run: ScenarioRun) -> list[dict[str, str]]:
 
 
 def cop_rows(run: ScenarioRun) -> list[list[str]]:
-    """整段 COP 表：邊界、值、狀態、分子、已含項、未含項。"""
-    return [[c.boundary, UNDEFINED if c.status == "undefined" else fmt(c.value, 5), COP_STATUS.get(c.status, c.status), c.numerator_label,
-             "、".join(c.included), "、".join(c.missing) or "無"] for c in run.metrics.cops]
+    """整段 COP 表：邊界、值、狀態、分子與能量、分母已含項與電能、未含項（計算期間＝有效時間）。"""
+    def kwh(value: float | None) -> str:
+        return "未知" if value is None else f"{fmt(value / 3.6e6, 5)} kWh"
+
+    return [[c.boundary, UNDEFINED if c.status == "undefined" else fmt(c.value, 5), COP_STATUS.get(c.status, c.status),
+             f"{c.numerator_label}：{kwh(c.numerator_j)}", f"{'、'.join(c.included)}：{kwh(c.denominator_j)}",
+             "、".join(c.missing) or "無"] for c in run.metrics.cops]
 
 
 ENERGY_LABELS = (
@@ -216,10 +220,21 @@ ENERGY_LABELS = (
 )
 
 
+def unknown_energy_text(run: ScenarioRun, key: str) -> str:
+    """累計電能未知的原因與已知時段小計（小計只涵蓋部分時間，不是整段總量）。"""
+    m = run.metrics
+    seconds = m.unknown_power_s.get(key)
+    if not seconds:
+        return ""
+    known_s = m.valid_duration_s - seconds
+    tail = f"；已知時段小計 {fmt(m.known_subtotal_j[key] / 3.6e6, 4)} kWh（涵蓋 {plain(known_s / 60, 4)} 分鐘）" if known_s > 0 else ""
+    return f"有 {plain(seconds / 60, 4)} 分鐘沒有功率資料，整段電能未知{tail}"
+
+
 def energy_rows(run: ScenarioRun) -> list[list[str]]:
     """能量帳（kWh；未知不補 0）。"""
     m = run.metrics
-    rows = [[label, fmt(m.kwh(key), 5), "kWh" if m.kwh(key) is not None else "", ""] for key, label in ENERGY_LABELS]
+    rows = [[label, fmt(m.kwh(key), 5), "kWh" if m.kwh(key) is not None else "", unknown_energy_text(run, key)] for key, label in ENERGY_LABELS]
     for key, change in m.storage_change_j.items():
         rows.append([f"儲能變化：{key}", fmt(change / 3.6e6, 5), "kWh", "期末 − 期初"])
     for key, residual in m.balance_residual_j.items():
@@ -229,8 +244,9 @@ def energy_rows(run: ScenarioRun) -> list[list[str]]:
 
 SERVICE_LABELS = (("room_final_k", "期末室溫", "temp"), ("room_mean_k", "平均室溫", "temp"), ("room_rh_mean", "平均相對濕度", "ratio"),
                   ("room_rh_final", "期末相對濕度", "ratio"), ("setpoint_k", "室溫設定", "temp"),
-                  ("time_to_setpoint_s", "到達設定所需時間", "time"), ("above_band_s", "高於設定帶的時間", "time"),
-                  ("unmet_k_h", "到達後的未滿足度數時", "K·h"), ("over_band_k_h", "整段高於設定帶的度數時", "K·h"))
+                  ("time_to_setpoint_s", "首次進入設定帶的時間", "time"),
+                  ("time_to_center_s", "首次到設定值的時間", "time"), ("above_band_s", "高於設定帶的時間", "time"),
+                  ("unmet_k_h", "進入設定帶後的未滿足度數時", "K·h"), ("over_band_k_h", "整段高於設定帶的度數時", "K·h"))
 FAN_HEAT_CAPTION = "FCU 風機功率未知：室溫與服務品質是在風機熱為 0 的假設下算出"
 
 
@@ -244,7 +260,7 @@ def service_rows(run: ScenarioRun) -> list[list[str]]:
         if kind == "temp":
             rows.append([label, fmt(celsius(value), 4), "°C" if value is not None else ""])
         elif kind == "time":
-            rows.append([label, "未到達" if value is None and key == "time_to_setpoint_s" else fmt(None if value is None else value / 60, 4),
+            rows.append([label, "未到達" if value is None and key in ("time_to_setpoint_s", "time_to_center_s") else fmt(None if value is None else value / 60, 4),
                          "min" if value is not None else ""])
         elif kind == "ratio":
             rows.append([label, fmt(None if value is None else value * 100, 3), "%" if value is not None else ""])
@@ -254,6 +270,17 @@ def service_rows(run: ScenarioRun) -> list[list[str]]:
     if fan_zero:
         rows.append(["計算條件", f"{FAN_HEAT_CAPTION}（{plain(fan_zero / 60, 4)} min）", ""])
     return rows
+
+
+DEMAND_LABELS = (("cool_call_s", "有冷房需求的時間"), ("cool_unmet_s", "　冷房需求未滿足"), ("heat_call_s", "有供熱需求的時間"),
+                 ("heat_unmet_s", "　供熱需求未滿足"))
+
+
+def _limit_energy(run: ScenarioRun, *keys: str) -> list[str]:
+    values = [run.metrics.limit_energy_j(k) for k in keys]
+    if any(v is None for v in values):
+        return ["未知", ""]
+    return [fmt(sum(v for v in values if v is not None) / 3.6e6, 4), "kWh"]
 
 
 def control_rows(run: ScenarioRun) -> list[list[str]]:
@@ -268,6 +295,12 @@ def control_rows(run: ScenarioRun) -> list[list[str]]:
             ["每小時啟停循環", fmt(m.cycles_per_hour, 3), "次/h"], ["冷熱同時有效使用時間", fmt(m.simultaneous_s / 60, 4), "min"],
             ["運轉頻率範圍", f"{plain(min(freq), 4)}–{plain(max(freq), 4)}" if freq else "未運轉", "Hz" if freq else ""],
             ["已知電功率峰值", fmt(None if m.peak_known_power_w is None else m.peak_known_power_w / 1000, 4), "kW"]]
+    rows += [[label, fmt(m.demand_s[key] / 60, 4), "min"] for key, label in DEMAND_LABELS if key in m.demand_s]
+    if m.limit_windows:
+        rows += [["模型限制：運轉中停機", str(m.limit_stops), "次"], ["模型限制：啟動不成立", str(m.limit_blocked), "次"],
+                 ["因限制停著的時間", fmt(m.limit_hold_s / 60, 4), "min"],
+                 ["　這段時間水泵耗電", *_limit_energy(run, "P_cold_pump_w", "P_hot_pump_w")],
+                 ["　這段時間 FCU 供冷", *_limit_energy(run, "Q_cool_useful_w")]]
     rows += [[f"事件：{code}", str(n), "次"] for code, n in sorted(codes.items())]
     return rows
 
@@ -282,7 +315,8 @@ def event_rows(run: ScenarioRun, limit: int = 400) -> list[list[str]]:
 
 def applicability_rows(run: ScenarioRun) -> list[list[str]]:
     """適用範圍與未知項說明，以及各自持續的模擬時間。"""
-    return [[note, fmt(seconds / 60, 4), "min"] for note, seconds in sorted(run.result.notes.items(), key=lambda kv: -kv[1])]
+    return [[note, fmt(run.result.valid_duration_s / 60, 4), "min"] for note in run.extrapolations] + [
+        [note, fmt(seconds / 60, 4), "min"] for note, seconds in sorted(run.result.notes.items(), key=lambda kv: -kv[1])]
 
 
 CASE_STATUS = {"completed": "全部跑完", "partial": "部分跑完", "failed": "沒有跑完的情境", "not_run": "未執行"}
