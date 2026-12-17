@@ -1,0 +1,214 @@
+"""案例快照（``piping-design-case/1.0``）：保存輸入、管徑與當時結果摘要，供載入、比較與匯出。
+
+快照只存「輸入＋摘要」，不存沿程剖面；載入後以輸入重新計算，因此不會把過期物理結果當成最新。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Protocol
+
+from domain.engineering.piping_design import MODEL_VERSION
+from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
+from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
+from .session import PipingDesignSession, fingerprint
+
+SCHEMA = "piping-design-case/1.0"
+PREFIX = "pipedesign_"
+MAX_NAME = 40
+
+
+class DocumentStore(Protocol):
+    """案例文件儲存的最小介面（由組合根注入 ``JsonDocumentStore``）。"""
+
+    def read(self, name: str) -> dict[str, Any] | None: ...
+
+    def write(self, name: str, document: Any) -> None: ...
+
+    def names(self, prefix: str = "") -> list[str]: ...
+
+
+class CaseFormatError(ValueError):
+    """案例文件格式不符。"""
+
+
+def document_name(name: str) -> str:
+    """把使用者案例名稱轉成合法文件名稱（小寫英數、底線、連字號）。
+
+參數：
+    name: 使用者輸入的名稱。
+
+回傳：
+    文件名稱（含前綴）。
+
+引發：
+    CaseFormatError：名稱為空時。"""
+    cleaned = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_" for ch in name.strip().lower())
+    cleaned = cleaned.strip("_")[:MAX_NAME]
+    if not cleaned:
+        raise CaseFormatError("案例名稱只能使用英數、底線與連字號（請至少輸入一個英文字母或數字）")
+    return PREFIX + cleaned
+
+
+def snapshot(session: PipingDesignSession, title: str) -> dict[str, Any]:
+    """建立案例文件。
+
+參數：
+    session: 目前研究。
+    title: 顯示名稱（可含中文）。
+
+回傳：
+    可序列化文件。"""
+    summary = session.summary()
+    return {
+        "schema": SCHEMA,
+        "title": title,
+        "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "model_version": MODEL_VERSION,
+        "catalog_version": CATALOG_VERSION,
+        "fingerprint": session.current_fingerprint,
+        "conditions": session.conditions.to_dict(),
+        "selection": {"liquid": session.selection.liquid_size_id, "suction": session.selection.suction_size_id},
+        "summary": None if summary is None or not session.can_export else {
+            "valid": summary.valid, "cop": summary.cop, "delta_cop_percent": summary.delta_cop_percent,
+            "liquid_dp_pa": summary.liquid_dp_pa, "suction_dp_pa": summary.suction_dp_pa,
+            "liquid_min_subcooling_k": summary.liquid_min_subcooling_k, "reason": summary.reason,
+        },
+    }
+
+
+def parse(document: dict[str, Any]) -> tuple[StudyConditions, PipeSelection, str, dict[str, Any] | None]:
+    """解析案例文件並驗證。
+
+參數：
+    document: 文件。
+
+回傳：
+    (條件, 管徑, 標題, 摘要)。
+
+引發：
+    CaseFormatError：schema 不符或欄位無效時。"""
+    if document.get("schema") != SCHEMA:
+        raise CaseFormatError(f"不是管路設計案例（schema = {document.get('schema')!r}）")
+    try:
+        conditions = StudyConditions.from_dict(document["conditions"])
+        selection = PipeSelection(document["selection"]["liquid"], document["selection"]["suction"])
+        conditions.validate()
+    except (KeyError, TypeError, ValueError) as error:
+        raise CaseFormatError(f"案例內容無效：{error}") from error
+    if selection.liquid_size_id not in SIZE_IDS or selection.suction_size_id not in SIZE_IDS:
+        raise CaseFormatError("案例的管徑不在管規表中")
+    return conditions, selection, str(document.get("title", "")), document.get("summary")
+
+
+class CaseStore:
+    """案例儲存（前綴 ``pipedesign_`` 的 JSON 文件）。"""
+
+    def __init__(self, store: DocumentStore) -> None:
+        """建立。
+
+參數：
+    store: 文件儲存。
+
+回傳：
+    無。"""
+        self.store = store
+
+    def save(self, session: PipingDesignSession, title: str) -> str:
+        """儲存目前案例並記錄已儲存狀態。
+
+參數：
+    session: 目前研究。
+    title: 顯示名稱。
+
+回傳：
+    文件名稱。"""
+        name = document_name(title)
+        self.store.write(name, snapshot(session, title))
+        session.saved_snapshot = fingerprint_of_inputs(session)
+        return name
+
+    def load(self, name: str, session: PipingDesignSession) -> dict[str, Any] | None:
+        """載入案例：只還原輸入與管徑，結果須重新計算。
+
+參數：
+    name: 文件名稱。
+    session: 要載入的研究。
+
+回傳：
+    先前保存的摘要（供與新結果比較）；沒有時為 None。
+
+引發：
+    CaseFormatError：文件不存在或格式不符。"""
+        document = self.store.read(name)
+        if document is None:
+            raise CaseFormatError(f"找不到案例 {name}")
+        conditions, selection, _title, summary = parse(document)
+        session.set_conditions(conditions)
+        session.set_selection(selection)
+        session.result = None
+        session.result_fingerprint = None
+        session.saved_snapshot = fingerprint_of_inputs(session)
+        return summary
+
+    def names(self) -> list[str]:
+        """已儲存的案例名稱。
+
+回傳：
+    排序後的文件名稱。"""
+        return self.store.names(PREFIX)
+
+
+def fingerprint_of_inputs(session: PipingDesignSession) -> str:
+    """輸入（物理條件＋管徑）的指紋，用於判斷未儲存的變更。
+
+參數：
+    session: 研究。
+
+回傳：
+    字串。"""
+    return fingerprint(session.conditions) + "|" + session.selection.liquid_size_id + "|" + session.selection.suction_size_id
+
+
+def has_unsaved_changes(session: PipingDesignSession) -> bool:
+    """目前輸入是否與最後儲存或載入的不同。
+
+參數：
+    session: 研究。
+
+回傳：
+    布林。"""
+    return session.saved_snapshot is not None and session.saved_snapshot != fingerprint_of_inputs(session) or (
+        session.saved_snapshot is None and session.result is not None)
+
+
+@dataclass(frozen=True)
+class MetricDelta:
+    """新舊摘要的一項差異。"""
+
+    label: str
+    old: float | None
+    new: float | None
+
+    @property
+    def delta(self) -> float | None:
+        """新減舊。
+
+回傳：
+    差值；任一側缺值時為 None。"""
+        return None if self.old is None or self.new is None else self.new - self.old
+
+
+def compare_summaries(old: dict[str, Any] | None, new: dict[str, Any] | None) -> list[MetricDelta]:
+    """比較兩份摘要。
+
+參數：
+    old: 舊摘要。
+    new: 新摘要。
+
+回傳：
+    差異列。"""
+    labels = (("cop", "COP"), ("delta_cop_percent", "ΔCOP（%）"), ("liquid_dp_pa", "液管總壓降（Pa）"),
+              ("suction_dp_pa", "吸氣管總壓降（Pa）"), ("liquid_min_subcooling_k", "液管最低過冷度（K）"))
+    return [MetricDelta(label, (old or {}).get(key), (new or {}).get(key)) for key, label in labels]

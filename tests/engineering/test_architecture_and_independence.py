@@ -79,3 +79,9 @@ def test_engineering_ui_is_split_into_components():
     assert {f"tab_{n}.py" for n in ("overview", "whatif", "parameters", "equipment", "piping", "charge", "steady", "verification", "analysis")} <= set(sizes)
     assert max(sizes.values()) < 400, sizes  # 不得集中在單一大型 View
     assert not (ROOT / "Flet_ui" / "ui" / "views" / "engineering_view.py").exists()
+
+
+def test_piping_design_verification_does_not_import_the_models_it_checks():
+    names = _imports(ROOT / "application" / "engineering" / "piping_design" / "verification.py")
+    forbidden = ("domain.engineering", "application.engineering.piping_design.session", ".session", ".presentation", "sympy", "scipy", "numpy")
+    assert not any(n.startswith(forbidden) for n in names), names

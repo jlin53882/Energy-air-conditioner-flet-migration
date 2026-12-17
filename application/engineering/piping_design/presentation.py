@@ -1,0 +1,442 @@
+"""顯示格式與表格資料（不含 Flet）。SI／IP 為純顯示：切換單位不重算、不使結果過期。
+
+UI 只能呼叫這裡取得字串與表格列；所有單位換算集中在 :mod:`domain.units.engineering_units`。
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import StrEnum
+
+from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
+from domain.engineering.piping_design.common import DataMissing, FailureCode, IndoorPosition
+from domain.engineering.piping_design.results import (
+    InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
+)
+from domain.engineering.piping_design.study import StudyResult
+from domain.units import engineering_units as eu
+
+DASH = "—"
+
+
+class UnitSystem(StrEnum):
+    """顯示單位系統。"""
+
+    SI = "SI"
+    IP = "IP"
+
+
+def _finite(value: float | None) -> bool:
+    return value is not None and math.isfinite(value)
+
+
+@dataclass(frozen=True)
+class Fmt:
+    """依單位系統格式化數值。None 或非有限值一律顯示「—」，不顯示 NaN。"""
+
+    system: UnitSystem = UnitSystem.SI
+
+    @property
+    def ip(self) -> bool:
+        """是否為 IP。
+
+回傳：
+    布林。"""
+        return self.system == UnitSystem.IP
+
+    def temperature(self, kelvin: float | None) -> str:
+        """絕對溫度。
+
+參數：
+    kelvin: 溫度（K）。
+
+回傳：
+    帶單位字串。"""
+        if not _finite(kelvin):
+            return DASH
+        return f"{eu.kelvin_to_fahrenheit(kelvin):.2f} °F" if self.ip else f"{eu.kelvin_to_celsius(kelvin):.2f} °C"
+
+    def delta_t(self, kelvin: float | None) -> str:
+        """溫差（過冷度、過熱度）。
+
+參數：
+    kelvin: 溫差（K）。
+
+回傳：
+    帶單位字串；IP 為 °F（溫差）。"""
+        if not _finite(kelvin):
+            return DASH
+        return f"{eu.delta_k_to_delta_f(kelvin):.2f} °F(Δ)" if self.ip else f"{kelvin:.2f} K"
+
+    def pressure(self, pascal: float | None, digits: int = 1) -> str:
+        """壓力或壓降。
+
+參數：
+    pascal: 壓力（Pa）。
+    digits: 小數位。
+
+回傳：
+    帶單位字串（SI 用 kPa，IP 用 psi）。"""
+        if not _finite(pascal):
+            return DASH
+        return f"{eu.pa_to_psi(pascal):.{digits + 1}f} psi" if self.ip else f"{pascal / 1000.0:.{digits}f} kPa"
+
+    def length(self, meter: float | None) -> str:
+        """長度。
+
+參數：
+    meter: 長度（m）。
+
+回傳：
+    帶單位字串。"""
+        if not _finite(meter):
+            return DASH
+        return f"{eu.m_to_ft(meter):.2f} ft" if self.ip else f"{meter:.2f} m"
+
+    def diameter(self, meter: float | None) -> str:
+        """管徑。
+
+參數：
+    meter: 直徑（m）。
+
+回傳：
+    SI 用 mm，IP 用 in。"""
+        if not _finite(meter):
+            return DASH
+        return f"{eu.m_to_in(meter):.3f} in" if self.ip else f"{meter * 1000.0:.2f} mm"
+
+    def velocity(self, m_s: float | None) -> str:
+        """流速。
+
+參數：
+    m_s: 流速（m/s）。
+
+回傳：
+    帶單位字串（IP 為 ft/min）。"""
+        if not _finite(m_s):
+            return DASH
+        return f"{eu.m_s_to_ft_min(m_s):.0f} ft/min" if self.ip else f"{m_s:.2f} m/s"
+
+    def mass_flow(self, kg_s: float | None) -> str:
+        """質量流率。
+
+參數：
+    kg_s: 質量流率（kg/s）。
+
+回傳：
+    帶單位字串。"""
+        if not _finite(kg_s):
+            return DASH
+        return f"{eu.kg_s_to_lb_min(kg_s):.3f} lb/min" if self.ip else f"{kg_s * 1000.0:.3f} g/s"
+
+    def power(self, watt: float | None) -> str:
+        """功率。
+
+參數：
+    watt: 功率（W）。
+
+回傳：
+    帶單位字串（SI 用 kW，IP 用 BTU/h）。"""
+        if not _finite(watt):
+            return DASH
+        return f"{eu.w_to_btu_h(watt):.0f} BTU/h" if self.ip else f"{watt / 1000.0:.3f} kW"
+
+    def enthalpy(self, j_kg: float | None) -> str:
+        """比焓。
+
+參數：
+    j_kg: 比焓（J/kg）。
+
+回傳：
+    帶單位字串。"""
+        if not _finite(j_kg):
+            return DASH
+        return f"{eu.j_kg_to_btu_lb(j_kg):.2f} BTU/lb" if self.ip else f"{j_kg / 1000.0:.2f} kJ/kg"
+
+    def density(self, kg_m3: float | None) -> str:
+        """密度。
+
+參數：
+    kg_m3: 密度（kg/m³）。
+
+回傳：
+    帶單位字串。"""
+        if not _finite(kg_m3):
+            return DASH
+        return f"{eu.kg_m3_to_lb_ft3(kg_m3):.2f} lb/ft³" if self.ip else f"{kg_m3:.2f} kg/m³"
+
+    def percent(self, value: float | None, digits: int = 2) -> str:
+        """百分比（輸入已是百分數）。
+
+參數：
+    value: 百分數。
+    digits: 小數位。
+
+回傳：
+    帶正負號字串。"""
+        return DASH if not _finite(value) else f"{value:+.{digits}f}%"
+
+    def number(self, value: float | None, digits: int = 3) -> str:
+        """一般數值。
+
+參數：
+    value: 數值。
+    digits: 小數位。
+
+回傳：
+    字串。"""
+        return DASH if not _finite(value) else f"{value:.{digits}f}"
+
+
+# ----- 狀態與原因 -----
+STATUS_LABELS = {
+    "valid": "可計算", "flash": "閃蒸", "saturation": "飽和邊界", "missing": "資料不足",
+    "failure": "求解失敗", "invalid": "物理無效", "pending": "尚未計算", "stale": "已過期",
+}
+FAILURE_TEXT = {
+    FailureCode.LIQUID_FLASH: "液管閃蒸（已進入兩相）", FailureCode.SATURATION_LIMIT: "入口在飽和邊界",
+    FailureCode.SUCTION_NOT_VAPOR: "吸氣管失去單相蒸氣", FailureCode.NONPOSITIVE_PRESSURE: "壓力降到非正值",
+    FailureCode.INVALID_EXPANSION_PRESSURE: "膨脹閥入口壓力不足", FailureCode.PROPERTY_OUT_OF_RANGE: "物性超出範圍",
+    FailureCode.NUMERICAL_FAILURE: "數值求解失敗", FailureCode.DATA_MISSING: "資料不足",
+}
+
+
+def status_of(result) -> str:
+    """把單條管路或組合結果歸類成顯示狀態鍵。
+
+參數：
+    result: LineSolution、LineEvent 子類別、DataMissing 或組合結果。
+
+回傳：
+    STATUS_LABELS 的鍵。"""
+    if isinstance(result, ValidCombination | LineSolution):
+        return "valid"
+    if isinstance(result, InvalidCombination):
+        return status_of(result.cause)
+    if isinstance(result, DataMissing):
+        return "missing"
+    code = getattr(result, "code", None)
+    if code == FailureCode.LIQUID_FLASH:
+        return "flash"
+    if code == FailureCode.SATURATION_LIMIT:
+        return "saturation"
+    if code in (FailureCode.NONPOSITIVE_PRESSURE, FailureCode.SUCTION_NOT_VAPOR, FailureCode.INVALID_EXPANSION_PRESSURE):
+        return "invalid"
+    return "failure"
+
+
+def failure_message(result, fmt: Fmt) -> str:
+    """失敗或缺資料的完整說明（含位置與原因）。
+
+參數：
+    result: LineEvent 子類別、DataMissing 或 InvalidCombination。
+    fmt: 格式化器。
+
+回傳：
+    說明字串。"""
+    if isinstance(result, InvalidCombination):
+        side = "液管" if result.side == "liquid" else "吸氣管"
+        return f"{side}無效：{failure_message(result.cause, fmt)}"
+    if isinstance(result, DataMissing):
+        return f"{result.reason}（缺少：{'、'.join(result.missing_fields)}；來源 {result.source_id}）"
+    code = getattr(result, "code", None)
+    where = f"，位置 {fmt.length(result.position_m)}" if _finite(getattr(result, "position_m", None)) else ""
+    return f"{FAILURE_TEXT.get(code, '無效')}{where}。{getattr(result, 'message', '')}"
+
+
+def size_label(size_id: str) -> str:
+    """管徑顯示名稱。
+
+參數：
+    size_id: 管徑 ID。
+
+回傳：
+    例如「2 分 1/4 in」。"""
+    entry = catalog_entry(size_id)
+    return f"{entry.label} {entry.nominal_label}"
+
+
+# ----- 25 組矩陣 -----
+MATRIX_METRICS = {
+    "cop": "COP", "delta_cop": "ΔCOP（相對無管路）", "dp_liquid": "液管總壓降", "dp_suction": "吸氣管總壓降",
+    "min_sc": "液管最低過冷度", "velocity": "吸氣管最大流速",
+}
+
+
+@dataclass(frozen=True)
+class MatrixCell:
+    """矩陣一格。``text`` 是主要顯示；``status`` 決定顏色與是否可選。"""
+
+    liquid_id: str
+    suction_id: str
+    status: str
+    text: str
+    detail: str
+
+
+def matrix_cells(result: StudyResult, metric: str, fmt: Fmt, stale: bool = False) -> list[list[MatrixCell]]:
+    """25 組矩陣（列＝液管、欄＝吸氣管）。過期時所有格子標為過期，不顯示數值。
+
+參數：
+    result: 研究結果。
+    metric: MATRIX_METRICS 的鍵。
+    fmt: 格式化器。
+    stale: 結果是否已過期。
+
+回傳：
+    5×5 的格子。"""
+    rows: list[list[MatrixCell]] = []
+    for liquid_id in SIZE_IDS:
+        row = []
+        for suction_id in SIZE_IDS:
+            combo = result.combination(liquid_id, suction_id)
+            status = status_of(combo)
+            if stale:
+                row.append(MatrixCell(liquid_id, suction_id, "stale", DASH, "輸入已變更，請重新計算。"))
+            elif isinstance(combo, ValidCombination):
+                row.append(MatrixCell(liquid_id, suction_id, status, _metric_text(combo, metric, fmt), ""))
+            else:
+                row.append(MatrixCell(liquid_id, suction_id, status, STATUS_LABELS[status], failure_message(combo, fmt)))
+        rows.append(row)
+    return rows
+
+
+def _metric_text(combo: ValidCombination, metric: str, fmt: Fmt) -> str:
+    if metric == "cop":
+        return fmt.number(combo.cycle.performance.cop, 3)
+    if metric == "delta_cop":
+        return fmt.percent(combo.delta_cop_percent)
+    if metric == "dp_liquid":
+        return fmt.pressure(combo.liquid.dp_total_pa)
+    if metric == "dp_suction":
+        return fmt.pressure(combo.suction.dp_total_pa)
+    if metric == "min_sc":
+        return fmt.delta_t(combo.liquid.min_margin_k)
+    return fmt.velocity(combo.suction.max_velocity_m_s)
+
+
+# ----- 狀態點、管路與比較表 -----
+def state_rows(cycle: PipedCycle, fmt: Fmt) -> list[list[str]]:
+    """八狀態點表。
+
+參數：
+    cycle: 循環。
+    fmt: 格式化器。
+
+回傳：
+    表格列（編號、名稱、P、T、h、ρ、相態、來源）。"""
+    rows = []
+    for key in ("1", "2", "3", "4", "5", "6", "7", "8"):
+        point: StatePoint = cycle.states[key]
+        rows.append([
+            key, point.label, fmt.pressure(point.pressure_pa), fmt.temperature(point.temperature_k),
+            fmt.enthalpy(point.enthalpy_j_kg), fmt.density(point.density_kg_m3), point.phase or DASH, point.source,
+        ])
+    return rows
+
+
+def pressure_budget_rows(line: LineSolution, fmt: Fmt) -> list[list[str]]:
+    """壓降分解（直管摩擦、彎頭、靜壓；靜壓帶號）。
+
+參數：
+    line: 管路結果。
+    fmt: 格式化器。
+
+回傳：
+    表格列。"""
+    return [
+        ["直管摩擦", fmt.pressure(line.dp_friction_pa, 2)],
+        ["彎頭等效長度", fmt.pressure(line.dp_elbows_pa, 2)],
+        ["靜壓（正＝壓力下降；負＝壓力回升）", fmt.pressure(line.dp_elevation_pa, 2)],
+        ["總壓降", fmt.pressure(line.dp_total_pa, 2)],
+    ]
+
+
+def suction_comparison_rows(result: StudyResult, liquid_id: str, fmt: Fmt) -> list[list[str]]:
+    """固定液管、並列五種吸氣管（不給推薦）。
+
+參數：
+    result: 研究結果。
+    liquid_id: 固定的液管管徑。
+    fmt: 格式化器。
+
+回傳：
+    表格列：管徑、狀態、COP、ΔCOP、摩擦、靜壓、最大流速、最低流量需求比例。"""
+    rows = []
+    for suction_id in SIZE_IDS:
+        combo = result.combination(liquid_id, suction_id)
+        label = size_label(suction_id)
+        if not isinstance(combo, ValidCombination):
+            rows.append([label, STATUS_LABELS[status_of(combo)], DASH, DASH, DASH, DASH, DASH, DASH])
+            continue
+        suction = combo.suction
+        oil = suction.oil_return
+        ratio = DASH
+        if oil is not None and oil.applicable:
+            main = next((t for t in oil.thresholds if abs(t.threshold_m_s - 7.62) < 1e-9), oil.thresholds[0])
+            ratio = f"{main.demand_ratio * 100.0:.0f}%"
+        elif oil is not None:
+            ratio = "不適用"
+        rows.append([
+            label, "可計算", fmt.number(combo.cycle.performance.cop, 3), fmt.percent(combo.delta_cop_percent),
+            fmt.pressure(suction.dp_friction_with_elbows_pa, 2), fmt.pressure(suction.dp_elevation_pa, 2),
+            fmt.velocity(suction.max_velocity_m_s), ratio,
+        ])
+    return rows
+
+
+def minimum_liquid_size(result: StudyResult) -> str | None:
+    """整段不閃蒸的最小液管尺寸（只看液管本身是否全程過冷）。
+
+參數：
+    result: 研究結果。
+
+回傳：
+    管徑 ID；沒有任何可用尺寸時為 None。"""
+    for size_id in SIZE_IDS:
+        if isinstance(result.liquid_lines[size_id], LineSolution):
+            return size_id
+    return None
+
+
+def oil_rows(line: LineSolution, fmt: Fmt) -> list[list[str]]:
+    """回油評估表。
+
+參數：
+    line: 吸氣管結果。
+    fmt: 格式化器。
+
+回傳：
+    表格列。"""
+    oil = line.oil_return
+    if oil is None:
+        return []
+    rows = [["適用性", oil.reason]]
+    if oil.applicable:
+        for item in oil.thresholds:
+            rows.append([
+                f"門檻 {fmt.velocity(item.threshold_m_s)}",
+                f"最低質量流率 {fmt.mass_flow(item.minimum_mass_flow_kg_s)}，為研究基準的 {item.demand_ratio * 100.0:.0f}%"
+                f"（{'已達' if item.met else '未達'}）",
+            ])
+    if oil.horizontal_velocity is not None:
+        low, high = 3.5, 20.0
+        rows.append(["水平段流速（僅供參考）",
+                     f"{fmt.velocity(oil.horizontal_velocity.min_m_s)}–{fmt.velocity(oil.horizontal_velocity.max_m_s)}"
+                     f"；一般參考範圍 {fmt.velocity(low)}–{fmt.velocity(high)}"])
+    if oil.descending_velocity is not None:
+        rows.append(["下降段流速（只報流速）",
+                     f"{fmt.velocity(oil.descending_velocity.min_m_s)}–{fmt.velocity(oil.descending_velocity.max_m_s)}"])
+    return rows
+
+
+def position_label(position: IndoorPosition) -> str:
+    """室內機位置的顯示名稱。
+
+參數：
+    position: 位置。
+
+回傳：
+    中文名稱。"""
+    return "室內機在上（液管上升、吸氣管下降）" if position == IndoorPosition.ABOVE else "室內機在下（吸氣管上升）"
