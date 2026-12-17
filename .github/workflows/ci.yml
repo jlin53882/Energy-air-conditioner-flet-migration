@@ -42,7 +42,7 @@ jobs:
         run: uv sync --locked
 
       - name: Ruff
-        run: uv run ruff check application chart infrastructure run.py
+        run: uv run ruff check application chart domain infrastructure run.py
 
       - name: Compile Python sources
         run: >-

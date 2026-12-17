@@ -150,3 +150,33 @@ def test_zero_subcooling_is_saturation_limit(service):
     model = FluidModel(service, "R32")
     line = solve_line(model, "liquid", "acr_1_2", conditions, solve_boundary(model, conditions))
     assert line.code == FailureCode.SATURATION_LIMIT
+
+
+@pytest.mark.parametrize(("reynolds", "rel_roughness", "expected"), [
+    (1e5, 0.0, 0.0179897731), (1e5, 1e-4, 0.0185138661), (1e5, 1e-3, 0.0221745359), (4000.0, 1e-4, 0.0400084312),
+])
+def test_darcy_friction_known_points(reynolds, rel_roughness, expected):
+    from domain.engineering.piping import darcy_friction
+
+    value, _regime = darcy_friction(reynolds, rel_roughness, None)
+    assert value == pytest.approx(expected, rel=2e-6)
+
+
+def test_segment_count_convergence(service):
+    results = []
+    for count in (50, 200):
+        conditions = replace(StudyConditions(), segments=count)
+        model = FluidModel(service, "R32")
+        boundary = solve_boundary(model, conditions)
+        line = solve_line(model, "suction", "acr_1_2", conditions, boundary)
+        results.append(line.dp_total_pa)
+    assert results[0] == pytest.approx(results[1], rel=1e-6)
+
+
+def test_zero_height_gives_zero_elevation_drop(service):
+    conditions = replace(StudyConditions(), vertical_length_m=0.0)
+    model = FluidModel(service, "R32")
+    boundary = solve_boundary(model, conditions)
+    line = solve_line(model, "liquid", "acr_1_2", conditions, boundary)
+    assert line.dp_elevation_pa == pytest.approx(0.0, abs=1e-9)
+    assert boundary.h5_j_kg == pytest.approx(boundary.state4.enthalpy_j_kg)
