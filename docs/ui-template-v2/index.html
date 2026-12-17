@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冷凍循環與冷媒管路設計 UI 範本 v2</title>
+<meta name="claude:search" content="冷凍循環與冷媒管路設計的互動 UI 設計範本，屬於工程計算工具的畫面原型。可切換冷凍循環、管路選型、性能與沿程分析、手動計算、工程驗證、案例與報告六個任務區，數值皆以示意符號表示。淺色中性底、深青綠主色，藍橘區分低高壓側，類似桌面工程軟體。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#EFEFEA,#141816);--nav:light-dark(#F7F7F3,#191E1C);--sf:light-dark(#FFFFFF,#1D2220);--sf2:light-dark(#F4F4F0,#242A28);--sf3:light-dark(#ECECE6,#2B322F);
+--bd:light-dark(#E2E2DB,#333A37);--bd2:light-dark(#CDCDC4,#48524E);--ink:light-dark(#1E2421,#E7ECE9);--ink2:light-dark(#4D5550,#B7BFBA);--mu:light-dark(#6B726D,#98A09B);--faint:light-dark(#8A918C,#7D8581);
+--pr:light-dark(#115E63,#6CC0BE);--prs:light-dark(#E1EEEC,#1D3533);--pri:light-dark(#FFFFFF,#0E1A19);
+--hi:light-dark(#C2410C,#F2956A);--his:light-dark(#FBEFE8,#3A2519);--lo:light-dark(#2B5F8E,#86B7E3);--los:light-dark(#E4ECF4,#1B2937);
+--wa:light-dark(#8F5206,#E8B163);--was:light-dark(#FBF1E1,#38291A);--er:light-dark(#B4371F,#F2917B);--ers:light-dark(#FBEAE5,#3D211B);--ok:light-dark(#2E7D4F,#80CB9E);--oks:light-dark(#E6F2EA,#18301F)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.3}h1{font-size:21px}h2{font-size:15px}h3{font-size:14px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--pr);outline-offset:2px}
+.num{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.cap{font-size:12px;color:var(--mu);line-height:1.5}
+.lbl{font-size:12px;color:var(--ink2);font-weight:500}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:stretch}
+.hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
+.btn{min-height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--bd2);background:var(--sf);font-size:13px}
+.btn:hover:not(:disabled){background:var(--sf2)}.btn:disabled{color:var(--mu);background:var(--sf2)}
+.btn.p{background:var(--pr);border-color:var(--pr);color:var(--pri)}.btn.p:disabled{background:var(--sf3);border-color:var(--bd2);color:var(--mu)}
+.seg{display:inline-flex;border:1px solid var(--bd2);border-radius:8px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;background:var(--sf);padding:6px 12px;font-size:13px;min-height:34px}
+.seg button[aria-pressed=true]{background:var(--pr);color:var(--pri)}.seg button:disabled{color:var(--mu);background:var(--sf2)}
+.chip{border:1px solid var(--bd2);background:var(--sf);border-radius:999px;padding:4px 11px;font-size:12px;min-height:30px}
+.chip[aria-pressed=true]{background:var(--pr);border-color:var(--pr);color:var(--pri)}.chip:disabled{color:var(--mu);background:var(--sf2)}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.t-ok{color:var(--ok);background:var(--oks)}.t-wa{color:var(--wa);background:var(--was)}.t-er{color:var(--er);background:var(--ers)}.t-pr{color:var(--pr);background:var(--prs)}.t-mu{color:var(--ink2);background:var(--sf2)}.t-lo{color:var(--lo);background:var(--los)}.t-hi{color:var(--hi);background:var(--his)}
+.note{padding:9px 13px;border-radius:8px;font-size:13px;line-height:1.55}
+.n-wa{background:var(--was);color:var(--wa)}.n-er{background:var(--ers);color:var(--er)}.n-pr{background:var(--prs);color:var(--pr)}.n-mu{background:var(--sf2);color:var(--ink2)}
+.fld{height:36px;border:1px solid var(--bd2);border-radius:8px;padding:0 10px;background:var(--sf);width:100%;font-size:14px}
+.fld[aria-invalid=true]{border-color:var(--er)}
+.lnk{border:0;background:none;padding:0;color:var(--pr);text-decoration:underline;text-underline-offset:3px;font-size:12.5px}
+.v{border:0;background:none;padding:0;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
+.old{color:var(--faint)}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+th{font-weight:500;color:var(--ink2);text-align:left;padding:7px 9px;border-bottom:1px solid var(--bd2);background:var(--sf2);font-size:12px;white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid var(--bd);vertical-align:top}
+td.r,th.r{text-align:right}
+tr.sel>td,tr.sel>th{background:var(--prs)}
+tr.cur>td:first-child,tr.cur>th:first-child{box-shadow:inset 3px 0 0 var(--pr)}
+.tw{border:1px solid var(--bd);border-radius:8px;overflow:auto}
+.tw th[scope=row]{position:sticky;left:0;z-index:1;background:var(--sf)!important}.tw tr.sel>th[scope=row]{background:var(--prs)!important}.tw thead th:first-child{position:sticky;left:0;z-index:2}
+details>summary{cursor:pointer;font-weight:500;font-size:13px;padding:4px 0}
+.svgbox svg{display:block;width:100%;height:auto}
+/* shell */
+.app{display:flex;min-height:100vh}
+.side{flex:0 0 232px;background:var(--nav);border-right:1px solid var(--bd);padding:12px 10px;display:flex;flex-direction:column;gap:1px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.side a{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 10px;border-radius:8px;text-decoration:none;color:var(--ink2);font-size:13px}
+.side a[aria-current=page]{background:var(--prs);color:var(--pr);font-weight:600}
+.side .g{font-size:11px;font-weight:600;color:var(--mu);padding:10px 10px 2px}
+.side .ab{display:none;width:28px;text-align:center;font-weight:600}
+.app.mini .side{flex-basis:60px;padding:12px 6px}.app.mini .side .tx,.app.mini .side .g,.app.mini .side .foot{display:none}.app.mini .side .ab{display:inline-block}.app.mini .side a{padding:0;justify-content:center}
+main{flex:1;padding:16px 20px 56px;display:flex;flex-direction:column;gap:12px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd2);overflow-x:auto}
+.tabs button{border:0;background:none;padding:10px 13px;font-size:14px;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-current=page]{color:var(--pr);border-bottom-color:var(--pr);font-weight:600}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.kpi button{text-align:left;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:1px}
+.kpi .k{font-size:12px;color:var(--ink2)}.kpi .val{font-size:20px}
+.drawer{position:fixed;inset:0;background:rgba(20,24,22,.32);display:flex;justify-content:flex-end;z-index:30}
+.drawer aside{width:min(440px,100%);height:100%;overflow-y:auto;background:var(--sf);border-left:1px solid var(--bd2);padding:20px;display:flex;flex-direction:column;gap:12px}
+.topbtn{display:none}
+@media (max-width:900px){.side{position:fixed;left:0;z-index:25;transform:translateX(-100%);transition:transform .15s}.app.open .side{transform:none;box-shadow:0 0 0 100vmax rgba(20,24,22,.3)}.app.mini .side{flex-basis:232px}.app.mini .side .tx,.app.mini .side .g{display:inline}.app.mini .side .ab{display:none}.topbtn{display:inline-flex}.wcap{max-width:none!important}main{padding:12px 12px 48px}}
+@media (max-width:600px){h1{font-size:18px}table{font-size:12.5px}.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<nav class="side" id="side" aria-label="工具導覽"></nav>
+<main id="main" tabindex="-1">
+<div id="top"></div>
+<div id="view"></div>
+</main>
+</div>
+<div id="drawer"></div>
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SZ=[{n:'2 分',i:'1/4″',od:'6.35'},{n:'3 分',i:'3/8″',od:'9.53'},{n:'4 分',i:'1/2″',od:'12.70'},{n:'5 分',i:'5/8″',od:'15.88'},{n:'6 分',i:'3/4″',od:'19.05'}];
+const sz=i=>SZ[i].n+' '+SZ[i].i;
+const VM={'6.0':{ip:'1181',src:'ASHRAE 2026 ch1 Table 3（敏感度）'},'7.62':{ip:'1500',src:'Kaisai KCA3I-09HRG32X R32 手冊 p17（主要研究條件）'},'8.0':{ip:'1575',src:'Danfoss VZF R32 應用指南 p55–56，商用渦卷機（敏感度，圖示待核對）'}};
+const BASE={Qe:5,Te:7,Tc:45,SH:5,SC:5,L:15,r:1/3,dir:'up',liq:0,suc:2};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const fresh=()=>({tab:'cycle',unit:'SI',mini:false,cs:clone(BASE),res:{st:'done',snap:clone(BASE)},
+  srch:{lm:'auto',sm:'auto',st:'done',snap:null},prev:null,pv:'tables',mv:'status',vmin:'7.62',applied:'',
+  sel:'p5',chart:'ph',flow:false,exL:-1,exS:-1,
+  ana:'size',anaPipe:'suc',lenMode:'ratio',metric:'COP',vview:'one',prof:'liq',pm:'P',sample:-1,
+  mc:'ex192',step:0,reveal:{},mine:{},
+  vt:'layer',vOpen:-1,
+  cases:[],cmpA:'base',cmpB:'below',
+  demo:{flash:[],fail:[],missing:false},scen:'',drawer:'',mat:{}});
+let S=fresh();
+S.srch.snap=geoKey(S.cs);
+function geoKey(c){return {Qe:c.Qe,Te:c.Te,Tc:c.Tc,SH:c.SH,SC:c.SC,L:c.L,r:c.r,dir:c.dir}}
+const geo=c=>{const L=+c.L||0,r=Math.min(1,Math.max(0,+c.r||0)),Lv=L*r,Lh=L-Lv;return {L,r,Lv,Lh,noRise:Lv<1e-6,noH:Lh<1e-6,up:c.dir==='up'}};
+const riser=c=>{const g=geo(c);return !g.noRise&&!g.up};
+const f2=x=>(Math.round(x*100)/100).toFixed(2);
+const U=()=>S.unit==='SI'?{P:'kPa(abs)',T:'°C',dT:'K',h:'kJ/kg',s:'kJ/(kg·K)',rho:'kg/m³',v:'m³/kg',m:'g/s',W:'kW',dP:'kPa',V:'m/s',L:'m'}:{P:'psia',T:'°F',dT:'°R',h:'Btu/lb',s:'Btu/(lb·°R)',rho:'lb/ft³',v:'ft³/lb',m:'lb/min',W:'Btu/h',dP:'psi',V:'ft/min',L:'ft'};
+const len=m=>S.unit==='SI'?f2(m)+' m':(m*3.28084).toFixed(1)+' ft';
+const vth=k=>S.unit==='SI'?k+' m/s':VM[k].ip+' ft/min';
+const hband=()=>S.unit==='SI'?'3.5–20 m/s':'689–3937 ft/min';
+const dirTx=c=>{const g=geo(c);return g.noRise?'無高差':(g.up?'室內機較高':'室內機較低')};
+const caseLine=c=>{const g=geo(c);return '液管 '+sz(c.liq)+'／吸氣管 '+sz(c.suc)+'｜每管 '+len(g.L)+'（水平 '+len(g.Lh)+'＋垂直 '+len(g.Lv)+'）｜'+dirTx(c)};
+const condLine=c=>'Qe '+c.Qe+' kW · Te '+c.Te+' °C · Tc '+c.Tc+' °C · SH₈ '+c.SH+' K · SC₄ '+c.SC+' K';
+const stale=()=>S.res.st==='done'&&!same(S.res.snap,S.cs);
+const srchStale=()=>S.srch.st==='done'&&!same(S.srch.snap,{...geoKey(S.cs),lm:S.srch.lm,sm:S.srch.sm});
+const R=()=>S.res.snap||S.cs; // result snapshot
+const caseFlash=()=>S.res.st==='done'&&S.demo.flash.includes(R().liq);
+const X=()=>S.res.st==='done'?'XX':(S.res.st==='running'?'…':'—');
+function errs(){const c=S.cs,e={};const bad=k=>c[k]===''||isNaN(+c[k]);
+  ['Qe','Te','Tc','SH','SC','L'].forEach(k=>{if(bad(k))e[k]='請輸入數值'});
+  if(!e.Qe&&+c.Qe<=0)e.Qe='Qe 必須大於 0';
+  if(!e.Te&&!e.Tc&&+c.Te>=+c.Tc)e.Te='Te 必須低於 Tc';
+  if(!e.Tc&&+c.Tc>=78.1)e.Tc='超出 R32 臨界溫度 78.1 °C';
+  if(!e.SH&&+c.SH<0)e.SH='SH₈ 不可為負';
+  if(!e.SC&&+c.SC<0)e.SC='SC₄ 不可為負（0 表示飽和液，閃蒸風險高）';
+  if(!e.L&&+c.L<=0)e.L='管長需大於 0。無管路參考請到「案例與報告」選用（管長、等效長度、高差三項皆為 0）';
+  return e}
+/* ---------- navigation ---------- */
+const NAV=[['g','工作區'],['i','首頁','首'],['i','狀態庫','庫'],['g','熱力學'],['i','狀態查詢','查'],['g','冷凍系統'],['i','壓縮機','壓'],['i','蒸發器','蒸'],['i','冷凝器','凝'],['i','冷凍循環','循'],['i','飽和性質','飽'],['i','批次與比較','批'],['g','空氣處理'],['i','濕空氣性質','濕'],['i','空調負荷','負'],['g','圖表'],['i','P-h 圖','Ph'],['i','T-s 圖','Ts'],['g','工程模型'],['i','工程建模與驗證','驗'],['n','冷凍循環與管路設計','管'],['g','工具'],['i','單位換算','換']];
+function side(){
+  $('side').innerHTML=`<div style="display:flex;align-items:center;gap:6px;padding:2px 4px 8px"><b class="tx" style="font-size:14px;flex:1">冷凍空調工程工具</b><button class="btn" data-a="mini" aria-label="${S.mini?'展開側欄':'收合側欄'}" style="min-height:30px;padding:0 8px">${S.mini?'»':'«'}</button></div>`+
+  NAV.map(n=>n[0]==='g'?`<div class="g">${n[1]}</div>`:`<a href="#cycle" ${n[0]==='n'?'aria-current="page"':''} title="${n[1]}"><span class="ab">${n[2]}</span><span class="tx">${n[1]}</span></a>`).join('')+
+  `<div class="foot cap" style="margin-top:12px;padding:10px;background:var(--sf2);border-radius:8px">計算引擎<br><span style="color:var(--ink2)">CoolProp · ASHRAE 濕空氣模型</span></div>`;
+  $('app').classList.toggle('mini',S.mini);
+}
+const TABS=[['cycle','冷凍循環模型'],['pipe','管路配置與選型'],['ana','性能與沿程分析'],['manual','手動計算與查表'],['verify','工程驗證'],['case','案例與報告']];
+/* ---------- scenarios ---------- */
+const SCEN=[
+ ['s1','正常基準案例','基準工況已計算（示意），先看冷凍循環頁'],
+ ['s2','選取 25 組矩陣中的一組','矩陣檢視，選取液管 3 分＋吸氣管 5 分預覽'],
+ ['s3','候選套用','把上一個預覽套用到目前案例，目前案例變成待更新'],
+ ['s4','室內機在下（吸氣上升段）','室內機較低 5 m，吸氣管出現上升段與回油檢查'],
+ ['s5','比較三組回油門檻','吸氣管徑敏感度，三組 V_min 並列'],
+ ['s6','修改工況後待更新','Te 改為 5 °C，上次結果保留並標出原工況'],
+ ['s7','液管閃蒸','室內機較低、液管 2 分閃蒸：不輸出 COP 與下游狀態'],
+ ['s8','無合適組合','五種液管全部閃蒸：顯示原因與診斷，不強制推薦'],
+ ['s9','資料不足','6 分內徑待補（ASTM B280 3/4 in）'],
+ ['s12','求解失敗','吸氣管 3 分求解失敗，與物理限制分開標示'],
+ ['s10','手算案例切換','手算頁切到教材 Ex 19-4 第 3 步'],
+ ['s11','新舊模型比較','案例頁比較基準案例與舊版歷史結果']];
+function scen(id){
+  const keepUnit=S.unit,keepMini=S.mini;S=fresh();S.unit=keepUnit;S.mini=keepMini;S.scen=id;
+  const done=()=>{S.res={st:'done',snap:clone(S.cs)};S.srch={lm:'auto',sm:'auto',st:'done',snap:{...geoKey(S.cs),lm:'auto',sm:'auto'}}};
+  S.srch.snap={...geoKey(S.cs),lm:'auto',sm:'auto'};
+  if(id==='s1'){S.tab='cycle'}
+  if(id==='s2'||id==='s3'){S.tab='pipe';S.pv='matrix';S.prev={l:1,s:3};if(id==='s3')applyPrev()}
+  if(id==='s4'){S.cs.dir='down';done();S.tab='pipe'}
+  if(id==='s5'){S.cs.dir='down';done();S.tab='ana';S.ana='size';S.anaPipe='suc';S.vview='all'}
+  if(id==='s6'){S.tab='cycle';S.cs.Te=5}
+  if(id==='s7'){S.cs.dir='down';S.demo.flash=[0];done();S.tab='cycle';S.sel='p5'}
+  if(id==='s8'){S.cs.dir='down';S.demo.flash=[0,1,2,3,4];done();S.tab='pipe'}
+  if(id==='s9'){S.demo.missing=true;done();S.tab='pipe'}
+  if(id==='s12'){S.cs.dir='down';S.demo.fail=[1];done();S.tab='pipe'}
+  if(id==='s10'){S.tab='manual';S.mc='ex194';S.step=2}
+  if(id==='s11'){S.tab='case';S.cmpA='base';S.cmpB='old'}
+  location.hash=S.tab;render();$('main').focus();
+}
+/* ---------- top / header ---------- */
+function top(){
+  const e=errs(),bad=Object.keys(e).length>0,st=S.res.st,stl=stale();
+  const badge=bad?['輸入有誤','t-er']:st==='none'?['尚未計算','t-mu']:st==='running'?['計算中…','t-pr']:stl?['參數已修改・待更新','t-wa']:caseFlash()?['已計算・液管閃蒸','t-er']:['已計算（示意）','t-ok'];
+  const runLbl=st==='running'?'計算中…':st==='none'?'計算目前案例':stl?'更新目前案例':'目前案例已是最新';
+  const runDis=bad||st==='running'||(st==='done'&&!stl);
+  const sc=SCEN.find(x=>x[0]===S.scen);
+  return `
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+ <button class="btn topbtn" data-a="menu" aria-label="開啟工具導覽">選單</button>
+ <div style="flex:1 1 320px"><h1>冷凍循環與冷媒管路設計</h1><div class="cap" style="font-size:13px;color:var(--ink2)">效能分析與管徑選型・R32 單級蒸氣壓縮</div></div>
+ <span class="tag t-wa">理論模型・非實機驗證</span>
+ <details style="position:relative;margin-left:auto"><summary class="btn" style="display:inline-flex;align-items:center;list-style:none">驗收情境${sc?'：'+esc(sc[1]):''}</summary>
+  <div class="card" style="position:absolute;right:0;z-index:20;width:min(360px,86vw);margin-top:6px;box-shadow:0 8px 24px rgba(0,0,0,.12);gap:4px">
+   <div class="cap">切換後畫面狀態是 UI 示範，不是計算結果。</div>
+   ${SCEN.map(x=>`<button class="btn" data-a="scen" data-v="${x[0]}" style="text-align:left;height:auto;padding:6px 10px;${S.scen===x[0]?'border-color:var(--pr)':''}"><b style="font-weight:500">${x[1]}</b><br><span class="cap">${x[2]}</span></button>`).join('')}
+   <button class="lnk" data-a="scen" data-v="" style="align-self:flex-start;margin-top:4px">回到自由操作（清除示範狀態）</button>
+  </div></details>
+</div>
+<section class="card" aria-label="目前研究案例" style="padding:12px 16px;gap:8px">
+ <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px">
+  <span class="lbl" style="color:var(--pr)">目前研究案例</span>
+  <b style="font-size:14px">${esc(caseLine(S.cs))}</b>
+  <span class="tag ${badge[1]}">${badge[0]}</span>
+  <div style="margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+   <div class="seg" role="group" aria-label="結果顯示單位"><button aria-pressed="${S.unit==='SI'}" data-a="unit" data-v="SI">SI</button><button aria-pressed="${S.unit==='IP'}" data-a="unit" data-v="IP">教材英制</button></div>
+   <button class="btn" data-a="snap">儲存案例快照</button>
+   <button class="btn p" data-a="run" ${runDis?'disabled':''}>${runLbl}</button>
+  </div>
+ </div>
+ <div class="cap num" style="color:var(--ink2)">${esc(condLine(S.cs))} · ηis = 100%（固定，理想壓縮研究基準）</div>
+ <div class="cap">輸入一律為 SI；切到教材英制只改變結果、圖軸、門檻與公式的顯示單位，輸入框旁另附英制換算。</div>
+</section>
+<nav class="tabs" aria-label="任務區">${TABS.map(t=>`<button data-a="tab" data-v="${t[0]}" ${S.tab===t[0]?'aria-current="page"':''}>${t[1]}${stl&&['cycle','ana'].includes(t[0])?' <span style="font-size:11px;color:var(--wa)">待更新</span>':''}</button>`).join('')}</nav>
+${sc?`<div class="note n-mu" role="note" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span><b>驗收情境：${esc(sc[1])}</b>・${esc(sc[2])}。畫面狀態為 UI 示範，不是計算結果。</span><button class="lnk" data-a="scen" data-v="" style="margin-left:auto">回到自由操作</button></div>`:''}
+${stl?`<div class="note n-wa" role="status" style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center"><span><b>目前案例已修改，結果待更新。</b>畫面上的數值是上次結果（淡灰），對應的工況是：${esc(condLine(S.res.snap))}｜${esc(caseLine(S.res.snap))}。</span><button class="btn" data-a="run" style="margin-left:auto">更新目前案例</button></div>`:''}
+${st==='none'?`<div class="note n-mu" role="status">尚未計算目前案例：所有結果以「—」表示，不顯示假數字。</div>`:''}
+${st==='running'?`<div class="note n-pr" role="status">計算中：目前案例（${esc(caseLine(S.cs))}）。範本以延遲模擬，未接入求解器。</div>`:''}
+${S.applied?`<div class="note n-pr" role="status">${esc(S.applied)}</div>`:''}`;
+}
+/* ---------- trace drawer ---------- */
+const SRC={'手動輸入':'t-pr','物性':'t-lo','研究假設':'t-wa','模型結果':'t-mu','文獻':'t-hi','教材':'t-hi'};
+function T(k){const c=R(),g=geo(c),u=U();const dz=g.noRise?'0':(g.up?'+':'−')+f2(g.Lv);
+ const M={
+ COP:['理論 COP（含管路）','整體循環','—',[['Qe = '+c.Qe+' kW','手動輸入'],['h₁、h₂（s₂ = s₁）','物性'],['ṁ','模型結果']],'COP = Qe ／ W，W = ṁ · (h₂ − h₁)','COP = '+c.Qe+' ／ XX','ηis = 100% 為理想壓縮研究基準。液管閃蒸時不輸出 COP。理論值，不是整機實測效率。'],
+ COP0:['無管路基準 COP','同工況，無管路','—',[['Te '+c.Te+' °C、Tc '+c.Tc+' °C、SH₈ '+c.SH+' K、SC₄ '+c.SC+' K','手動輸入'],['實際管長 0、局部等效長度 0、淨高差 0','研究假設']],'COP₀ = (h₈ − h₄) ／ (h₂′ − h₈)','COP₀ = XX ／ XX','三項同時為 0 才是基準；只把管長設 0 時，彎頭等效長度仍會產生摩擦壓降。'],
+ dCOP:['COP 差異','含管路 vs 無管路基準','%',[['COP','模型結果'],['COP₀','模型結果']],'ΔCOP = (COP − COP₀) ／ COP₀ × 100%','ΔCOP = (XX − XX) ／ XX',g.noRise?'目前零高差：摩擦壓降趨近 0 時，COP 趨近無管路基準。':'目前淨高差 '+dz+' m：摩擦壓降趨近 0 時，COP 趨近保留高差與位能效應的結果，不保證低於基準。'],
+ W:['理論壓縮功','壓縮機 1→2',u.W,[['ṁ','模型結果'],['h₁','物性'],['h₂（s₂ = s₁）','物性']],'W = ṁ · (h₂ − h₁)','W = XX × (XX − XX)','理論值，不是實機耗電。'],
+ Qc:['冷凝放熱','冷凝器 3→4',u.W,[['ṁ','模型結果'],['h₃（≡ h₂）、h₄','物性']],'Qc = ṁ · (h₃ − h₄)','Qc = XX × (XX − XX)','能量平衡 Qc ≈ Qe + W 屬內部一致性檢查。'],
+ m:['質量流率','計算流程第 2～4 步',u.m,[['Qe = '+c.Qe+' kW','手動輸入'],['h₈（Te、SH₈）、h₄（Tc、SC₄）','物性'],['液管淨高差 Δz = '+dz+' m','研究假設']],'h₅ = h₄ − g·Δz ／ 1000；h₆ = h₇ = h₅；ṁ = Qe ／ (h₈ − h₅)','h₅ = XX − 9.81 × ('+dz+') ／ 1000；ṁ = '+c.Qe+' ／ (XX − XX)','絕熱、忽略動能、保留位能：h₅ 只由淨高差決定，可先求出，因此 ṁ 先於液管分段計算，沒有循環依賴。比焓用 kJ/kg 時，g·Δz（J/kg）要除以 1000。'],
+ SC5:['液管 SC₅ 與沿程最低 SC','液管 4→5（第 5 步）',u.dT,[['SC₄ = '+c.SC+' K','手動輸入'],['ṁ（第 4 步）','模型結果'],['摩擦：Darcy，粗糙度 0.0015 mm，彎頭 4 個 Le/D = 30','研究假設'],['內徑：ASTM B280 盤管表','文獻']],'P(x) = P₄ − ΔP摩擦(x) − ΔP靜壓(x)；SC(x) = Tsat(P(x)) − T(x)','最低 SC = XX，位置 XX m','最低位置由分段結果決定，不預設在出口或交界。SC ≤ 0 即閃蒸，單相模型在該處結束，下游不輸出。'],
+ SH1:['吸氣管 SH₁','吸氣管 8→1（第 6 步）',u.dT,[['SH₈ = '+c.SH+' K','手動輸入'],['吸氣管 ΔP','模型結果']],'SH₁ = T₁ − Tsat(P₁)','SH₁ = XX − XX','SH₈ 是輸入，SH₁ 是結果。'],
+ dPs:['吸氣管壓差','吸氣管 8→1',u.dP,[['ṁ','模型結果'],['ρ、μ（沿程更新）','物性'],['彎頭 4 個，Le/D = 30，依段長比例分配','研究假設']],'ΔP總 = ΔP摩擦 ＋ ΔP靜壓（帶符號）','ΔP = XX ＋ (XX)','下降段靜壓為負。固定物性時比例不改變摩擦長度；沿程更新物性後，高差可能間接改變摩擦壓降。'],
+ oil:['回油參考：最低質量流率需求','吸氣上升段（最嚴格取樣點）',u.m,[['V_min：'+vth(S.vmin)+'（'+VM[S.vmin].src+'）','文獻'],['上升段各取樣點局部密度 ρᵢ','物性'],['管截面積 A（ASTM B280 內徑）','文獻']],'ṁ_min,ref = max(ρᵢ · A · V_min)，只取上升段取樣點；比例 = ṁ_min,ref ／ ṁ_基準','ṁ_min,ref = XX，位置 XX m；比例 = XX %','依目前工況局部密度反推的參考值，不是不同負載下的完整循環求解，也不是壓縮機實際最低運轉能力。水平段只列一般參考範圍 '+hband()+'，下降段只報流速。結果只說「達到／未達到研究參考流速」，不說已證實回油合格。'],
+ pt:['狀態點性質','',' 依欄位',[['兩個獨立性質（P、h 或 P、T）','物性']],'由 CoolProp 以兩個獨立性質求其餘性質','—','壓力為絕對壓力；乾度只在兩相區有值。'],
+ x6:['膨脹閥出口乾度','狀態點 6',' —',[['h₆ = h₅','研究假設']],'x₆ = (h₆ − h_f) ／ (h_g − h_f)','x₆ = XX','等焓節流。']};
+ return M[k]||M.pt}
+function drawer(){
+  if(!S.drawer){$('drawer').innerHTML='';return}
+  const t=T(S.drawer);
+  $('drawer').innerHTML=`<div class="drawer" data-a="closeD"><aside role="dialog" aria-modal="true" aria-label="計算依據：${esc(t[0])}" data-stop="1">
+  <div style="display:flex;gap:10px;align-items:flex-start"><div><div class="cap">計算依據與資料來源</div><h2 style="font-size:18px">${esc(t[0])}</h2><div class="cap">${esc(t[1])}・單位 ${esc(t[2])}</div></div><button class="btn" data-a="closeD" id="dclose" style="margin-left:auto">關閉</button></div>
+  <div class="lbl">輸入與來源</div>${t[3].map(i=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--bd)"><span class="num" style="font-size:13px">${esc(i[0])}</span><span class="tag ${SRC[i[1]]}">${i[1]}</span></div>`).join('')}
+  <div class="note n-mu"><div class="lbl">公式</div><div class="num" style="font-size:13.5px;color:var(--ink)">${esc(t[4])}</div><div class="lbl" style="margin-top:6px">代入（對應上次計算的工況）</div><div class="num" style="color:var(--ink)">${esc(t[5])}</div></div>
+  <div><div class="lbl">結果</div><div class="num" style="font-size:20px">${S.res.st==='done'?(stale()?'XX（上次結果）':'XX（示意）'):'—（尚未計算）'}</div></div>
+  <div><div class="lbl">適用條件與警示</div><div style="font-size:13px;color:var(--ink2)">${esc(t[6])}</div></div>
+  <div class="cap">範本：數值尚未接入計算。</div></aside></div>`;
+  $('dclose').focus();
+}
+/* ---------- cycle page ---------- */
+const PTS=[[1,'壓縮機吸氣（吸氣管出口）','lo','過熱蒸氣','SH₁','out'],[2,'壓縮機排氣','hi','過熱蒸氣（s₂ = s₁）'],[3,'冷凝器入口','hi','≡ 2（簡化重合）'],[4,'冷凝器出口（液管入口）','hi','過冷液','SC₄','in'],[5,'膨脹閥入口（液管出口）','hi','過冷液（檢查閃蒸）','SC₅','out'],[6,'膨脹閥出口','lo','兩相（h₆ = h₅）',0,0,1],[7,'蒸發器入口','lo','≡ 6（簡化重合）',0,0,1],[8,'蒸發器出口（吸氣管入口）','lo','過熱蒸氣','SH₈','in']];
+const PXY={1:[115,246],2:[115,128],3:[192,45],4:[478,45],5:[545,140],6:[545,230],7:[478,311],8:[192,311]};
+const COMP={comp:['壓縮機','1 → 2 等熵壓縮（ηis = 100%，s₂ = s₁）','w = h₂ − h₁；W = ṁ · w','W','理論壓縮功'],cond:['冷凝器','3 → 4 等壓放熱至過冷（SC₄ 為輸入）','Qc = ṁ · (h₃ − h₄)','Qc','冷凝放熱'],valve:['膨脹閥','5 → 6 等焓節流','h₆ = h₅','x6','出口乾度'],evap:['蒸發器','7 → 8 等壓吸熱至過熱（SH₈ 為輸入）','Qe = ṁ · (h₈ − h₇)','m','質量流率'],liq:['液管 4 → 5','絕熱、穩態、單相；摩擦與靜壓改變壓力','P₅ = P₄ − ΔP摩擦 − ΔP靜壓','SC5','沿程最低 SC'],suc:['吸氣管 8 → 1','絕熱、穩態；壓差改變吸氣比容','P₁ = P₈ − ΔP總','dPs','吸氣管壓差']};
+function cycle(){
+  const c=R(),u=U(),x=X(),fl=caseFlash(),g=geo(c),stl=stale(),cls=stl?'old':'';
+  const e=errs(),cs=S.cs;
+  const F=[['Qe','冷凍能力 Qe','kW',(cs.Qe/3.517).toFixed(2)+' RT'],['Te','蒸發溫度 Te','°C',(cs.Te*1.8+32).toFixed(1)+' °F'],['Tc','冷凝溫度 Tc','°C',(cs.Tc*1.8+32).toFixed(1)+' °F'],['SH','蒸發器出口過熱度 SH₈','K',(cs.SH*1.8).toFixed(1)+' °R'],['SC','冷凝器出口過冷度 SC₄','K',(cs.SC*1.8).toFixed(1)+' °R']];
+  const kv=(k,lbl,val,unit,tr,note='')=>`<button data-a="tr" data-v="${tr}"><span class="k">${lbl}</span><span class="num val ${cls}">${val}<span class="cap"> ${unit}</span></span>${note?`<span class="cap">${note}</span>`:''}</button>`;
+  const isPt=S.sel[0]==='p',n=isPt?+S.sel.slice(1):0,p=isPt?PTS[n-1]:null,cp=isPt?null:COMP[S.sel];
+  const down=k=>fl&&[6,7].includes(k);
+  const ptBtns=PTS.map(q=>{const on=n===q[0],col=q[2]==='hi'?'var(--hi)':'var(--lo)',d=down(q[0]),f5=fl&&q[0]===5;
+    return `<button data-a="sel" data-v="p${q[0]}" aria-pressed="${on}" aria-label="狀態點 ${q[0]}：${q[1]}" class="num" style="position:absolute;left:${PXY[q[0]][0]}px;top:${PXY[q[0]][1]}px;width:30px;height:30px;border-radius:999px;font-weight:600;font-size:13px;border:2px ${d?'dashed':'solid'} ${f5?'var(--er)':col};background:${on?col:'var(--sf)'};color:${on?'var(--sf)':(f5?'var(--er)':col)};${on?'box-shadow:0 0 0 4px var(--prs)':''}">${f5?'✕':q[0]}</button>`}).join('');
+  const segs=[['comp',92,162,76,76,'999px',''],['cond',228,32,244,56,'10px',''],['evap',228,298,244,56,'10px',''],['valve',540,178,40,44,'8px',''],['liq',572,92,80,30,'8px','液管 4→5'],['suc',8,266,100,30,'8px','吸氣管 8→1']];
+  const segB=segs.map(s=>`<button data-a="sel" data-v="${s[0]}" aria-pressed="${S.sel===s[0]}" aria-label="${COMP[s[0]][0]}" style="position:absolute;left:${s[1]}px;top:${s[2]}px;width:${s[3]}px;height:${s[4]}px;border-radius:${s[5]};font-size:12px;font-weight:600;padding:0;background:${s[6]?'var(--sf)':'transparent'};color:${s[0]==='liq'?'var(--hi)':s[0]==='suc'?'var(--lo)':'inherit'};border:1.5px solid ${S.sel===s[0]?'var(--pr)':(s[6]?(s[0]==='liq'?'var(--hi)':'var(--lo)'):'transparent')}">${s[6]}</button>`).join('');
+  let detail;
+  if(isPt){const f5=fl&&n===5,d=down(n);
+    const rows=[['壓力 P',u.P],['溫度 T',u.T],['比焓 h',u.h],['比熵 s',u.s],['密度 ρ',u.rho],['比容 v',u.v],['局部飽和溫度 Tsat',u.T]].map(r=>[r[0],d?'—':x,r[1]]);
+    if(p[6])rows.push(['乾度 x','—'===x||d?'—':x,'—']);
+    if(p[4])rows.push([p[4]+(p[5]==='in'?'（輸入）':'（結果）'),p[5]==='in'?String(p[4]==='SC₄'?c.SC:c.SH):(f5?'≤ 0':x),u.dT]);
+    detail=`<div class="cap">狀態點</div><h2 style="font-size:16px">狀態點 ${n}：${p[1]}</h2><div style="font-size:13px;color:${f5?'var(--er)':'var(--ink2)'}">${f5?'✕ 液管在到達 5 點前閃蒸：位置 XX m（示意），單相模型在此結束':d?'— 下游狀態不輸出（液管已閃蒸）':'相態：'+p[3]}</div>
+    <div class="tw"><table><thead><tr><th style="width:46%">性質</th><th class="r">數值</th><th>單位</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td class="r num"><button class="v ${cls}" data-a="tr" data-v="${r[0].startsWith('SC₅')?'SC5':r[0].startsWith('SH₁')?'SH1':r[0].startsWith('乾度')?'x6':'pt'}">${r[1]}</button></td><td class="cap">${r[2]}</td></tr>`).join('')}</tbody></table></div>
+    ${[2,3].includes(n)?'<div class="cap">2 與 3 是同一狀態（熱交換器壓降不計），圖上分開只為標示。</div>':''}${[6,7].includes(n)?'<div class="cap">6 與 7 是同一狀態，圖上分開只為標示。</div>':''}`}
+  else{const off=fl&&['comp','cond'].includes(S.sel);
+    detail=`<div class="cap">${['liq','suc'].includes(S.sel)?'管段':'元件'}</div><h2 style="font-size:16px">${cp[0]}</h2>
+    <div><div class="lbl">熱力過程</div><div>${cp[1]}</div></div>
+    <div class="note n-mu"><div class="lbl">代表公式</div><div class="num" style="color:var(--ink)">${cp[2]}</div></div>
+    <div><div class="lbl">${cp[4]}</div><button class="v num ${cls}" data-a="tr" data-v="${cp[3]}" style="font-size:18px">${off?'不輸出（液管閃蒸）':x}</button></div>
+    <div class="cap">工況快照：${esc(condLine(c))}${['liq','suc'].includes(S.sel)?'；'+esc(caseLine(c)):''}</div>
+    ${['liq','suc'].includes(S.sel)?`<button class="btn" data-a="toProf" data-v="${S.sel}" style="align-self:flex-start">看沿程分布</button>`:''}`}
+  const ch=S.chart==='ph'?{dome:'M64,290 C74,200 124,60 240,34 C330,40 392,160 430,290',cyc:'M440,234 C462,170 484,110 506,58 L138,58 L136,80',cyc2:'M136,80 L136,222 L426,222 L440,234',ref:'M426,222 C450,160 476,105 500,58 L138,58 L138,222 Z',p:{1:[440,234],2:[506,58],4:[138,58],5:[136,80],6:[136,222],8:[426,222]},x:'比焓 h ['+u.h+']',y:'壓力 P ['+u.P+']，對數軸'}:
+   {dome:'M64,292 C94,150 164,36 240,30 C318,36 386,150 418,292',cyc:'M430,214 L430,70 C410,92 396,104 378,108 L118,108 L120,118',cyc2:'M120,118 C128,170 140,205 150,226 L410,226 L430,214',ref:'M410,226 L410,74 C392,94 380,104 372,108 L118,108 L146,226 Z',p:{1:[430,214],2:[430,70],4:[118,108],5:[120,118],6:[150,226],8:[410,226]},x:'比熵 s ['+u.s+']',y:'溫度 T ['+u.T+']'};
+  const solved=S.res.st==='done',op=stl?.45:1;
+  const lab={1:'1',2:'2≡3',4:'4',5:'5',6:'6≡7',8:'8'};
+  const dots=solved?Object.keys(ch.p).filter(k=>!(fl&&k==='6')).map(k=>{const on=(n==k)||(k==2&&n==3)||(k==6&&n==7),[a,b]=ch.p[k],lo=['1','6','8'].includes(k);return `<circle cx="${a}" cy="${b}" r="${on?8:5}" fill="${fl&&k==='5'?'var(--er)':on?'var(--pr)':lo?'var(--lo)':'var(--hi)'}" stroke="var(--sf)" stroke-width="1.5" opacity="${op}"/><text x="${a+(['4','5','6'].includes(k)?-34:10)}" y="${b+(k==='5'?16:-8)}" font-size="12" font-weight="600" fill="var(--ink)">${lab[k]}${fl&&k==='5'?' ✕':''}</text>`}).join(''):'';
+  return `<section aria-label="冷凍循環模型" style="display:flex;flex-direction:column;gap:14px">
+<div class="row">
+ <div class="card wcap" style="flex:1 1 230px;max-width:290px;gap:9px">
+  <div class="hd"><h2>工況設定</h2><span class="cap">目前案例，輸入為 SI</span></div>
+  <div><label class="lbl" for="ref">冷媒</label><select id="ref" class="fld" disabled><option>R32（本研究固定）</option></select></div>
+  ${F.map(f=>`<div><div style="display:flex;justify-content:space-between"><label class="lbl" for="f-${f[0]}">${f[1]}</label><span class="tag t-pr">輸入</span></div>
+   <div style="display:flex;gap:8px;align-items:center;margin-top:3px"><input id="f-${f[0]}" class="fld num" type="number" step="0.5" value="${esc(cs[f[0]])}" data-f="${f[0]}" aria-invalid="${!!e[f[0]]}" style="text-align:right"><span class="cap" style="width:30px">${f[2]}</span></div>
+   ${e[f[0]]?`<div style="font-size:12px;color:var(--er)">${e[f[0]]}</div>`:`<div class="cap num">≈ ${f[3]}</div>`}</div>`).join('')}
+  <div><div class="lbl">壓縮效率 ηis</div><div class="note n-mu num" style="display:flex;justify-content:space-between;padding:7px 10px"><span>100 %</span><span class="cap">固定・唯讀</span></div></div>
+  <details><summary>模型假設</summary><ul class="cap" style="margin:4px 0;padding-left:18px"><li>穩態、絕熱、單相管流；忽略動能、保留位能</li><li>熱交換器內壓降不計；2≡3、6≡7</li><li>膨脹閥等焓 h₆ = h₅</li><li>壓力為絕對壓力（CoolProp）</li></ul></details>
+  <div class="note n-mu" style="padding:8px 10px"><div class="lbl">管路與管徑（在管路頁設定）</div><div class="cap">${esc(caseLine(cs))}</div><button class="lnk" data-a="tab" data-v="pipe">前往管路配置與選型</button></div>
+ </div>
+ <div class="card" style="flex:999 1 480px">
+  <div class="hd"><h2>四大元件與八個狀態點</h2><span class="cap">點元件、狀態點、管段或下方表格列，圖與表同步高亮</span>
+   <span style="margin-left:auto;display:flex;gap:12px;font-size:12px;color:var(--ink2)"><span><svg width="20" height="6" aria-hidden="true"><line x1="0" y1="3" x2="20" y2="3" stroke="var(--hi)" stroke-width="3"/></svg> 高壓側</span><span><svg width="20" height="6" aria-hidden="true"><line x1="0" y1="3" x2="20" y2="3" stroke="var(--lo)" stroke-width="3"/></svg> 低壓側</span></span></div>
+  <div class="fitbox" style="position:relative;width:100%;max-width:660px;margin:0 auto;aspect-ratio:660/390"><div class="fitin" style="position:absolute;left:0;top:0;width:660px;height:390px;transform-origin:0 0">
+   <svg width="660" height="390" viewBox="0 0 660 390" aria-hidden="true" style="position:absolute;inset:0">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--hi)"/></marker><marker id="al" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--lo)"/></marker></defs>
+    <polyline points="130,166 130,60 226,60" fill="none" stroke="var(--hi)" stroke-width="3" marker-end="url(#ah)"/>
+    <polyline points="470,60 560,60 560,180" fill="none" stroke="var(--hi)" stroke-width="6" marker-end="url(#ah)"/>
+    <polyline points="560,220 560,326 474,326" fill="none" stroke="var(--lo)" stroke-width="3" marker-end="url(#al)" ${fl?'stroke-dasharray="3 5" opacity=".5"':''}/>
+    <polyline points="230,326 130,326 130,238" fill="none" stroke="var(--lo)" stroke-width="6" stroke-dasharray="10 5" marker-end="url(#al)"/>
+    <rect x="230" y="34" width="240" height="52" rx="8" fill="var(--his)" stroke="var(--hi)" stroke-width="1.5"/>
+    <rect x="230" y="300" width="240" height="52" rx="8" fill="var(--los)" stroke="var(--lo)" stroke-width="1.5"/>
+    <circle cx="130" cy="200" r="34" fill="var(--sf)" stroke="var(--ink)" stroke-width="1.5"/><path d="M108,180L152,190M108,220L152,210" stroke="var(--ink)" stroke-width="1.5"/>
+    <path d="M546,182L574,182L560,200ZM546,218L574,218L560,200Z" fill="var(--sf)" stroke="var(--ink)" stroke-width="1.5"/>
+    <text x="350" y="22" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">冷凝器</text><text x="350" y="374" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">蒸發器</text>
+    <text x="80" y="205" text-anchor="end" font-size="13" font-weight="600" fill="var(--ink)">壓縮機</text><text x="584" y="205" font-size="13" font-weight="600" fill="var(--ink)">膨脹閥</text>
+    <text x="150" y="110" font-size="11" fill="var(--mu)">2 ≡ 3 簡化重合</text><text x="548" y="282" text-anchor="end" font-size="11" fill="var(--mu)">6 ≡ 7 簡化重合</text>
+    ${fl?'<text x="350" y="290" text-anchor="middle" font-size="12" fill="var(--er)">液管閃蒸：不輸出 6、7 與循環性能</text>':''}
+   </svg>${segB}${ptBtns}</div></div>
+ </div>
+ <div class="wcap" style="flex:1 1 220px;max-width:270px;display:flex;flex-direction:column;gap:8px">
+  <div class="hd"><h2>理論性能</h2><span class="tag ${S.res.st==='done'?(stl?'t-wa':(fl?'t-er':'t-ok')):'t-mu'}">${S.res.st==='done'?(stl?'上次結果':(fl?'閃蒸・部分不輸出':'示意')):'—'}</span></div>
+  <div class="kpi" style="grid-template-columns:1fr 1fr">
+   ${kv('','理論 COP',fl?'—':x,'','COP')}${kv('','無管路基準 COP',x,'','COP0')}
+   ${kv('','COP 差異',fl?'—':x,'%','dCOP')}${kv('','理論壓縮功',fl?'—':x,u.W,'W')}
+   ${kv('','冷凝放熱',fl?'—':x,u.W,'Qc')}${kv('','質量流率 ṁ',x,u.m,'m')}
+  </div>
+  <div class="lbl" style="margin-top:4px">過冷度與過熱度</div>
+  <div class="tw"><table><thead><tr><th>項目</th><th>類型</th><th class="r">值</th></tr></thead><tbody>
+   <tr><td>SC₄</td><td><span class="tag t-pr">輸入</span></td><td class="r num">${c.SC} ${u.dT}</td></tr>
+   <tr><td>SH₈</td><td><span class="tag t-pr">輸入</span></td><td class="r num">${c.SH} ${u.dT}</td></tr>
+   <tr><td>SC₅</td><td><span class="tag t-mu">結果</span></td><td class="r num"><button class="v ${cls}" data-a="tr" data-v="SC5">${fl?'≤ 0':x}</button></td></tr>
+   <tr><td>液管最低 SC</td><td><span class="tag t-mu">結果</span></td><td class="r num"><button class="v ${cls}" data-a="tr" data-v="SC5">${fl?'≤ 0':x}</button></td></tr>
+   <tr><td>SH₁</td><td><span class="tag t-mu">結果</span></td><td class="r num"><button class="v ${cls}" data-a="tr" data-v="SH1">${x}</button></td></tr>
+  </tbody></table></div>
+  <div class="cap">結果對應工況：${S.res.st==='done'?esc(condLine(c)):'尚未計算'}</div>
+ </div>
+</div>
+<details class="card" ${S.flow?'open':''} data-tog="flow"><summary>計算流程與公式（8 步，先求 h₅ 與 ṁ，再分段計算，沒有循環依賴）</summary>
+ <ol style="margin:4px 0 0;padding-left:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 18px;font-size:13px">
+  ${[['狀態 4、8 物性（Tc、SC₄；Te、SH₈）','pt'],['依液管淨高差求 h₅ = h₄ − g·Δz／1000','m'],['等焓節流 h₆ = h₇ = h₅','x6'],['ṁ = Qe ／ (h₈ − h₅)','m'],['液管分段壓降、物性與閃蒸檢查','SC5'],['液管有效後，吸氣管分段計算','dPs'],['壓縮機入口狀態 → 等熵壓縮 s₂ = s₁','W'],['W、Qc 與 COP','COP']].map((s,i)=>`<li><button class="lnk" data-a="tr" data-v="${s[1]}" style="font-size:13px;text-align:left">${s[0]}</button>${fl&&i===4?' <span class="tag t-er">此管徑閃蒸，6～8 不執行</span>':''}</li>`).join('')}
+ </ol></details>
+<div class="row">
+ <div class="card" style="flex:999 1 520px">
+  <div class="hd"><div class="seg" role="group" aria-label="圖表"><button aria-pressed="${S.chart==='ph'}" data-a="chart" data-v="ph">P-h 圖</button><button aria-pressed="${S.chart==='ts'}" data-a="chart" data-v="ts">T-s 圖</button></div>
+   <span class="tag t-wa" style="margin-left:auto">概念示意・不是冷媒物性圖</span></div>
+  <div class="scroll svgbox"><svg viewBox="0 0 600 320" role="img" aria-label="${S.chart==='ph'?'P-h':'T-s'} 概念示意圖" style="min-width:480px">
+   <line x1="56" y1="292" x2="580" y2="292" stroke="var(--bd2)"/><line x1="56" y1="14" x2="56" y2="292" stroke="var(--bd2)"/>
+   <text x="580" y="312" text-anchor="end" font-size="12" fill="var(--ink2)">${ch.x}</text><text x="18" y="150" font-size="12" fill="var(--ink2)" transform="rotate(-90 18 150)" text-anchor="middle">${ch.y}</text>
+   <path d="${ch.dome}" fill="none" stroke="var(--faint)" stroke-width="1.5" stroke-dasharray="2 3"/>
+   ${solved?`<path d="${ch.ref}" fill="none" stroke="var(--ink2)" stroke-width="1.3" stroke-dasharray="5 4" opacity="${op*.8}"/>
+   <path d="${ch.cyc}" fill="none" stroke="var(--pr)" stroke-width="2.5" opacity="${op}"/>${fl?'':`<path d="${ch.cyc2}" fill="none" stroke="var(--pr)" stroke-width="2.5" opacity="${op}"/>`}${dots}`:`<text x="320" y="170" text-anchor="middle" font-size="13" fill="var(--ink2)">尚未計算：計算後才繪出狀態點</text>`}
+  </svg></div>
+  <div class="cap">實線：目前案例（含管路）；虛線：無管路基準（管長、局部等效長度、高差皆為 0）；點線：飽和曲線位置示意。${fl?'液管閃蒸：5 點之後不繪製。':''}</div>
+ </div>
+ <div class="card" style="flex:1 1 300px;max-width:420px">${detail}</div>
+</div>
+<div class="card">
+ <div class="hd"><h2>八點狀態表</h2><span class="cap">壓力為絕對壓力；乾度只在兩相區有值；SC／SH 依輸入與結果分欄</span></div>
+ <div class="tw"><table style="min-width:900px"><thead><tr><th>點</th><th>位置</th><th class="r">P ${u.P}</th><th class="r">T ${u.T}</th><th class="r">h ${u.h}</th><th class="r">s ${u.s}</th><th class="r">ρ ${u.rho}</th><th class="r">v ${u.v}</th><th>相態</th><th class="r">Tsat ${u.T}</th><th class="r">輸入 SC／SH</th><th class="r">結果 SC／SH</th><th class="r">乾度</th></tr></thead><tbody>
+ ${PTS.map(q=>{const d=down(q[0]),f5=fl&&q[0]===5,v=d?'—':x,on=n===q[0];return `<tr class="${on?'sel':''}"><td><button data-a="sel" data-v="p${q[0]}" aria-pressed="${on}" class="num" style="width:28px;height:28px;border-radius:999px;border:2px solid ${q[2]==='hi'?'var(--hi)':'var(--lo)'};background:var(--sf);font-weight:600">${q[0]}</button></td><td>${q[1]}</td>${[0,1,2,3,4,5].map(()=>`<td class="r num ${cls}">${v}</td>`).join('')}<td style="color:${f5?'var(--er)':'inherit'}">${f5?'✕ 閃蒸：超出單相模型':d?'— 不輸出':q[3]}</td><td class="r num ${cls}">${v}</td><td class="r num">${q[5]==='in'?q[4]+' '+(q[4]==='SC₄'?c.SC:c.SH):'—'}</td><td class="r num ${cls}">${q[5]==='out'?q[4]+' '+(f5?'≤ 0':x):'—'}</td><td class="r num ${cls}">${q[6]&&!d?x:'—'}</td></tr>`}).join('')}
+ </tbody></table></div>
+</div></section>`;
+}
+/* ---------- pipe page ---------- */
+function pathSvg(c,marks){
+  const g=geo(c);const hw=g.noH?0:60+(g.Lh/(g.L||1))*240,vh=g.noRise?0:60+(g.Lv/(g.L||1))*150;
+  const ox=112,yo=g.noRise?150:(g.up?262:58),yi=g.noRise?yo:(g.up?yo-vh:yo+vh),jx=ox+hw,sg=(g.up||g.noRise)?14:-14,rs=riser(c);
+  const liq=g.noRise?`${ox},${yo} ${jx},${yo}`:`${ox},${yo} ${jx},${yo} ${jx},${yi}`;
+  const suc=g.noRise?`${jx},${yo+sg} ${ox},${yo+sg}`:`${jx+14},${yi} ${jx+14},${yo+sg} ${ox},${yo+sg}`;
+  const ib=g.noRise?[jx+4,yo-18]:(g.up?[jx-30,yi-50]:[jx-30,yi+6]);
+  const mid=yo+(yi-yo)*0.35+(g.up?0:-4);
+  let mk='';
+  if(marks){if(marks.sc){const sx=marks.sc[0],sy=marks.sc[1],nar=sx-112<170;mk+=`<circle cx="${sx}" cy="${sy}" r="7" fill="var(--sf)" stroke="var(--hi)" stroke-width="2.5"/><text x="${nar?sx+30:sx-12}" y="${sy+(g.noRise?34:(g.up?20:-12))}" text-anchor="${nar?'start':'end'}" font-size="11" fill="var(--hi)">${marks.flash?'閃蒸位置（示意）':'最低 SC（位置示意）'}</text>`}
+   if(marks.oil)mk+=`<circle cx="${jx+14}" cy="${marks.oil}" r="6" fill="var(--lo)" stroke="var(--sf)" stroke-width="2"/><text x="${jx+30}" y="${marks.oil+4}" font-size="11" fill="var(--lo)">回油最嚴格（示意）</text>`}
+  return `<svg viewBox="0 0 560 320" role="img" aria-label="路徑示意：${esc(caseLine(c))}" style="min-width:440px">
+  <defs><marker id="pah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--hi)"/></marker><marker id="pal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--lo)"/></marker></defs>
+  ${rs?`<rect x="${jx+4}" y="${Math.min(yi,yo+sg)}" width="20" height="${Math.abs(yi-yo-sg)}" rx="4" fill="var(--los)"/>`:''}
+  <polyline points="${liq}" fill="none" stroke="var(--hi)" stroke-width="4" marker-end="url(#pah)"/>
+  <polyline points="${suc}" fill="none" stroke="var(--lo)" stroke-width="4" stroke-dasharray="9 5" marker-end="url(#pal)"/>
+  <rect x="${ox-84}" y="${yo+sg/2-26}" width="80" height="52" rx="6" fill="var(--sf)" stroke="var(--ink)" stroke-width="1.5"/><text x="${ox-44}" y="${yo+sg/2+5}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">室外機</text>
+  <rect x="${ib[0]}" y="${ib[1]}" width="80" height="44" rx="6" fill="var(--sf)" stroke="var(--ink)" stroke-width="1.5"/><text x="${ib[0]+40}" y="${ib[1]+27}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">室內機</text>
+  ${g.noH?'':`<text x="${(ox+jx)/2}" y="${(g.up||g.noRise)?yo-12:yo+28}" text-anchor="middle" font-size="12" fill="var(--ink)">水平 ${len(g.Lh)}</text>`}
+  ${g.noRise?'':`<text x="${jx+30}" y="${mid}" font-size="12" fill="var(--ink)">垂直 ${len(g.Lv)}</text><text x="${jx+30}" y="${mid+16}" font-size="11" fill="${rs?'var(--lo)':'var(--mu)'}">${rs?'吸氣上升段：回油檢查':'吸氣下降段：只報流速'}</text>`}
+  ${mk}</svg>`;
+}
+function liqRowSt(i){const sr=S.srch,inc=sr.lm==='auto'||+sr.lm===i;
+  if(!inc)return ['未納入（液管固定）','t-mu','x'];
+  if(sr.st==='none')return ['○ 待比較','t-mu','none'];if(sr.st==='running')return ['比較中…','t-pr','none'];
+  if(S.demo.missing&&i===4)return ['◇ 資料不足：內徑待補','t-wa','miss'];
+  if(S.demo.flash.includes(i))return ['✕ 閃蒸：超出單相範圍','t-er','bad'];
+  return [srchStale()?'◌ 待更新':'● 有效（示意）',srchStale()?'t-wa':'t-ok','ok']}
+function sucRowSt(i){const sr=S.srch,inc=sr.sm==='auto'||+sr.sm===i;
+  if(!inc)return ['未納入（吸氣管固定）','t-mu','x'];
+  if(sr.st==='none')return ['○ 待比較','t-mu','none'];if(sr.st==='running')return ['比較中…','t-pr','none'];
+  if(S.demo.missing&&i===4)return ['◇ 資料不足：內徑待補','t-wa','miss'];
+  if(S.demo.fail.includes(i))return ['✕ 求解失敗：第 XX 段未收斂','t-er','fail'];
+  return [srchStale()?'◌ 待更新':'● 有效（示意）',srchStale()?'t-wa':'t-ok','ok']}
+function ruleLiq(){if(S.srch.st!=='done')return -1;for(let i=0;i<5;i++)if(liqRowSt(i)[2]==='ok')return i;return -2}
+function pairSt(l,s){const a=liqRowSt(l),b=sucRowSt(s);if(a[2]==='x'||b[2]==='x')return ['未納入','x'];if(a[2]==='none')return [a[0],'none'];if(a[2]==='bad')return ['液管閃蒸','bad'];if(b[2]==='fail')return ['吸氣管求解失敗','fail'];if(a[2]==='miss'||b[2]==='miss')return ['資料不足','miss'];return ['有效（示意）','ok']}
+function oilJudge(i){const st=sucRowSt(i)[2];if(!riser(S.srch.snap||S.cs))return ['不適用：無吸氣上升段','t-mu'];if(st==='none'||st==='x')return ['—','t-mu'];if(st==='miss')return ['待資料','t-wa'];if(st==='fail')return ['—','t-mu'];return ['XX（達到／未達到 '+vth(S.vmin)+'）','t-mu']}
+function pipe(){
+  const c=S.cs,g=geo(c),u=U(),sr=S.srch,e=errs(),rs=riser(c),solved=S.res.st==='done'&&!stale(),fl=caseFlash();
+  const sx=sr.st==='done'?'XX':'—',cnt=(sr.lm==='auto'?5:1)*(sr.sm==='auto'?5:1);
+  const marks=solved?{sc:fl?[112+(g.noH?0:(60+(g.Lh/g.L)*240)*.7),g.noRise?150:(g.up?262:58)]:null,flash:fl,oil:null}:null;
+  if(solved){const hw=g.noH?0:60+(g.Lh/(g.L||1))*240,vh=g.noRise?0:60+(g.Lv/(g.L||1))*150,yo=g.noRise?150:(g.up?262:58),yi=g.noRise?yo:(g.up?yo-vh:yo+vh);
+    if(!fl)marks.sc=g.noRise?[112+hw,yo]:(g.up?[112+hw,yi]:[112+hw,yo]);
+    if(rs)marks.oil=yi-(yi-(yo-14))*.2}
+  const rule=ruleLiq();
+  const pv=S.prev;
+  const selSet=(t,i)=>t==='l'?(pv&&pv.l===i):(pv&&pv.s===i);
+  const liqRows=SZ.map((z,i)=>{const st=liqRowSt(i),ok=st[2]==='ok',v=ok?sx:(st[2]==='bad'?'XX':'—'),cur=c.liq===i,open=S.exL===i;
+   return `<tr class="${selSet('l',i)?'sel':''} ${cur?'cur':''}"><th scope="row" style="font-weight:500;text-align:left;padding:7px 9px;border-bottom:1px solid var(--bd);background:transparent;color:var(--ink);white-space:nowrap"><button class="lnk" data-a="pickL" data-v="${i}" aria-pressed="${selSet('l',i)}" style="font-size:13px">${sz(i)}</button>${cur?' <span class="tag t-pr">目前</span>':''}${rule===i?' <span class="tag t-ok">規則最小</span>':''}</th>
+   <td class="r num">${z.od}</td><td class="r num">${st[2]==='miss'?'待補':(st[2]==='x'?'—':'XX')}</td><td class="r num">${v}</td><td class="r num">${v}</td><td class="r num">${st[2]==='x'||st[2]==='none'?'—':(g.noRise?'0':(g.up?'+':'−')+'XX')}</td><td class="r num">${st[2]==='bad'?'—':v}</td><td class="r num">${st[2]==='bad'?'≤ 0':v}</td><td>${ok?'XX m':(st[2]==='bad'?'閃蒸於 XX m':'—')}</td><td><span class="tag ${st[1]}">${st[0]}</span></td>
+   <td><button class="lnk" data-a="exL" data-v="${i}" aria-expanded="${open}">${open?'收合':'分段'}</button></td></tr>
+   ${open?`<tr><td colspan="11" style="background:var(--sf2)"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 16px;font-size:12.5px"><span>水平段 ${len(g.Lh)}：流速 ${v} ${u.V}、ΔP摩擦 ${v} ${u.dP}</span><span>垂直段 ${len(g.Lv)}（${g.noRise?'無':g.up?'上升':'下降'}）：ΔP摩擦 ${v}、ΔP靜壓 ${g.noRise?'0':(g.up?'+':'−')+'XX'} ${u.dP}</span><span>彎頭等效長度依段長比例分配：XX m</span><span>流速定義：段內最小／最大（入口密度與出口密度）</span></div></td></tr>`:''}`}).join('');
+  const vm=S.vmin;
+  const sucRows=SZ.map((z,i)=>{const st=sucRowSt(i),ok=st[2]==='ok',v=ok?sx:'—',cur=c.suc===i,open=S.exS===i,oj=oilJudge(i);
+   return `<tr class="${selSet('s',i)?'sel':''} ${cur?'cur':''}"><th scope="row" style="font-weight:500;text-align:left;padding:7px 9px;border-bottom:1px solid var(--bd);background:transparent;color:var(--ink);white-space:nowrap"><button class="lnk" data-a="pickS" data-v="${i}" aria-pressed="${selSet('s',i)}" style="font-size:13px">${sz(i)}</button>${cur?' <span class="tag t-pr">目前</span>':''}</th>
+   <td class="r num">${v}</td><td class="r num">${v}</td><td class="r num">${g.noH?'無水平段':v}</td><td class="r num">${g.noRise?'無垂直段':v+(rs?' ↑':' ↓')}</td><td class="r num">${rs&&ok?v:(rs?'—':'不適用')}</td><td class="r num">${rs&&ok?v+' %':(rs?'—':'不適用')}</td><td><span class="tag ${oj[1]}">${oj[0]}</span></td><td><span class="tag ${st[1]}">${st[0]}</span></td>
+   <td><button class="lnk" data-a="exS" data-v="${i}" aria-expanded="${open}">${open?'收合':'詳情'}</button></td></tr>
+   ${open?`<tr><td colspan="10" style="background:var(--sf2)"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px 16px;font-size:12.5px"><span>內徑 ${st[2]==='miss'?'待補（ASTM B280 3/4 in）':'XX mm（ASTM B280）'}</span><span>ΔP摩擦 ${v}、ΔP靜壓 ${g.noRise?'0':(rs?'+':'−')+'XX'}、總 ${v} ${u.dP}</span><span>水平段流速 ${g.noH?'—':v} ${u.V}；一般參考 ${hband()}（只列參考，不篩選）</span><span>${rs?'上升段最低流速 '+v+' '+u.V+'，最嚴格位置 XX m':'下降段：只報流速，不套上升門檻'}</span><span>ṁ_min,ref：6.0 → ${rs?v:'—'}；7.62 → ${rs?v:'—'}；8.0 → ${rs?v:'—'} ${u.m}</span><span>COP 邊際效益（相對小一號）：${ok&&i>0?v+' %':'—'}</span></div></td></tr>`:''}`}).join('');
+  const matrix=`<div class="scroll"><div style="display:grid;grid-template-columns:96px repeat(5,minmax(92px,1fr));gap:6px;min-width:600px">
+   <div class="cap" style="align-self:end">液管 ＼ 吸氣管</div>${SZ.map((z,j)=>`<div style="text-align:center;font-weight:500;font-size:13px">${sz(j)}</div>`).join('')}
+   ${SZ.map((zl,i)=>`<div style="align-self:center;font-weight:500;font-size:13px">${sz(i)}</div>`+SZ.map((zs,j)=>{const ps=pairSt(i,j),cur=c.liq===i&&c.suc===j,sel=pv&&pv.l===i&&pv.s===j,bad=['bad','fail'].includes(ps[1]);
+     const main=S.mv==='cop'?(ps[1]==='ok'?'COP '+sx:'—'):ps[0];
+     return `<button data-a="pickP" data-v="${i},${j}" aria-pressed="${!!sel}" aria-label="液管 ${sz(i)}、吸氣管 ${sz(j)}：${ps[0]}${cur?'，目前案例':''}" style="min-height:54px;border-radius:8px;border:${sel?'2px solid var(--pr)':'1px solid var(--bd)'};background:${ps[1]==='x'?'var(--sf2)':'var(--sf)'};color:${bad?'var(--er)':ps[1]==='x'?'var(--mu)':'var(--ink)'};font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative">${cur?'<span class="tag t-pr" style="position:absolute;top:-8px;left:4px;font-size:10px;padding:0 6px">目前</span>':''}<span class="num">${bad?'✕ ':ps[1]==='miss'?'◇ ':''}${esc(main)}</span></button>`}).join('')).join('')}
+  </div></div><div class="cap">格子不以顏色深淺表示 COP 高低，也不代表實機工程合格。</div>`;
+  let prevBox='';
+  if(pv&&pv.l!=null&&pv.s!=null){const ps=pairSt(pv.l,pv.s),same2=c.liq===pv.l&&c.suc===pv.s,canApply=ps[1]==='ok'&&!same2&&!srchStale();
+    const why=same2?'這就是目前案例的管徑。':ps[1]==='x'?'這組不在本次候選範圍內（未納入），不能套用。':ps[1]==='none'?'尚未比較候選，請先按「比較候選管徑」。':srchStale()?'候選結果對應的幾何或工況已改變，請重新比較。':ps[1]==='bad'?'液管閃蒸：不能當成有效推薦套用。':ps[1]==='fail'?'求解失敗：不能套用。':ps[1]==='miss'?'資料不足：內徑待補，不能套用。':'';
+    prevBox=`<div class="card" style="border-color:var(--pr)"><div class="hd"><span class="cap">候選組合預覽（不會自動改動目前案例）</span></div><h2 style="font-size:16px">液管 ${sz(pv.l)} ＋ 吸氣管 ${sz(pv.s)}</h2>
+     <div class="kpi">${[['理論 COP','COP'],['液管最低 SC','SC5'],['吸氣管 ΔP總','dPs'],['吸氣流速','dPs'],['回油需求比例','oil']].map(k=>`<button data-a="tr" data-v="${k[1]}"><span class="k">${k[0]}</span><span class="num val" style="font-size:17px">${ps[1]==='ok'?(k[1]==='oil'&&!rs?'不適用':sx):'—'}</span></button>`).join('')}</div>
+     <div class="note ${ps[1]==='ok'?'n-mu':'n-er'}">有效性：${esc(ps[0])}${why?'。'+why:''}</div>
+     <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn p" data-a="apply" ${canApply?'':'disabled'}>套用至目前案例</button>${['bad','fail'].includes(ps[1])?'<button class="btn" data-a="failCase">以此組建立失效研究案例</button>':''}<button class="btn" data-a="clearPrev">取消預覽</button></div>
+     <div class="cap">套用後目前案例改為這兩種管徑，冷凍循環與性能頁標為待更新，需重新計算。</div></div>`}
+  else prevBox=`<div class="note n-mu">在兩張表各點一列，或在矩陣點一格，就會出現候選組合預覽。</div>`;
+  const noValid=sr.st==='done'&&rule===-2;
+  return `<section aria-label="管路配置與選型" style="display:flex;flex-direction:column;gap:14px">
+<div class="row">
+ <div class="card" style="flex:1 1 270px;max-width:330px">
+  <div class="hd"><h2>目前案例的幾何</h2><span class="cap">兩管共用，流向相反</span></div>
+  <div><div style="display:flex;justify-content:space-between"><label class="lbl" for="p-L">單程總長 L</label><span class="cap">m（每條管）</span></div>
+   <div style="display:flex;gap:8px;align-items:center"><input id="p-Lr" type="range" min="1" max="40" step="0.5" value="${esc(c.L)}" data-f="L" aria-label="單程總長滑桿" style="flex:1;accent-color:var(--pr)"><input id="p-L" class="fld num" type="number" min="0" step="0.5" value="${esc(c.L)}" data-f="L" aria-invalid="${!!e.L}" style="width:80px;text-align:right"></div>
+   ${e.L?`<div style="font-size:12px;color:var(--er)">${e.L}</div>`:''}</div>
+  <div><div style="display:flex;justify-content:space-between"><label class="lbl" for="p-r">垂直比例 r</label><span class="cap">%（水平 = 100% − r）</span></div>
+   <div style="display:flex;gap:8px;align-items:center"><input id="p-rr" type="range" min="0" max="100" step="0.1" value="${(c.r*100).toFixed(1)}" data-f="r" aria-label="垂直比例滑桿" style="flex:1;accent-color:var(--pr)"><input id="p-r" class="fld num" type="number" min="0" max="100" step="0.1" value="${(+(c.r*100).toFixed(2))}" data-f="r" style="width:80px;text-align:right"></div></div>
+  <div id="geoTx" class="note n-mu num" style="font-size:12.5px">${geoText(c)}</div>
+  <div><span class="lbl" id="dirl">室內機相對室外機</span>
+   <div class="seg" role="group" aria-labelledby="dirl" style="display:flex;margin-top:4px"><button style="flex:1" aria-pressed="${c.dir==='up'}" data-a="dir" data-v="up" ${g.noRise?'disabled':''}>室內機較高</button><button style="flex:1" aria-pressed="${c.dir==='down'}" data-a="dir" data-v="down" ${g.noRise?'disabled':''}>室內機較低</button></div>
+   <div class="cap" style="margin-top:4px">${g.noRise?'垂直比例 0%：沒有高差，方向選項停用。':g.up?'液管上升、吸氣管下降。':'液管下降、吸氣管上升（需看回油）。'}${g.noH?' 垂直 100%：沒有水平段。':''}</div></div>
+  <div class="note n-mu" style="padding:8px 10px"><div class="lbl">目前案例管徑</div><div style="font-weight:600">液管 ${sz(c.liq)}／吸氣管 ${sz(c.suc)}</div>
+   <div style="display:flex;gap:8px;margin-top:6px"><select class="fld" data-f="liq" aria-label="目前案例液管" style="height:32px">${SZ.map((z,i)=>`<option value="${i}" ${c.liq===i?'selected':''}>液管 ${sz(i)}</option>`).join('')}</select><select class="fld" data-f="suc" aria-label="目前案例吸氣管" style="height:32px">${SZ.map((z,i)=>`<option value="${i}" ${c.suc===i?'selected':''}>吸氣管 ${sz(i)}</option>`).join('')}</select></div></div>
+  <details><summary>管材、局部損失與固定假設</summary><ul class="cap" style="margin:4px 0;padding-left:18px"><li>實際管長不等於摩擦等效長度；彎頭 4 個／管，Le/D = 30，依段長比例分配</li><li>內徑：ASTM B280 盤管表（單一來源）；缺資料顯示待補</li><li>粗糙度 0.0015 mm；絕熱、穩態、單相</li><li>液管：室外機 → 水平 → 垂直 → 室內機；吸氣管反向</li></ul></details>
+ </div>
+ <div class="card" style="flex:999 1 480px">
+  <div class="hd"><h2>路徑示意</h2><span class="cap">依長度比例縮放，非精確尺寸</span>
+   <span style="margin-left:auto;display:flex;gap:12px;font-size:12px;color:var(--ink2)"><span><svg width="22" height="6" aria-hidden="true"><line x1="0" y1="3" x2="22" y2="3" stroke="var(--hi)" stroke-width="4"/></svg> 液管 4→5</span><span><svg width="22" height="6" aria-hidden="true"><line x1="0" y1="3" x2="22" y2="3" stroke="var(--lo)" stroke-width="4" stroke-dasharray="6 3"/></svg> 吸氣管 8→1</span></span></div>
+  <div class="scroll svgbox" id="pathBox">${pathSvg(c,marks)}</div>
+  <div class="cap">${solved?'最低 SC 與回油最嚴格點的位置由分段計算輸出，圖上位置為示意。':'最低 SC 位置、回油最嚴格位置：待確認（計算目前案例後才標示）。'}</div>
+ </div>
+</div>
+<div class="card" style="gap:12px">
+ <div class="hd"><h2>候選管徑搜尋</h2><span class="cap">比較候選不會改動目前案例；要用某組時再按「套用至目前案例」</span></div>
+ <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+  <div><label class="lbl" for="lm">液管候選</label><select id="lm" class="fld" data-f="lm" style="width:190px">${['auto'].concat([0,1,2,3,4]).map(v=>`<option value="${v}" ${String(sr.lm)===String(v)?'selected':''}>${v==='auto'?'自動（2～6 分，5 種）':'固定 '+sz(v)}</option>`).join('')}</select></div>
+  <div><label class="lbl" for="sm">吸氣管候選</label><select id="sm" class="fld" data-f="sm" style="width:190px">${['auto'].concat([0,1,2,3,4]).map(v=>`<option value="${v}" ${String(sr.sm)===String(v)?'selected':''}>${v==='auto'?'自動（2～6 分，5 種）':'固定 '+sz(v)}</option>`).join('')}</select></div>
+  <span class="tag t-pr" style="margin-bottom:8px">候選範圍 ${cnt} 組</span>
+  <button class="btn p" data-a="search" ${sr.st==='running'||Object.keys(e).length?'disabled':''}>${sr.st==='running'?'比較中…':'比較候選管徑'}</button>
+  <span class="cap" style="margin-bottom:8px">${sr.st==='done'?(srchStale()?'<span style="color:var(--wa)">候選結果待更新：幾何、工況或候選範圍已改變</span>':'候選結果工況：'+esc(condLine(c))+'｜'+esc(dirTx(c))+'，'+len(g.L)):'尚未比較候選'}</span>
+ </div>
+ ${noValid?`<div class="note n-er" role="alert"><b>無合適液管管徑：</b>2～6 分在目前配置下都在液管內閃蒸，不強制推薦，也不以 COP = 0 表示無效。下表保留各管徑的閃蒸位置與最低 SC。可調整的研究參數：垂直比例、方向、SC₄、總長。</div>`:''}
+ <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><div class="seg" role="group" aria-label="候選檢視"><button aria-pressed="${S.pv==='tables'}" data-a="pv" data-v="tables">兩張五列表（主要）</button><button aria-pressed="${S.pv==='matrix'}" data-a="pv" data-v="matrix">25 組矩陣（配對檢視）</button></div>
+  ${S.pv==='matrix'?`<div class="seg" role="group" aria-label="矩陣內容"><button aria-pressed="${S.mv==='status'}" data-a="mv" data-v="status">狀態</button><button aria-pressed="${S.mv==='cop'}" data-a="mv" data-v="cop">COP</button></div>`:''}
+  <span class="cap" style="margin-left:auto">● 有效　◌ 待更新　✕ 閃蒸／失敗　◇ 資料不足　灰底：未納入</span></div>
+ ${S.pv==='tables'?`
+ <div><div class="hd"><h3>液管 4→5：沿程 SC 與閃蒸</h3><span class="cap">選型規則：整段不閃蒸的最小候選尺寸；不另設 SC 裕度。液管尺寸不改變 COP（模型結果）。</span></div>
+  <div class="tw" style="margin-top:6px"><table style="min-width:960px"><thead><tr><th>管徑</th><th class="r">外徑 mm</th><th class="r">內徑 mm</th><th class="r">流速 ${u.V}</th><th class="r">ΔP摩擦 ${u.dP}</th><th class="r">ΔP靜壓 ${u.dP}</th><th class="r">SC₅ ${u.dT}</th><th class="r">最低 SC ${u.dT}</th><th>最低／閃蒸位置</th><th>狀態</th><th></th></tr></thead><tbody>${liqRows}</tbody></table></div></div>
+ <div><div class="hd"><h3>吸氣管 8→1：COP、壓差、流速、回油參考</h3><span class="cap">五種並列比較，不標示推薦管徑；COP 最高不代表實機最適。</span>
+  <div role="group" aria-label="回油參考流速" style="margin-left:auto;display:flex;gap:4px;align-items:center"><span class="cap">V_min</span>${Object.keys(VM).map(k=>`<button class="chip" data-a="vmin" data-v="${k}" aria-pressed="${vm===k}" ${rs?'':'disabled'} title="${VM[k].src}">${vth(k)}${k==='7.62'?'（主）':''}</button>`).join('')}</div></div>
+  ${rs?'':'<div class="cap" style="margin-top:4px">目前沒有吸氣上升段：回油門檻不適用，切換按鈕停用。水平段只列一般參考範圍 '+hband()+'，下降段只報流速。</div>'}
+  <div class="tw" style="margin-top:6px"><table style="min-width:920px"><thead><tr><th>管徑</th><th class="r">理論 COP</th><th class="r">ΔP總 ${u.dP}</th><th class="r">水平段最低流速 ${u.V}</th><th class="r">垂直段流速 ${u.V}</th><th class="r">ṁ_min,ref ${u.m}</th><th class="r">需求比例</th><th>回油參考（${rs?vth(vm):'—'}）</th><th>狀態</th><th></th></tr></thead><tbody>${sucRows}</tbody></table></div>
+  <div class="cap" style="margin-top:4px">ṁ_min,ref = max(ρᵢ·A·V_min)，只取上升段取樣點；需求比例分母是研究基準質量流率，100% 不代表實機滿載。</div></div>`:matrix}
+ ${prevBox}
+</div></section>`;
+}
+function geoText(c){const g=geo(c);return `水平 ${len(g.Lh)}（${(100-g.r*100).toFixed(1)}%）＋垂直 ${len(g.Lv)}（${(g.r*100).toFixed(1)}%）｜淨高差 ${g.noRise?'0':(g.up?'+':'−')+len(g.Lv)}（室內機相對室外機）`}
+/* ---------- analysis ---------- */
+function frame(o){ // empty chart frame with real axes
+  const W=560,H=230,x0=56,y0=196,x1=540,y1=18;
+  const xs=o.xt.map((t,i)=>`<text x="${x0+(x1-x0)*i/(o.xt.length-1)}" y="${y0+16}" text-anchor="middle" font-size="11" fill="var(--mu)">${t}</text>`).join('');
+  const ys=(o.yt||[]).map((t,i,a)=>`<line x1="${x0}" x2="${x1}" y1="${y0-(y0-y1)*i/(a.length-1)}" y2="${y0-(y0-y1)*i/(a.length-1)}" stroke="var(--bd)"/><text x="${x0-6}" y="${y0-(y0-y1)*i/(a.length-1)+4}" text-anchor="end" font-size="11" fill="var(--mu)">${t}</text>`).join('');
+  const lines=(o.lines||[]).map(l=>{const y=y0-(y0-y1)*l.f;return `<line x1="${x0}" x2="${x1}" y1="${y}" y2="${y}" stroke="${l.c}" stroke-dasharray="${l.d||'5 4'}" stroke-width="1.4"/><text x="${x1}" y="${y-4}" text-anchor="end" font-size="11" fill="${l.c}">${l.t}</text>`}).join('');
+  const band=o.band?`<rect x="${x0}" width="${x1-x0}" y="${y0-(y0-y1)*o.band[1]}" height="${(y0-y1)*(o.band[1]-o.band[0])}" fill="var(--sf2)"/><text x="${x0+6}" y="${y0-(y0-y1)*o.band[1]+14}" font-size="11" fill="var(--mu)">${o.bandT}</text>`:'';
+  const mk=o.mark!=null?`<line x1="${x0+(x1-x0)*o.mark}" x2="${x0+(x1-x0)*o.mark}" y1="${y1}" y2="${y0}" stroke="var(--hi)" stroke-width="1.5"/><text x="${x0+(x1-x0)*o.mark}" y="${y1-4}" text-anchor="middle" font-size="11" fill="var(--hi)">目前案例</text>`:'';
+  return `<div class="scroll svgbox"><svg viewBox="0 0 ${W} ${H+14}" role="img" aria-label="${esc(o.title)}" style="min-width:420px">${band}${ys}<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y0}" stroke="var(--bd2)"/><line x1="${x0}" y1="${y1}" x2="${x0}" y2="${y0}" stroke="var(--bd2)"/>${xs}${lines}${mk}
+  <text x="${(x0+x1)/2}" y="${H+10}" text-anchor="middle" font-size="12" fill="var(--ink2)">${esc(o.x)}</text><text x="14" y="${(y0+y1)/2}" text-anchor="middle" font-size="12" fill="var(--ink2)" transform="rotate(-90 14 ${(y0+y1)/2})">${esc(o.y)}</text>
+  <text x="${(x0+x1)/2}" y="${(y0+y1)/2}" text-anchor="middle" font-size="12" fill="var(--mu)">${S.res.st==='done'?'接入求解器後以真實點繪製（目前無數據）':'尚未計算：無資料'}</text></svg></div>`}
+function ana(){
+  const c=R(),g=geo(c),u=U(),rs=riser(c),fl=caseFlash();
+  const TY=[['size','管徑'],['len','總長'],['vert','垂直比例與方向'],['sc','過冷度 SC₄'],['sh','過熱度 SH₈（延伸）',1],['load','高／低負載（暫緩）',1]];
+  const fixedBase='Qe '+c.Qe+' kW、Te '+c.Te+' °C、Tc '+c.Tc+' °C、SH₈ '+c.SH+' K、SC₄ '+c.SC+' K、ηis 100%';
+  let body='',fixed='';
+  const IPv=S.unit==='IP',vt=IPv?['0','984','1969','2953','3937','4921']:['0','5','10','15','20','25'],vmax=25;
+  const thr=k=>({f:+k/vmax,c:k==='7.62'?'var(--lo)':'var(--mu)',t:'V_min '+vth(k)+(k==='7.62'?'（主）':''),d:k==='7.62'?'6 3':'2 3'});
+  if(S.ana==='size'){
+    const other=S.anaPipe==='suc'?'液管固定 '+sz(c.liq):'吸氣管固定 '+sz(c.suc);
+    fixed='固定：'+fixedBase+'；'+caseLine(c).split('｜').slice(1).join('｜')+'；'+other+'。';
+    const xt=SZ.map(z=>z.n),mark=(S.anaPipe==='suc'?c.suc:c.liq)/4;
+    if(S.anaPipe==='suc'){
+      const ths=S.vview==='all'?Object.keys(VM):[S.vmin];
+      body=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px">
+       <div><div class="lbl">① 理論 COP 與吸氣管 ΔP（兩張圖，各自刻度）</div>${frame({title:'理論 COP 對吸氣管徑',x:'吸氣管徑',y:'理論 COP',xt,yt:['','','','',''],mark,lines:g.noRise?[{f:.8,c:'var(--ink2)',t:'無管路基準（零高差時為極限）'}]:[]})}${frame({title:'吸氣管壓差對管徑',x:'吸氣管徑',y:'ΔP總 ['+u.dP+']',xt,yt:['0','','','',''],mark})}</div>
+       <div><div class="lbl">② ${rs?'上升段':'垂直段'}吸氣流速（真實刻度）</div>${frame({title:'吸氣流速對管徑',x:'吸氣管徑',y:'流速 ['+u.V+']',xt,yt:vt,mark,lines:rs?ths.map(thr):[],band:rs?null:[3.5/vmax,20/vmax],bandT:'水平段一般參考 '+hband()+'（只列參考）'})}
+        <div class="lbl" style="margin-top:6px">③ 最低質量流率需求比例（${rs?(S.vview==='all'?'三組門檻並列':'V_min '+vth(S.vmin)):'不適用'}）</div>
+        ${rs?frame({title:'需求比例對管徑',x:'吸氣管徑',y:'ṁ_min,ref ／ ṁ_基準 [%]',xt,yt:['0','50','100','150','200'],mark,lines:[{f:.5,c:'var(--ink2)',t:'100% = 研究基準質量流率（非實機滿載）',d:'1 0'}]}):`<div class="note n-mu">目前案例沒有吸氣上升段，回油門檻與需求比例不適用。切到「室內機較低」才會出現。</div>`}</div></div>
+       ${rs?`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="lbl">回油門檻</span>${Object.keys(VM).map(k=>`<button class="chip" data-a="vmin1" data-v="${k}" aria-pressed="${S.vview==='one'&&S.vmin===k}">${vth(k)}${k==='7.62'?'（主）':''}</button>`).join('')}<button class="chip" data-a="vall" aria-pressed="${S.vview==='all'}">三組並列</button><span class="cap">三組門檻只取上升段最嚴格點計算，不能混成單一規範。</span></div>`:''}`;
+    }else{
+      body=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px"><div><div class="lbl">液管沿程最低 SC</div>${frame({title:'最低 SC 對液管徑',x:'液管徑',y:'最低 SC ['+u.dT+']',xt,yt:['0','','','',''],mark,lines:[{f:0,c:'var(--er)',t:'SC = 0：閃蒸界線',d:'1 0'}]})}</div><div><div class="lbl">液管流速</div>${frame({title:'液管流速',x:'液管徑',y:'流速 ['+u.V+']',xt,yt:['0','','','',''],mark})}</div></div><div class="cap">液管尺寸不改變理論 COP（模型結果），所以這裡不畫 COP。也可到管路頁的矩陣看兩管配對。</div>`;
+    }
+  }else{
+    const D={len:['單程總長 L ['+u.L+']',S.unit==='SI'?['1','10','20','30','40']:['3','33','66','98','131'],(g.L-1)/39],vert:['垂直比例 r [%]',['0','25','50','75','100'],g.r],sc:['SC₄ ['+u.dT+']',S.unit==='SI'?['0','2.5','5','7.5','10']:['0','4.5','9','13.5','18'],c.SC/10]}[S.ana];
+    fixed=S.ana==='len'?'固定：'+fixedBase+'；'+(S.lenMode==='ratio'?'固定垂直比例 '+(g.r*100).toFixed(1)+'%（高差隨總長改變）':'固定淨高差 '+len(g.Lv)+'（比例隨總長改變）')+'；管徑同目前案例。':S.ana==='vert'?'固定：'+fixedBase+'；總長 '+len(g.L)+'；室內機較高與較低分兩條線。固定總長、管徑、ṁ 與物性時，比例不直接改變摩擦長度；沿程更新物性後，高差可能間接改變摩擦壓降。':'固定：'+fixedBase.replace('SC₄ '+c.SC+' K、','')+'；幾何與管徑同目前案例。';
+    const MT={COP:'理論 COP',dP:'ΔP總 ['+u.dP+']',V:'吸氣流速 ['+u.V+']',SC:'沿程最低 SC ['+u.dT+']',oil:'需求比例 [%]'};
+    body=`${S.ana==='len'?`<div class="seg" role="group" aria-label="總長掃描方式"><button aria-pressed="${S.lenMode==='ratio'}" data-a="lenMode" data-v="ratio">固定垂直比例</button><button aria-pressed="${S.lenMode==='dz'}" data-a="lenMode" data-v="dz">固定淨高差</button></div>`:''}
+     <div role="group" aria-label="指標" style="display:flex;flex-wrap:wrap;gap:4px">${Object.keys(MT).map(k=>`<button class="chip" data-a="metric" data-v="${k}" aria-pressed="${S.metric===k}" ${k==='oil'&&!rs?'disabled title="無吸氣上升段：不適用"':''}>${MT[k].split(' [')[0]}</button>`).join('')}</div>
+     ${frame({title:MT[S.metric],x:D[0],y:MT[S.metric],xt:D[1],yt:S.metric==='V'?vt:['','','','',''],mark:Math.min(1,Math.max(0,D[2])),lines:S.metric==='V'&&rs?[thr(S.vmin)]:S.metric==='SC'?[{f:0,c:'var(--er)',t:'SC = 0：閃蒸界線',d:'1 0'}]:S.metric==='COP'&&g.noRise?[{f:.8,c:'var(--ink2)',t:'無管路基準'}]:[]})}
+     <div class="cap">有效點以實心點、超出單相模型的點以 ✕ 標示並斷線；跨越閃蒸界線後不繪製。</div>`;
+  }
+  // profile
+  const liqP=S.prof==='liq',hP=g.L?g.Lh/g.L*100:100;
+  const PM=liqP?[['P','壓力 P',u.P],['T','溫度 T',u.T],['rho','密度 ρ',u.rho],['V','流速 V',u.V],['SC','局部 SC',u.dT]]:[['P','壓力 P',u.P],['T','溫度 T',u.T],['rho','密度 ρ',u.rho],['V','流速 V',u.V],['SH','局部 SH',u.dT]];
+  const pm=PM.find(x=>x[0]===S.pm)||PM[0];
+  const segs=liqP?[[hP,'水平 '+len(g.Lh),'var(--his)'],[100-hP,(g.noRise?'':g.up?'垂直上升 ':'垂直下降 ')+len(g.Lv),'var(--his)']]:[[100-hP,(g.noRise?'':rs?'垂直上升 ':'垂直下降 ')+len(g.Lv),rs?'var(--los)':'var(--sf2)'],[hP,'水平 '+len(g.Lh),'var(--sf2)']];
+  const N=12,solved=S.res.st==='done';const flashAt=fl&&liqP?Math.round(N*.55):-1;
+  const samples=Array.from({length:N+1},(_,i)=>i);
+  const sel=S.sample;
+  const prof=`<div class="card"><div class="hd"><h2>管路沿程分布</h2>
+   <div class="seg" role="group" aria-label="管段"><button aria-pressed="${liqP}" data-a="prof" data-v="liq">液管 4→5</button><button aria-pressed="${!liqP}" data-a="prof" data-v="suc">吸氣管 8→1</button></div>
+   <span class="cap" style="margin-left:auto">位置軸 = 沿流向的實際中心線長度（不是等效長度）</span></div>
+   <div role="group" aria-label="沿程指標" style="display:flex;flex-wrap:wrap;gap:4px">${PM.map(m=>`<button class="chip" data-a="pm" data-v="${m[0]}" aria-pressed="${pm[0]===m[0]}">${m[1]}</button>`).join('')}${!liqP?`<span class="cap" style="align-self:center;margin-left:6px">局部 SC：吸氣管不適用</span>`:`<span class="cap" style="align-self:center;margin-left:6px">局部 SH：液管不適用</span>`}</div>
+   <div class="row"><div style="flex:999 1 480px;display:flex;flex-direction:column;gap:6px">
+    <div style="display:flex;height:24px;border-radius:6px;overflow:hidden;font-size:12px">${segs.filter(s=>s[0]>0.01).map(s=>`<div style="width:${s[0]}%;background:${s[2]};display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden">${s[1]}</div>`).join('')}</div>
+    <div style="position:relative;height:150px;border-left:1px solid var(--bd2);border-bottom:1px solid var(--bd2);background:var(--sf)">
+     <div style="position:absolute;left:4px;top:4px" class="cap">${pm[1]} [${pm[2]}]</div>
+     <div style="position:absolute;top:0;bottom:0;left:${liqP?hP:100-hP}%;border-left:1px dashed var(--bd2)"></div>
+     ${pm[0]==='V'&&rs&&!liqP?`<div style="position:absolute;left:0;width:${100-hP}%;top:38%;border-top:2px dashed var(--lo)"></div><div class="cap" style="position:absolute;left:4px;top:calc(38% - 18px);color:var(--lo)">V_min ${vth(S.vmin)}（只畫在上升段）</div>`:''}
+     ${pm[0]==='SC'?`<div style="position:absolute;left:0;right:0;bottom:12%;border-top:1px solid var(--er)"></div><div class="cap" style="position:absolute;right:4px;bottom:calc(12% + 2px);color:var(--er)">SC = 0</div>`:''}
+     ${flashAt>=0?`<div style="position:absolute;top:0;bottom:0;left:${flashAt/N*100}%;width:${100-flashAt/N*100}%;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--ers) 6px 9px)"></div><div class="tag t-er" style="position:absolute;left:${flashAt/N*100}%;top:30px;transform:translateX(-50%)">閃蒸 XX m：單相模型結束，下游不繪製</div>`:''}
+     <div style="position:absolute;left:50%;top:60%;transform:translate(-50%,-50%)" class="cap">${solved?'曲線接入後繪製（範本無數據）':'尚未計算'}</div>
+    </div>
+    <div style="display:flex;justify-content:space-between" class="cap num"><span>0（${liqP?'室外機':'室內機'}）</span><span>${len(g.L)}（${liqP?'室內機':'室外機'}）</span></div>
+    <div class="lbl">取樣點（點選看局部物性）</div>
+    <div style="display:grid;grid-template-columns:repeat(${N+1},minmax(0,1fr));gap:2px">${samples.map(i=>`<button data-a="sample" data-v="${i}" aria-pressed="${sel===i}" aria-label="取樣點 ${i}，距入口 ${f2(g.L*i/N)} m" style="height:26px;border-radius:4px;border:1px solid ${sel===i?'var(--pr)':'var(--bd)'};background:${flashAt>=0&&i>flashAt?'var(--ers)':sel===i?'var(--prs)':'var(--sf)'};font-size:10px;padding:0" class="num">${i}</button>`).join('')}</div>
+   </div>
+   <div style="flex:1 1 260px;display:flex;flex-direction:column;gap:8px">
+    ${sel>=0?`<div class="note n-mu"><div class="lbl">取樣點 ${sel}：距入口 ${len(g.L*sel/N)}（${(sel/N*100)<(liqP?hP:100-hP)?(liqP?'水平段':(g.noRise?'水平段':'垂直段')):(liqP?(g.noRise?'水平段':'垂直段'):'水平段')}）</div>${flashAt>=0&&sel>flashAt?'<div style="color:var(--er)">閃蒸下游：不輸出</div>':PM.map(m=>`<div style="display:flex;justify-content:space-between"><span>${m[1]}</span><span class="num">${solved?'XX':'—'} ${m[2]}</span></div>`).join('')}<button class="lnk" data-a="tr" data-v="${liqP?'SC5':'dPs'}">計算依據</button></div>`:'<div class="cap">點選取樣點看局部 P、T、ρ、V 與 SC／SH。</div>'}
+    <div class="lbl">壓差分解（帶符號）</div>
+    <div class="tw"><table><thead><tr><th>項目</th><th class="r">${u.dP}</th></tr></thead><tbody><tr><td>摩擦（含彎頭等效長度）</td><td class="r num">${solved?'XX':'—'}</td></tr><tr><td>靜壓（${g.noRise?'無高差':(liqP?(g.up?'上升，正值':'下降，負值'):(rs?'上升，正值':'下降，負值'))}）</td><td class="r num">${g.noRise?'0':solved?(((liqP&&g.up)||(!liqP&&rs))?'+':'−')+'XX':'—'}</td></tr><tr><td><b>總壓差</b></td><td class="r num"><b>${solved?'XX':'—'}</b></td></tr></tbody></table></div>
+    <div class="cap">${liqP?'最低 SC 與閃蒸位置由模型輸出，不預設在出口或交界。':(rs?'回油參考只在上升段：取各取樣點 ρᵢ·A·V_min 的最大值作為最嚴格位置。':'沒有上升段：只報流速，不畫門檻線。')}</div>
+   </div></div></div>`;
+  return `<section aria-label="性能與沿程分析" style="display:flex;flex-direction:column;gap:14px">
+<div class="kpi">${[['無管路基準 COP','COP0',''],['目前案例 COP','COP',''],['COP 差異','dCOP','%'],['理論壓縮功','W',u.W],['吸氣上升段需求比例','oil','%']].map(k=>`<button data-a="tr" data-v="${k[1]}"><span class="k">${k[0]}</span><span class="num val ${stale()?'old':''}">${k[1]==='oil'&&!rs?'不適用':(fl&&['COP','dCOP','W'].includes(k[1])?'—':X())} <span class="cap">${k[1]==='oil'&&!rs?'':k[2]}</span></span></button>`).join('')}</div>
+<div class="row">
+ <div class="card" style="flex:1 1 220px;max-width:270px;gap:6px"><h2>敏感度分析</h2>
+  ${TY.map(t=>`<button class="btn" data-a="ana" data-v="${t[0]}" aria-pressed="${S.ana===t[0]}" ${t[2]?'disabled':''} style="text-align:left;${S.ana===t[0]?'border-color:var(--pr);background:var(--prs);color:var(--pr)':''}">${t[1]}</button>`).join('')}
+  ${S.ana==='size'?`<div class="seg" role="group" aria-label="管別" style="margin-top:6px"><button aria-pressed="${S.anaPipe==='suc'}" data-a="anaPipe" data-v="suc">吸氣管</button><button aria-pressed="${S.anaPipe==='liq'}" data-a="anaPipe" data-v="liq">液管</button></div><button class="lnk" data-a="toMatrix">到管路頁看 25 組矩陣</button>`:''}
+  <div class="cap">每張圖標示掃描範圍、固定條件與目前案例位置。</div></div>
+ <div class="card" style="flex:999 1 560px"><div class="hd"><h2>${TY.find(t=>t[0]===S.ana)[1]}的影響</h2><span class="tag t-wa" style="margin-left:auto">圖框為實際座標；曲線待接入</span></div>
+  <div class="note n-mu" style="font-size:12.5px">${esc(fixed)}</div>${body}
+  <div class="cap">${g.noRise?'零高差：摩擦壓降趨近 0 時，COP 趨近無管路基準。':'有高差：摩擦壓降趨近 0 時，COP 趨近保留高差與位能效應的結果，不設定 COP 必然低於基準。'}吸氣管徑與 COP 是否單調，以本研究工況的實際結果確認。</div></div>
+</div>${prof}</section>`;
+}
+/* ---------- manual ---------- */
+const MC={
+ ex192:{n:'教材 Ex 19-2',tag:'R134a 吸氣管・教材重現',lock:'',steps:[
+  ['原題已知工況','冷媒 R134a；冷凍能力、蒸發與冷凝溫度、吸氣管長度與管件取自教材 Ex 19-2','教材 Ex 19-2（頁碼待補）','—','—'],
+  ['每 RT 質量流率與總質量流率','ṁ = (ṁ／RT) × 冷凍能力','教材表：每 RT 質量流率（頁碼待補）','lb/min','教材值待補'],
+  ['管徑與流速','V = ṁ ／ (ρ · A)','教材管徑表、吸氣密度','ft/min','教材值待補'],
+  ['單位摩擦壓降、總等效長度、摩擦損失','ΔP = (ΔP／100 ft) × L_eq ／ 100','教材摩擦圖（頁碼待補）；L_eq = 直管 ＋ 管件等效長度','psi','單位摩擦 0.9 psi/100 ft（教材）'],
+  ['驗證橋結果與新版重跑','比較 Darcy 計算與教材讀值','既有驗證橋（舊版）','psi/100 ft','Darcy 0.847 vs 教材 0.9，差 −5.9%（舊版）；新版：待重跑']]},
+ ex194:{n:'教材 Ex 19-4',tag:'R12 液管・教材重現（歷史冷媒）',lock:'',steps:[
+  ['原題工況、管材、標準管徑與等效長度','—','教材 Ex 19-4（頁碼待補）','—','—'],
+  ['單位摩擦壓降','ΔP摩擦 = (ΔP／100 ft) × L_eq ／ 100','教材摩擦圖（頁碼待補）','psi','教材 1.00 psi；舊版計算 1.08 psi'],
+  ['重量密度與垂直靜壓','ΔP靜壓 [psi] = γ [lbf/ft³] × Δz [ft] ／ 144','γ = 78.8 lbf/ft³（教材）','psi','教材 11.0 psi；舊版計算 10.94 psi'],
+  ['總壓降與所需過冷度','ΔP總 = ΔP摩擦 ＋ ΔP靜壓；所需過冷度 = T_cond − Tsat(P − ΔP總)','教材飽和表','psi、°F','教材 12.0 psi；舊版計算 12.02 psi'],
+  ['摩擦與靜壓分項比較','分項差異 = (計算 − 教材) ／ 教材','既有驗證橋（舊版）','%','總差小不代表摩擦模型準確；摩擦 +8%、靜壓 −0.5% 分開判讀']]},
+ r32:{n:'R32 主研究',tag:'鎖定工況・獨立驗證',lock:'鎖定：R32、Qe 5 kW、Te 7 °C、Tc 45 °C、SH₈ = SC₄ = 5 K、每管 15 m（水平 10 m＋垂直 5 m，室內機較高）、液管 2 分、吸氣管 4 分。不跟隨目前案例變動。',steps:[
+  ['狀態 4、8 邊界與物性','P₄ = Psat(Tc)，T₄ = Tc − SC₄；P₈ = Psat(Te)，T₈ = Te + SH₈','NIST 物性表（待查）','kPa(abs)、kJ/kg','新版模型：XX'],
+  ['位能修正與質量流率','h₅ = h₄ − g·Δz／1000；ṁ = Qe ／ (h₈ − h₅)','Δz = +5 m（液管上升）','g/s','新版模型：XX'],
+  ['液管手算 vs 沿程模型','ΔP = f·(L_eq／D)·ρV²／2 ＋ ρgΔz；SC₅ = Tsat(P₅) − T₅','ASTM B280 內徑；Moody 或 Colebrook','kPa、K','新版模型：XX（含沿程最低 SC）'],
+  ['吸氣管手算 vs 沿程模型','ΔP總 = ΔP摩擦 ＋ ΔP靜壓；SH₁ = T₁ − Tsat(P₁)','物性：狀態 8 密度、黏度','kPa、K','新版模型：XX'],
+  ['狀態 2 理想等熵壓縮、W 與 COP','s₂ = s₁ → h₂、T₂；W = ṁ(h₂ − h₁)；COP = Qe ／ W','NIST：P₂ = Psat(Tc) 下以 s₁ 查 h₂、T₂','kJ/kg、°C、kW','新版模型：XX'],
+  ['回油參考：固定密度的最低質量流率','ṁ_min = ρ₈ · A · V_min；比例 = ṁ_min ／ ṁ（6.0／7.62／8.0 m/s）','狀態 8 密度（簡化估算）','g/s、%','新版模型取上升段最大 ρᵢ；本案例無上升段，僅練習計算']]}};
+function manual(){
+  const m=MC[S.mc],stp=Math.min(S.step,m.steps.length-1),s=m.steps[stp],key=S.mc+stp,rev=!!S.reveal[key];
+  return `<section aria-label="手動計算與查表" style="display:flex;flex-direction:column;gap:14px">
+<div role="group" aria-label="手算案例" style="display:flex;flex-wrap:wrap;gap:6px">${Object.keys(MC).map(k=>`<button class="btn" data-a="mc" data-v="${k}" aria-pressed="${S.mc===k}" style="${S.mc===k?'background:var(--pr);color:var(--pri);border-color:var(--pr)':''}">${MC[k].n}<span style="font-size:11px;margin-left:8px;opacity:.85">${MC[k].tag}</span></button>`).join('')}</div>
+${m.lock?`<div class="note n-pr">${m.lock}</div>`:''}
+<div class="row">
+ <div class="card" style="flex:1 1 260px;max-width:320px"><h2>步驟</h2>
+  <ol style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px">${m.steps.map((x,i)=>`<li><button class="btn" data-a="step" data-v="${i}" ${i===stp?'aria-current="step"':''} style="width:100%;text-align:left;height:auto;padding:7px 10px;${i===stp?'border-color:var(--pr);background:var(--prs);color:var(--pr)':''}">${i+1}. ${x[0]}</button></li>`).join('')}</ol>
+  <div class="cap">每個案例有自己的已知條件與公式，不共用 R32 的研究假設。</div></div>
+ <div class="card" style="flex:999 1 520px">
+  <div class="hd"><h2 style="font-size:16px">${stp+1}. ${s[0]}</h2><span class="cap">已知 → 查表 → 公式 → 代入 → 單位 → 比對</span></div>
+  <div style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 12px;font-size:13px">
+   <span class="lbl">公式</span><span class="num">${s[1]}</span>
+   <span class="lbl">查表來源</span><span>${s[2]}</span>
+   <span class="lbl">單位</span><span>${s[3]}</span>
+   ${S.mc==='ex194'&&stp===2?`<span class="lbl">換算說明</span><span>78.8 是重量密度（lbf/ft³）；除以 144 把 lbf/ft² 換成 lbf/in²，所以每 ft 高差約 0.547 psi。重量密度與質量密度不同，SI 下用 ρg。</span>`:''}
+  </div>
+  <div class="note n-mu" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end">
+   <div><label class="lbl" for="lk-${key}">查表原始值</label><input id="lk-${key}" class="fld num" data-mine="lk-${key}" value="${esc(S.mine['lk-'+key]||'')}" placeholder="例如讀圖值"></div>
+   <div><label class="lbl" for="mn-${key}">我的手算值</label><input id="mn-${key}" class="fld num" data-mine="mn-${key}" value="${esc(S.mine['mn-'+key]||'')}" placeholder="先自己算"></div>
+   <div><div class="lbl">參考值（${S.mc==='r32'?'新版模型':'教材與既有驗證'}）</div><div class="num" style="min-height:36px;display:flex;align-items:center">${rev?esc(s[4]):'（先自己算再揭示）'}</div></div>
+   <button class="btn" data-a="reveal" data-v="${key}">${rev?'隱藏參考值':'揭示參考值'}</button>
+  </div>
+  <div class="tw"><table><thead><tr><th>資料類別</th><th>本步驟</th><th>說明</th></tr></thead><tbody>
+   <tr><td>查表資料</td><td class="num">${esc(S.mine['lk-'+key]||'待填')}</td><td class="cap">註明頁碼／表號；原表未提供則保持待補</td></tr>
+   <tr><td>我的手算</td><td class="num">${esc(S.mine['mn-'+key]||'待填')}</td><td class="cap">誤差 = (手算 − 參考) ／ 參考</td></tr>
+   <tr><td>教材參考值</td><td class="num">${S.mc==='r32'?'不適用':rev?'見上方':'未揭示'}</td><td class="cap">教材印刷值</td></tr>
+   <tr><td>歷史模型（舊版）</td><td class="num">${S.mc==='r32'?'只作比較':rev?'見上方':'未揭示'}</td><td class="cap">ηis 70%、高差平均分配；不作新版結論</td></tr>
+   <tr><td>新版模型</td><td class="num">—</td><td class="cap">新版程式完成後重跑</td></tr>
+  </tbody></table></div>
+  <div class="cap">差異只列出可能原因（讀圖、物性來源、近似公式），不設未經確認的通過門檻。</div>
+ </div></div></section>`;
+}
+/* ---------- verify ---------- */
+const VT=[['layer','分層總覽'],['conv','分段收斂'],['limit','極限條件'],['exist','既有驗證與誤差'],['ai','AI 除錯紀錄'],['src','資料來源']];
+function verify(){
+  const st=(t,c)=>`<span class="tag ${c}">${t}</span>`;
+  let b='';
+  if(S.vt==='layer')b=`<div class="tw"><table style="min-width:760px"><thead><tr><th>層級</th><th>項目</th><th>狀態</th><th>說明</th></tr></thead><tbody>
+   ${[['1 物性','R32 飽和物性（NIST 對照）',st('待手算','t-wa'),'NIST 與 CoolProp 可能同源，主要驗證查表與算術'],['2 元件','等熵壓縮、等焓節流',st('待重跑','t-wa'),'ηis = 100% 新版'],['3 管路','Ex 19-2 摩擦、Ex 19-4 摩擦與靜壓',st('既有資料已完成','t-ok')+' '+st('新版尚未重跑','t-wa'),'分段演算修改後需代表性重跑'],['4 分段','50／100／200／400 段收斂',st('待重跑','t-wa'),'見「分段收斂」'],['5 極限','零管長三項歸零、非零高差低摩擦',st('未計算','t-mu'),'見「極限條件」'],['6 一致性','能量平衡 Qc ≈ Qe + W',st('未計算','t-mu'),'內部一致性，不能取代獨立驗證'],['7 回油來源','7.62／6.0／8.0 m/s 來源',st('待來源核對','t-wa'),'Danfoss 圖示待核對'],['—','卡諾 COP 合理性參考',st('不適用為驗證','t-mu'),'只作上限合理性參考，需說明條件']].map(r=>`<tr><td class="num">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="cap">${r[3]}</td></tr>`).join('')}</tbody></table></div><div class="cap">不顯示總通過率；每項標示具體狀態。</div>`;
+  if(S.vt==='conv')b=`<div class="note n-wa">驗證規劃：新版程式完成後才有數值，目前不填假結果。</div><div class="tw"><table style="min-width:720px"><thead><tr><th>分段數</th><th class="r">液管 ΔP</th><th class="r">SC₅</th><th class="r">最低 SC</th><th class="r">閃蒸位置</th><th class="r">COP</th><th class="r">相對 400 段變化</th></tr></thead><tbody>${[50,100,200,400].map(n=>`<tr><td class="num">${n}${n===200?'（預設）':''}${n===400?'（參考）':''}</td>${'<td class="r num">待重跑</td>'.repeat(5)}<td class="r num">${n===400?'—':'待重跑'}</td></tr>`).join('')}</tbody></table></div>`;
+  if(S.vt==='limit')b=`<div class="tw"><table style="min-width:720px"><thead><tr><th>條件</th><th>設定</th><th>預期</th><th>狀態</th></tr></thead><tbody>
+   <tr><td>零管長極限</td><td>實際管長 0＋局部等效長度 0＋淨高差 0</td><td>與同工況、ηis 100% 的無管路循環一致</td><td>${st('未計算','t-mu')}</td></tr>
+   <tr><td>只把管長設 0</td><td>管長 0，彎頭等效長度仍在</td><td>仍有摩擦壓降，不能當基準</td><td>${st('說明用','t-mu')}</td></tr>
+   <tr><td>非零高差低摩擦極限</td><td>摩擦趨近 0、保留高差</td><td>趨近保留位能效應的結果，不保證低於基準</td><td>${st('未計算','t-mu')}</td></tr>
+   <tr><td>卡諾 COP</td><td>Te、Tc 絕對溫度</td><td>理論 COP 低於卡諾值，僅作合理性參考</td><td>${st('未計算','t-mu')}</td></tr></tbody></table></div>`;
+  if(S.vt==='exist')b=`<div class="tw"><table style="min-width:760px"><thead><tr><th>項目</th><th class="r">教材值</th><th class="r">舊版計算</th><th class="r">差異</th><th>狀態</th></tr></thead><tbody>
+   <tr><td>Ex 19-2 R134a 單位摩擦</td><td class="r num">0.9 psi/100 ft</td><td class="r num">0.847</td><td class="r num">−5.9%</td><td>${st('既有資料已完成','t-ok')} ${st('新版尚未重跑','t-wa')}</td></tr>
+   <tr><td>Ex 19-4 R12 摩擦</td><td class="r num">1.00 psi</td><td class="r num">1.08</td><td class="r num">+8%</td><td>${st('既有資料已完成','t-ok')} ${st('新版尚未重跑','t-wa')}</td></tr>
+   <tr><td>Ex 19-4 R12 靜壓</td><td class="r num">11.0 psi</td><td class="r num">10.94</td><td class="r num">−0.5%</td><td>${st('既有資料已完成','t-ok')}</td></tr>
+   <tr><td>Ex 19-4 R12 總壓降</td><td class="r num">12.0 psi</td><td class="r num">12.02</td><td class="r num">+0.2%</td><td>${st('既有資料已完成','t-ok')}</td></tr>
+   <tr><td>R32 手算</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td>${st('待手算','t-wa')}</td></tr></tbody></table></div>
+   <div class="note n-mu">±10% 是研究比較容許範圍，屬事後設定且有不確定性，不當成獨立驗證標準。教材讀圖值本身有誤差。舊版（ηis 70%、高差平均分配）的壓降、SC₅、SH₁、最低 SC、閃蒸位置、臨界上升高度、COP 與壓縮功只作歷史比較。</div>`;
+  if(S.vt==='ai')b=`<div class="cap">依報告架構 v2 的除錯紀錄帶入；只記錄真正發生的事，不杜撰個人發現經歷。</div><div class="tw"><table style="min-width:760px"><thead><tr><th>編號</th><th>問題</th><th>來源</th><th>發現方式</th><th>修正與結果</th></tr></thead><tbody>
+   <tr><td class="num">D1～D12</td><td>依報告架構 v2 附錄帶入</td><td>多數為 AI 審查；D5、D6、D11 為 Muse，D12 為 ChatGPT（你轉述）</td><td>見報告</td><td>見報告</td></tr>
+   <tr><td class="num">D13</td><td>待補：你自己發現的紀錄（至少 1 筆）</td><td>本人</td><td>待補</td><td>待補</td></tr></tbody></table></div>
+   <div class="lbl">AI Prompt 演進</div><div class="cap">依報告第 2 章：初始提示 → 加入研究範圍限制 → 加入驗證要求 → 新版分段計算（各版本文字待帶入）。</div>`;
+  if(S.vt==='src')b=`<div class="tw"><table style="min-width:820px"><thead><tr><th>來源</th><th>用途</th><th>適用條件</th><th>待核對</th></tr></thead><tbody>
+   <tr><td>Kaisai KCA3I-09HRG32X R32 手冊 p17</td><td>上升段 V_min 7.62 m/s（主要）</td><td>家用 R32 分離式；來源未說明負載條件</td><td>—</td></tr>
+   <tr><td>ASHRAE 2026 ch1 Table 3</td><td>V_min 6.0 m/s（敏感度）；水平 3.5–20 m/s 參考</td><td>一般吸氣管；水平需坡度前提</td><td>—</td></tr>
+   <tr><td>Danfoss VZF088-117-170 應用指南 p55–56</td><td>V_min 8.0 m/s（敏感度）</td><td>R32 商用渦卷機，約 3 倍排量</td><td>數值為圖示標籤，待核對原圖</td></tr>
+   <tr><td>ASTM B280</td><td>銅管內徑（單一來源）</td><td>盤管尺寸</td><td>3/4 in 內徑待補</td></tr>
+   <tr><td>教材第 19 章</td><td>Ex 19-2、Ex 19-4</td><td>R134a、R12（歷史冷媒）</td><td>頁碼待補</td></tr>
+   <tr><td>CoolProp 8.1.0、NIST</td><td>R32 物性</td><td>單相與飽和區</td><td>兩者可能同源</td></tr></tbody></table></div><div class="cap">不同手冊的門檻不混成通用規範。</div>`;
+  return `<section aria-label="工程驗證" style="display:flex;flex-direction:column;gap:14px">
+<div class="note n-wa">新舊版本分開：舊版結果只作歷史比較基準；教材案例與手算資料沿用，新版分段程式完成後重跑代表性案例。</div>
+<nav class="tabs" aria-label="驗證檢視" style="border-bottom-color:var(--bd)">${VT.map(v=>`<button data-a="vt" data-v="${v[0]}" ${S.vt===v[0]?'aria-current="page"':''} style="font-size:13px;padding:8px 11px">${v[1]}</button>`).join('')}</nav>
+<div class="card">${b}</div></section>`;
+}
+/* ---------- cases ---------- */
+function baseCases(){const b=clone(BASE),d={...clone(BASE),dir:'down'};
+ return [{id:'ref',n:'無管路參考',k:'參考',snap:null,desc:'實際管長 0、局部等效長度 0、淨高差 0；同工況、ηis 100%',st:'未計算'},
+  {id:'base',n:'基準：'+dirTx(b)+' '+len(geo(b).Lv),k:'基準',snap:b,desc:caseLine(b),st:'已計算（示意）'},
+  {id:'below',n:'對照：'+dirTx(d)+' '+len(geo(d).Lv),k:'方向配置',snap:d,desc:caseLine(d),st:'第 4 章必要・未計算'},
+  {id:'cur',n:'目前案例（未儲存）',k:'修改後',snap:S.cs,desc:caseLine(S.cs),st:S.res.st==='done'?(stale()?'待更新':'已計算（示意）'):'未計算'},
+  {id:'old',n:'舊版歷史結果',k:'歷史',snap:null,old:true,desc:'ηis 70%、高差平均分配；唯讀',st:'只作歷史比較'}].concat(S.cases)}
+function cases(){
+  const L=baseCases(),A=L.find(x=>x.id===S.cmpA)||L[1],B=L.find(x=>x.id===S.cmpB)||L[2],u=U();
+  const cond=x=>x.old?'舊版工況':x.snap?condLine(x.snap):condLine(BASE);
+  const pipes=x=>x.id==='ref'?'無管路':x.old?'舊版':caseLine(x.snap).split('｜')[0];
+  const geoS=x=>x.id==='ref'?'管長、等效長度、高差皆 0':x.old?'高差平均分配':caseLine(x.snap).split('｜').slice(1).join('｜');
+  const sameCond=cond(A)===cond(B)&&!A.old&&!B.old;
+  const fail=x=>x.fail;
+  const res=x=>fail(x)?'— 失效（見診斷）':x.id==='ref'?'XX':x.old?'舊版值':'XX';
+  const rows=[['工況（Qe、Te、Tc、SC₄、SH₈）',cond(A),cond(B)],['ηis',A.old?'70%（舊版）':'100%',B.old?'70%（舊版）':'100%'],['管徑',pipes(A),pipes(B)],['幾何',geoS(A),geoS(B)],['理論 COP',res(A),res(B),1],['理論壓縮功 '+u.W,res(A),res(B),1],['Qe',A.snap?A.snap.Qe+' kW':'5 kW',B.snap?B.snap.Qe+' kW':'5 kW'],['SC₄／SC₅',A.id==='ref'?'5 K／—（無液管）':'5 K／'+res(A),B.id==='ref'?'5 K／—（無液管）':'5 K／'+res(B),1],['SH₈／SH₁',A.id==='ref'?'5 K／—':'5 K／'+res(A),B.id==='ref'?'5 K／—':'5 K／'+res(B),1],['兩管壓差 '+u.dP,A.id==='ref'?'0':res(A),B.id==='ref'?'0':res(B),1],['最低流速／流量需求',A.snap&&riser(A.snap)?res(A):'不適用',B.snap&&riser(B.snap)?res(B):'不適用',1],['回油參考',A.snap&&riser(A.snap)?'上升段：'+vth(S.vmin):'不適用',B.snap&&riser(B.snap)?'上升段：'+vth(S.vmin):'不適用']];
+  const warn=A.id===B.id?'兩邊是同一個案例。':(A.old||B.old)?'模型版本不同（ηis、高差分配），差異不能歸因於管路，只作歷史對照。':!sameCond?'工況不同，差異不能直接歸因於管路配置。':(fail(A)||fail(B))?'失效案例只保留診斷資訊，不輸出性能差異。':'';
+  const opt=v=>L.map(x=>`<option value="${x.id}" ${v===x.id?'selected':''}>${esc(x.n)}</option>`).join('');
+  const MAT=[['四大元件與八狀態點圖','第 1、4 章'],['八點物性表','第 4 章'],['P-h／T-s 圖','第 4 章'],['無管路基準與管路比較','第 4 章'],['液管、吸氣管五列表與 25 組矩陣','第 4 章'],['沿程 P、T、ρ、V、SC／SH','第 4 章'],['三種回油參考下限的敏感度與流量需求','第 4 章'],['分段收斂與極限條件','第 3 章'],['教材手算與誤差','第 3 章'],['AI Prompt 演進與除錯紀錄','第 2、3 章'],['研究假設、限制與資料來源','第 1、4 章'],['操作影片流程（3～5 分鐘）','第 5 章']];
+  return `<section aria-label="案例與報告" style="display:flex;flex-direction:column;gap:14px">
+<div class="row">
+ <div class="card" style="flex:1 1 300px;max-width:380px"><div class="hd"><h2>案例</h2><button class="btn" data-a="snap" style="margin-left:auto">儲存目前案例快照</button></div>
+  ${L.map(x=>`<div style="padding:9px 11px;border:1px solid var(--bd);border-radius:8px;display:flex;flex-direction:column;gap:2px"><div style="display:flex;gap:6px;align-items:center"><b style="font-weight:500;font-size:13px">${esc(x.n)}</b><span class="tag ${x.old?'t-wa':x.fail?'t-er':'t-mu'}" style="margin-left:auto">${x.k}</span></div><span class="cap">${esc(x.desc)}</span><span class="cap" style="color:${x.fail?'var(--er)':'var(--ink2)'}">${esc(x.st)}</span></div>`).join('')}
+  <div class="cap">快照保存工況、管徑、長度、方向、模型版本、回油參考條件與結果。</div></div>
+ <div class="card" style="flex:999 1 520px"><div class="hd"><h2>並排比較</h2></div>
+  <div style="display:flex;flex-wrap:wrap;gap:10px"><div><label class="lbl" for="ca">案例 A</label><select id="ca" class="fld" data-f="cmpA" style="width:240px">${opt(S.cmpA)}</select></div><div><label class="lbl" for="cb">案例 B</label><select id="cb" class="fld" data-f="cmpB" style="width:240px">${opt(S.cmpB)}</select></div></div>
+  <div class="note ${warn?'n-wa':'n-pr'}">${warn||'等工況、同模型版本：差異可歸因於管路配置。'}</div>
+  <div class="tw"><table style="min-width:640px"><thead><tr><th style="width:26%">項目</th><th>A</th><th>B</th><th>差異</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td class="num">${esc(r[1])}</td><td class="num">${esc(r[2])}</td><td class="num">${r[3]?(warn&&A.id!==B.id&&(A.old||B.old||!sameCond)?'—（不可直接比較）':'XX（示意）'):(r[1]===r[2]?'相同':'<span style="color:var(--wa)">不同</span>')}</td></tr>`).join('')}</tbody></table></div></div>
+</div>
+<div class="card"><div class="hd"><h2>報告素材</h2><span class="cap">匯出時保留單位、圖例、工況與「示意／已驗證」標記</span></div>
+ <div class="row"><div style="flex:1 1 320px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:2px 16px">${MAT.map((m,i)=>`<label style="display:flex;gap:8px;align-items:center;min-height:32px;font-size:13px"><input type="checkbox" id="mat${i}" data-mat="${i}" ${S.mat[i]?'checked':''}><span>${m[0]}</span><span class="cap" style="margin-left:auto">${m[1]}</span></label>`).join('')}</div>
+ <div style="flex:1 1 300px;display:flex;flex-direction:column;gap:8px"><div class="lbl">操作影片流程提醒（第 5 章）</div><ol class="cap" style="margin:0;padding-left:18px;color:var(--ink2)"><li>開啟基準案例，說明工況與兩管尺寸</li><li>改 SC₄ 或室內機方向，看到「待更新」</li><li>更新計算，P-h 圖與八點表同步</li><li>到管路頁比較候選、選一組並套用</li><li>切三組回油門檻，說明只用於上升段</li><li>開手算頁比對一步</li></ol>
+  <div class="note n-mu" style="text-align:center">匯出預覽（概念功能，本範本未實作）</div><div style="display:flex;gap:8px"><button class="btn" disabled>匯出圖表 PNG</button><button class="btn" disabled>匯出表格 CSV</button></div></div></div></div>
+</section>`;
+}
+/* ---------- render ---------- */
+function render(){
+  const fid=document.activeElement&&document.activeElement.id;
+  side();$('top').innerHTML=top();
+  $('view').innerHTML={cycle,pipe,ana,manual,verify,case:cases}[S.tab]();
+  drawer();fit();
+  if(fid&&$(fid)&&!S.drawer)$(fid).focus();
+  window.claude?.hot?.snapshot?.(()=>S);
+}
+function fit(){document.querySelectorAll?.('.fitbox').forEach(b=>{const i=b.firstElementChild;if(i)i.style.transform='scale('+(b.clientWidth/660)+')'})}
+function applyPrev(){const p=S.prev;if(!p)return;S.cs.liq=p.l;S.cs.suc=p.s;S.applied='已套用候選：目前案例改為液管 '+sz(p.l)+'、吸氣管 '+sz(p.s)+'。冷凍循環與性能頁待更新，請按「更新目前案例」。';S.prev=null}
+function act(a,v){
+  if(a==='tab'){S.tab=v;location.hash=v;window.scrollTo(0,0)}
+  else if(a==='mini')S.mini=!S.mini;
+  else if(a==='menu'){$('app').classList.toggle('open');return}
+  else if(a==='scen'){if(v)return scen(v);const u=S.unit,t=S.tab;S=fresh();S.unit=u;S.tab=t;S.srch.snap={...geoKey(S.cs),lm:'auto',sm:'auto'}}
+  else if(a==='unit')S.unit=v;
+  else if(a==='run'){if(Object.keys(errs()).length)return;S.res={st:'running',snap:S.res.snap};render();setTimeout(()=>{S.res={st:'done',snap:clone(S.cs)};S.applied='';render()},700);return}
+  else if(a==='search'){S.srch.st='running';render();setTimeout(()=>{S.srch={lm:S.srch.lm,sm:S.srch.sm,st:'done',snap:{...geoKey(S.cs),lm:S.srch.lm,sm:S.srch.sm}};render()},700);return}
+  else if(a==='sel')S.sel=v;
+  else if(a==='chart')S.chart=v;
+  else if(a==='tr')S.drawer=v;
+  else if(a==='closeD')S.drawer='';
+  else if(a==='dir')S.cs.dir=v;
+  else if(a==='pv')S.pv=v;else if(a==='mv')S.mv=v;
+  else if(a==='pickL')S.prev={l:+v,s:S.prev&&S.prev.s!=null?S.prev.s:S.cs.suc};
+  else if(a==='pickS')S.prev={l:S.prev&&S.prev.l!=null?S.prev.l:S.cs.liq,s:+v};
+  else if(a==='pickP'){const [l,s]=v.split(',').map(Number);S.prev={l,s}}
+  else if(a==='clearPrev')S.prev=null;
+  else if(a==='apply')applyPrev();
+  else if(a==='failCase'){const p=S.prev;S.cases.push({id:'f'+S.cases.length,n:'失效研究：液管 '+sz(p.l)+'＋吸氣管 '+sz(p.s),k:'指定管徑',snap:{...clone(S.cs),liq:p.l,suc:p.s},fail:true,desc:'用途：記錄失效原因（'+pairSt(p.l,p.s)[0]+'）；需重新求解',st:'失效・保留診斷'});S.applied='已建立失效研究案例（不改動目前案例），可在「案例與報告」查看。'}
+  else if(a==='exL')S.exL=S.exL===+v?-1:+v;else if(a==='exS')S.exS=S.exS===+v?-1:+v;
+  else if(a==='vmin')S.vmin=v;else if(a==='vmin1'){S.vmin=v;S.vview='one'}else if(a==='vall')S.vview='all';
+  else if(a==='ana')S.ana=v;else if(a==='anaPipe')S.anaPipe=v;else if(a==='lenMode')S.lenMode=v;else if(a==='metric')S.metric=v;
+  else if(a==='toMatrix'){S.tab='pipe';S.pv='matrix';location.hash='pipe'}
+  else if(a==='toProf'){S.tab='ana';S.prof=v;location.hash='ana'}
+  else if(a==='prof'){S.prof=v;S.sample=-1;if(!['P','T','rho','V'].includes(S.pm))S.pm='P'}
+  else if(a==='pm')S.pm=v;else if(a==='sample')S.sample=S.sample===+v?-1:+v;
+  else if(a==='mc'){S.mc=v;S.step=0}else if(a==='step')S.step=+v;else if(a==='reveal')S.reveal[v]=!S.reveal[v];
+  else if(a==='vt')S.vt=v;
+  else if(a==='snap'){const n=S.cases.length+1;S.cases.push({id:'u'+n,n:'快照 '+n+'：'+dirTx(S.cs)+' '+len(geo(S.cs).Lv),k:'快照',snap:clone(S.cs),desc:caseLine(S.cs)+'｜'+condLine(S.cs),st:S.res.st==='done'&&!stale()?'含結果快照（示意）':'只有輸入，結果待計算'});S.applied='已儲存快照 '+n+'（範本只保存在這次瀏覽，不寫入檔案）。'}
+  render();
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-a]');if(!t)return;
+  if(t.dataset.a==='closeD'&&e.target.closest('[data-stop]')&&!e.target.closest('button'))return;
+  if(t.tagName==='SUMMARY')return;
+  if(t.closest('details')&&t.dataset.a==='scen')t.closest('details').open=false;
+  e.preventDefault();act(t.dataset.a,t.dataset.v);
+});
+document.addEventListener('toggle',e=>{if(e.target.dataset&&e.target.dataset.tog==='flow')S.flow=e.target.open},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.drawer){S.drawer='';render()}});
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.mine!=null){S.mine[t.dataset.mine]=t.value;return}
+  if(t.type==='range'){const f=t.dataset.f;if(f==='L')S.cs.L=+t.value;else S.cs.r=+t.value/100;
+    $(f==='L'?'p-L':'p-r').value=f==='L'?t.value:t.value;$('geoTx').innerHTML=geoText(S.cs);$('pathBox').innerHTML=pathSvg(S.cs,null)}});
+document.addEventListener('change',e=>{const t=e.target,f=t.dataset.f;if(t.dataset.mat!=null){S.mat[t.dataset.mat]=t.checked;return}if(!f)return;
+  if(['Qe','Te','Tc','SH','SC','L'].includes(f))S.cs[f]=t.value===''?'':+t.value;
+  else if(f==='r'){const v=t.value===''?0:Math.min(100,Math.max(0,+t.value));S.cs.r=Math.abs(v-33.33)<0.01?1/3:v/100}
+  else if(f==='liq'||f==='suc')S.cs[f]=+t.value;
+  else if(f==='lm'||f==='sm')S.srch[f]=t.value==='auto'?'auto':+t.value;
+  else if(f==='cmpA'||f==='cmpB')S[f]=t.value;
+  if(['Qe','Te','Tc','SH','SC','L','r','liq','suc'].includes(f))S.applied='';
+  render()});
+window.addEventListener('resize',fit);
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h)&&S.tab!==h){S.tab=h;render()}});
+const start=d=>{if(d&&d.tab)S=Object.assign(fresh(),d);const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))S.tab=h;
+  if(window.innerWidth<1360&&window.innerWidth>900&&!(d&&d.tab))S.mini=true;render()};
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>
