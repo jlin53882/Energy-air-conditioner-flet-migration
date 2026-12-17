@@ -1,0 +1,89 @@
+"""各任務區共用的環境與基底類別。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import flet as ft
+
+from application.engineering.piping_design.presentation import Fmt
+from application.engineering.piping_design.session import PipingDesignSession
+
+from ...calculation_runner import CalculationRunner
+from ..engineering.widgets import caption, text
+from ...theme import TOKENS
+
+
+@dataclass
+class PipingContext:
+    """共用環境：研究、背景執行器、單位與主頁面回呼；``services`` 由組合根提供（匯出、驗算、案例）。"""
+
+    session: PipingDesignSession
+    runner: CalculationRunner
+    services: Any
+    fmt_getter: Callable[[], Fmt]
+    refresh: Callable[[], None]
+    notify: Callable[[str], None]
+    request_run: Callable[[], None]
+    request_cancel: Callable[[], None]
+    select_tab: Callable[[str], None]
+    form_dirty: set[str] = field(default_factory=set)
+    selected_metric: str = "cop"
+
+    @property
+    def fmt(self) -> Fmt:
+        """目前單位的格式化器。
+
+回傳：
+    Fmt。"""
+        return self.fmt_getter()
+
+
+class PipingTab:
+    """任務區基底：``render`` 由子類別實作；內容隨狀態改變時由主 View 重新呼叫。"""
+
+    key = ""
+    label = ""
+
+    def __init__(self, ctx: PipingContext) -> None:
+        """建立。
+
+參數：
+    ctx: 共用環境。
+
+回傳：
+    無。"""
+        self.ctx = ctx
+
+    def render(self) -> ft.Control:
+        """建立本任務區內容。
+
+回傳：
+    控制項。"""
+        raise NotImplementedError
+
+    def no_result(self) -> ft.Control:
+        """尚無結果時的提示。
+
+回傳：
+    控制項。"""
+        return ft.Column([
+            text("尚無結果", size=TOKENS.section_title, weight=ft.FontWeight.W_600),
+            caption("請先到「冷凍循環模型」確認輸入並按「計算」。"),
+        ])
+
+    def stale_banner(self) -> ft.Control | None:
+        """結果過期時的提示條（只提示，不隱藏舊結果）。
+
+回傳：
+    控制項或 None。"""
+        from application.engineering.piping_design.session import Freshness
+
+        if self.ctx.session.freshness != Freshness.STALE:
+            return None
+        return ft.Container(
+            content=text("輸入已變更，下列結果是上一次計算的內容，已過期。請重新計算；過期結果不能匯出或套用。",
+                         size=TOKENS.caption, color=TOKENS.warning),
+            bgcolor=TOKENS.warning_soft, padding=TOKENS.spacing_sm, border_radius=ft.BorderRadius.all(TOKENS.radius_sm))

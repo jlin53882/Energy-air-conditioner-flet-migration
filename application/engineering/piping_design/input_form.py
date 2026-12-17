@@ -1,0 +1,146 @@
+"""輸入表單：把使用者在目前顯示單位下輸入的文字，轉成 :class:`StudyConditions`（或逐欄錯誤）。
+
+SI／IP 只是輸入與顯示的單位；內部一律 SI。解析失敗時回傳逐欄訊息，不丟出例外，也不修改目前條件。
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
+from domain.engineering.piping_design.inputs import StudyConditions
+from domain.units import engineering_units as eu
+
+from .presentation import UnitSystem
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    """一個輸入欄位：鍵、標籤與兩種單位的標示。"""
+
+    key: str
+    label: str
+    unit_si: str
+    unit_ip: str
+    hint: str = ""
+
+
+FIELDS: tuple[FieldSpec, ...] = (
+    FieldSpec("capacity", "冷凍能力 Qe", "kW", "BTU/h"),
+    FieldSpec("te", "蒸發溫度 Te", "°C", "°F"),
+    FieldSpec("tc", "冷凝溫度 Tc", "°C", "°F", "Tc 須低於冷媒臨界溫度"),
+    FieldSpec("sh", "蒸發器出口過熱度 SH₈", "K", "°F(Δ)"),
+    FieldSpec("sc", "冷凝器出口過冷度 SC₄", "K", "°F(Δ)"),
+    FieldSpec("length", "單程總長 L", "m", "ft"),
+    FieldSpec("vertical", "垂直段長度", "m", "ft", "垂直比例由垂直長度與總長推得"),
+)
+
+
+def unit_of(spec: FieldSpec, system: UnitSystem) -> str:
+    """欄位的單位標示。
+
+參數：
+    spec: 欄位。
+    system: 單位系統。
+
+回傳：
+    單位字串。"""
+    return spec.unit_ip if system == UnitSystem.IP else spec.unit_si
+
+
+def _to_display(key: str, c: StudyConditions, ip: bool) -> float:
+    if key == "capacity":
+        return eu.w_to_btu_h(c.capacity_w) if ip else c.capacity_w / 1000.0
+    if key == "te":
+        return eu.kelvin_to_fahrenheit(c.evaporating_temperature_k) if ip else eu.kelvin_to_celsius(c.evaporating_temperature_k)
+    if key == "tc":
+        return eu.kelvin_to_fahrenheit(c.condensing_temperature_k) if ip else eu.kelvin_to_celsius(c.condensing_temperature_k)
+    if key == "sh":
+        return eu.delta_k_to_delta_f(c.superheat_k) if ip else c.superheat_k
+    if key == "sc":
+        return eu.delta_k_to_delta_f(c.subcooling_k) if ip else c.subcooling_k
+    if key == "length":
+        return eu.m_to_ft(c.total_length_m) if ip else c.total_length_m
+    return eu.m_to_ft(c.vertical_length_m) if ip else c.vertical_length_m
+
+
+def _from_display(key: str, value: float, ip: bool) -> float:
+    if key == "capacity":
+        return value * eu.W_PER_BTU_H if ip else value * 1000.0
+    if key == "te" or key == "tc":
+        return eu.fahrenheit_to_kelvin(value) if ip else eu.celsius_to_kelvin(value)
+    if key in ("sh", "sc"):
+        return eu.delta_f_to_delta_k(value) if ip else value
+    return eu.ft_to_m(value) if ip else value
+
+
+def to_form(conditions: StudyConditions, system: UnitSystem) -> dict[str, str]:
+    """條件 → 表單文字（目前單位）。
+
+參數：
+    conditions: 條件。
+    system: 單位系統。
+
+回傳：
+    欄位鍵 → 文字。"""
+    ip = system == UnitSystem.IP
+    return {spec.key: f"{_to_display(spec.key, conditions, ip):.4g}" for spec in FIELDS}
+
+
+def _base_si(key: str, c: StudyConditions) -> float:
+    return {"capacity": c.capacity_w, "te": c.evaporating_temperature_k, "tc": c.condensing_temperature_k,
+            "sh": c.superheat_k, "sc": c.subcooling_k, "length": c.total_length_m, "vertical": c.vertical_length_m}[key]
+
+
+def parse_form(values: dict[str, str], system: UnitSystem, base: StudyConditions, position: IndoorPosition,
+               dirty: frozenset[str] | None = None) -> tuple[StudyConditions | None, dict[str, str]]:
+    """表單文字 → 條件；有任何錯誤時回傳 (None, 逐欄錯誤)。
+
+參數：
+    values: 欄位鍵 → 使用者輸入文字。
+    system: 目前單位系統。
+    base: 其餘欄位（粗糙度、分段數…）沿用的條件。
+    position: 室內機位置。
+    dirty: 使用者實際編輯過的欄位；其餘欄位直接沿用 ``base`` 的 SI 值（避免 IP 顯示取捨造成數值漂移、
+        讓結果無端過期）。None 表示全部欄位都解析。
+
+回傳：
+    (條件或 None, 欄位錯誤)。"""
+    ip = system == UnitSystem.IP
+    errors: dict[str, str] = {}
+    numbers: dict[str, float] = {}
+    for spec in FIELDS:
+        if dirty is not None and spec.key not in dirty:
+            numbers[spec.key] = _base_si(spec.key, base)
+            continue
+        raw = values.get(spec.key, "").strip()
+        try:
+            number = float(raw)
+        except ValueError:
+            errors[spec.key] = "請輸入數值"
+            continue
+        if not math.isfinite(number):
+            errors[spec.key] = "請輸入有限的數值"
+            continue
+        numbers[spec.key] = _from_display(spec.key, number, ip)
+    if errors:
+        return None, errors
+    candidate = replace(
+        base, capacity_w=numbers["capacity"], evaporating_temperature_k=numbers["te"],
+        condensing_temperature_k=numbers["tc"], superheat_k=numbers["sh"], subcooling_k=numbers["sc"],
+        total_length_m=numbers["length"], vertical_length_m=numbers["vertical"], indoor_position=position,
+    )
+    try:
+        candidate.validate()
+    except PipingDesignInputError as error:
+        message = str(error)
+        key = next((k for k, hints in _ERROR_FIELDS.items() if any(h in message for h in hints)), "capacity")
+        return None, {key: message}
+    return candidate, {}
+
+
+_ERROR_FIELDS = {
+    "capacity": ("Qe",), "te": ("Te",), "tc": ("Tc",), "sh": ("SH",), "sc": ("SC",),
+    "vertical": ("垂直",), "length": ("管長", "總長"),
+}

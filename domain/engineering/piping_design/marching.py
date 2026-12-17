@@ -242,6 +242,8 @@ class _LineMarcher:
 
 回傳：
     LineEvent 子類別實例。"""
+        if code == FailureCode.NONPOSITIVE_PRESSURE:
+            message = "沿程壓力降到 0 以下，模型在此位置之後不再成立。"
         pressure = state[0] if state else None
         enthalpy = state[1] if state else None
         margin = state[2].margin_k if state else None
