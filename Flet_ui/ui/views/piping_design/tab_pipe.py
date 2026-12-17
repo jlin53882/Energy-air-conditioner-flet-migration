@@ -13,7 +13,7 @@ from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
 from domain.engineering.piping_design.inputs import PipeSelection
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, caption, panel, text
+from ..engineering.widgets import PagedTable, caption, chips, panel, text
 from .context import PipingTab
 
 STATUS_COLORS = {
@@ -39,9 +39,7 @@ class PipeTab(PipingTab):
             self.ctx.selected_metric = metric
             self.ctx.refresh()
 
-        return ft.Row([ft.Chip(label=text(label, size=TOKENS.caption), selected=self.ctx.selected_metric == key,
-                               on_click=lambda _e, k=key: pick(k)) for key, label in MATRIX_METRICS.items()],
-                      wrap=True, spacing=TOKENS.spacing_xs)
+        return chips(tuple(MATRIX_METRICS.items()), self.ctx.selected_metric, pick)
 
     def _cell(self, cell, selected: bool) -> ft.Control:
         background, foreground = STATUS_COLORS[cell.status]

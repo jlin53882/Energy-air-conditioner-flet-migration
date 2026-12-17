@@ -11,7 +11,7 @@ from domain.engineering.piping_design.common import IndoorPosition, PipingDesign
 from domain.engineering.piping_design.results import ValidCombination
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, button, caption, kpi, panel, text
+from ..engineering.widgets import PagedTable, button, caption, chips, kpi, panel
 from .context import PipingTab
 
 POSITIONS = ((IndoorPosition.ABOVE, "室內機在上"), (IndoorPosition.BELOW, "室內機在下"))
@@ -89,9 +89,8 @@ class CycleTab(PipingTab):
             self.ctx.form_dirty.add("vertical")
             self.ctx.refresh()
 
-        return ft.Row([ft.Chip(label=text(label, size=TOKENS.caption), selected=self.position == pos,
-                                                          on_click=lambda _e, p=pos: pick(p)) for pos, label in POSITIONS],
-                      spacing=TOKENS.spacing_sm)
+        return chips(tuple((pos.value, label) for pos, label in POSITIONS), self.position.value,
+                     lambda value: pick(IndoorPosition(value)))
 
     def _form(self) -> ft.Control:
         busy = self.ctx.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
@@ -118,7 +117,8 @@ class CycleTab(PipingTab):
         combo = session.current_combination()
         cards = [kpi("無管路基準 COP", fmt.number(base.performance.cop, 3), "", note="管長、彎頭、高差皆為 0"),
                  kpi("研究質量流率 ṁ", fmt.mass_flow(result.boundary.mass_flow_study_kg_s)),
-                 kpi("蒸發／冷凝壓力", f"{fmt.pressure(result.boundary.evaporating_pressure_pa)}／{fmt.pressure(result.boundary.condensing_pressure_pa)}")]
+                 kpi("蒸發壓力 Pe", fmt.pressure(result.boundary.evaporating_pressure_pa)),
+                 kpi("冷凝壓力 Pc", fmt.pressure(result.boundary.condensing_pressure_pa))]
         parts: list[ft.Control] = [ft.Row(cards, wrap=True, spacing=TOKENS.spacing_sm)]
         if isinstance(combo, ValidCombination):
             perf = combo.cycle.performance

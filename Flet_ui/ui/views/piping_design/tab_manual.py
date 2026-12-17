@@ -10,7 +10,7 @@ from application.engineering.piping_design.manual_guide import (
 from application.engineering.piping_design.presentation import size_label
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, caption, panel, text
+from ..engineering.widgets import PagedTable, caption, chips, panel, text
 from .context import PipingTab
 
 
@@ -71,9 +71,7 @@ class ManualTab(PipingTab):
 
 回傳：
     控制項。"""
-        chips = ft.Row([ft.Chip(label=text(label, size=TOKENS.caption), selected=self.case == key,
-                                on_click=lambda _e, k=key: self._pick(k)) for key, label in CASE_LABELS.items()],
-                       wrap=True, spacing=TOKENS.spacing_xs)
+        selector = chips(tuple(CASE_LABELS.items()), self.case, self._pick)
         failure = [text(f"鎖定案例計算失敗：{self.failed}", color=TOKENS.error)] if self.failed else []
-        return ft.Column([chips, *failure, self._steps()], spacing=TOKENS.spacing_md,
+        return ft.Column([selector, *failure, self._steps()], spacing=TOKENS.spacing_md,
                          horizontal_alignment=ft.CrossAxisAlignment.STRETCH)

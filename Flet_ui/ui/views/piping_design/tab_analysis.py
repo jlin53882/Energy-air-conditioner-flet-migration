@@ -12,7 +12,7 @@ from application.engineering.piping_design.presentation import (
 from domain.engineering.piping_design.results import ValidCombination
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, caption, kpi, panel, text
+from ..engineering.widgets import PagedTable, caption, chips, kpi, panel, text
 from .context import PipingTab
 
 
@@ -84,8 +84,7 @@ class AnalysisTab(PipingTab):
             self.which = which
             self.ctx.refresh()
 
-        chips = ft.Row([ft.Chip(label=text(label, size=TOKENS.caption), selected=self.which == key,
-                                on_click=lambda _e, k=key: pick(k)) for key, label in (("suction", "吸氣管"), ("liquid", "液管"))])
+        selector = chips((("suction", "吸氣管"), ("liquid", "液管")), self.which, pick)
         role_line = combo.suction if self.which == "suction" else combo.liquid
         title = f"{'吸氣管' if self.which == 'suction' else '液管'}沿程壓力與流速"
         return ft.Column([
@@ -93,7 +92,7 @@ class AnalysisTab(PipingTab):
             ft.Row([kpi("COP", fmt.number(combo.cycle.performance.cop, 3), note=f"ΔCOP {fmt.percent(combo.delta_cop_percent)}"),
                     kpi("能量平衡殘差", f"{combo.cycle.performance.energy_balance_residual_w:.1e} W", note="Qc − Qe − W")],
                    wrap=True, spacing=TOKENS.spacing_sm),
-            chips, self._line_panel(self.which, combo),
+            selector, self._line_panel(self.which, combo),
             panel("沿程剖面", self._figure(role_line, title), self._profile_table(role_line),
                   note="表格約取 20 點；完整資料請至「案例與報告」匯出 CSV"),
         ], spacing=TOKENS.spacing_md, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)

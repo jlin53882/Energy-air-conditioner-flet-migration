@@ -19,7 +19,7 @@ from domain.engineering.piping_design.common import PipingDesignInputError
 
 from ...calculation_runner import CalculationOutcome, CalculationRunner
 from ...theme import TOKENS
-from ..engineering.widgets import caption, safe_update, text
+from ..engineering.widgets import caption, chips, safe_update, text
 from .context import PipingContext, PipingTab
 from .tab_analysis import AnalysisTab
 from .tab_case import CaseTab
@@ -199,10 +199,8 @@ class PipingDesignView(ft.Column):
         busy = self.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
         self.status_line.controls = self._status()
         self.progress.visible = busy
-        self.tab_row.controls = [
-            ft.Chip(label=text(f"{index + 1}　{TAB_LABELS[key]}", size=TOKENS.caption), selected=key == self.current,
-                    on_click=lambda _e, k=key: self.select(k))
-            for index, key in enumerate(TAB_KEYS)]
+        self.tab_row.controls = [chips(tuple((key, f"{index + 1}　{TAB_LABELS[key]}") for index, key in enumerate(TAB_KEYS)),
+                                       self.current, self.select)]
         try:
             self.body.controls = [self._tab(self.current).render()]
         except PipingDesignInputError as error:
