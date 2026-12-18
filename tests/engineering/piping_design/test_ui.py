@@ -110,3 +110,59 @@ def test_export_writes_files_when_fresh(view):
     files = view.ctx.services.export(view.session, "t")
     assert {f.suffix for f in files} == {".csv", ".json", ".png"}
     assert all(f.is_file() and f.stat().st_size > 0 for f in files)
+
+
+def test_uncommitted_draft_blocks_export_and_survives_tab_switch(view):
+    from application.engineering.piping_design.session import Freshness
+    from application.engineering.piping_design.services import ExportBlockedError
+
+    view.select("cycle")
+    view.perform_calculation()
+    assert view.session.freshness == Freshness.FRESH
+    cycle = view.tabs["cycle"]
+    cycle._on_change("length", "30")  # 只改文字，不按計算
+    assert view.session.draft_dirty and view.session.freshness == Freshness.STALE
+    with pytest.raises(ExportBlockedError):
+        view.ctx.services.export(view.session)
+    view.select("pipe")
+    view.select("case")
+    view.select("cycle")
+    assert cycle.values["length"] == "30" and view.session.draft_dirty
+    assert view.session.conditions.total_length_m == 15.0
+    cycle.discard()
+    assert not view.session.draft_dirty and view.session.freshness == Freshness.FRESH
+
+
+def test_invalid_draft_is_not_committed(view):
+    cycle = view.tabs["cycle"]
+    cycle._on_change("te", "abc")
+    assert cycle.apply() is False and "te" in cycle.errors
+    assert view.session.conditions.evaporating_temperature_k == pytest.approx(280.15)
+    cycle.discard()
+
+
+def test_global_imperial_toggle_converts_draft_without_recompute(view):
+    from application.engineering.piping_design.presentation import UnitSystem
+
+    cycle = view.tabs["cycle"]
+    fingerprint = view.session.current_fingerprint
+    cycle._on_change("length", "20")
+    queries = view.ctx.services.provider
+    del queries
+    view.set_output_unit_system("Imperial")
+    assert view.unit_system == UnitSystem.IP
+    assert float(cycle.values["length"]) == pytest.approx(65.6168, rel=1e-4)  # 草稿 20 m 換成 ft，沒有丟失
+    view.set_output_unit_system("SI")
+    assert float(cycle.values["length"]) == pytest.approx(20.0, rel=1e-6)
+    assert view.session.current_fingerprint == fingerprint
+    cycle.discard()
+
+
+def test_pressure_unit_selection_is_display_only(view):
+    fingerprint = view.session.current_fingerprint
+    view.ctx.pressure_unit = "kgcm2"
+    assert "kg/cm²(abs)" in view.ctx.fmt.absolute_pressure(1011500.0)
+    view.ctx.pressure_unit = "psi"
+    assert view.ctx.fmt.absolute_pressure(1011500.0).endswith("psia")
+    view.ctx.pressure_unit = "auto"
+    assert view.session.current_fingerprint == fingerprint

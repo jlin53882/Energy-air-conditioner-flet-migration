@@ -18,6 +18,18 @@ from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
 
 DASH = "—"
+PRESSURE_UNITS = (("auto", "隨單位系統"), ("kPa", "kPa"), ("psi", "psi"), ("kgcm2", "kg/cm²"), ("bar", "bar"))
+
+
+def to_unit_system(name: str) -> UnitSystem:
+    """把全域單位名稱（SI／Imperial）或內部名稱（SI／IP）轉成 UnitSystem。
+
+參數：
+    name: 單位系統名稱。
+
+回傳：
+    UnitSystem；不認得時為 SI。"""
+    return UnitSystem.IP if name in ("Imperial", "IP") else UnitSystem.SI
 
 
 class UnitSystem(StrEnum):
@@ -36,6 +48,8 @@ class Fmt:
     """依單位系統格式化數值。None 或非有限值一律顯示「—」，不顯示 NaN。"""
 
     system: UnitSystem = UnitSystem.SI
+    pressure_unit: str = "auto"
+    """``auto``（SI 用 kPa、IP 用 psi）、``kPa``、``psi``、``kgcm2``、``bar``；只影響顯示。"""
 
     @property
     def ip(self) -> bool:
@@ -69,18 +83,44 @@ class Fmt:
             return DASH
         return f"{eu.delta_k_to_delta_f(kelvin):.2f} °F(Δ)" if self.ip else f"{kelvin:.2f} K"
 
-    def pressure(self, pascal: float | None, digits: int = 1) -> str:
-        """壓力或壓降。
+    def _pressure_unit(self) -> str:
+        if self.pressure_unit != "auto":
+            return self.pressure_unit
+        return "psi" if self.ip else "kPa"
+
+    def _pressure_text(self, pascal: float, digits: int, absolute: bool) -> str:
+        unit = self._pressure_unit()
+        if unit == "psi":
+            return f"{eu.pa_to_psi(pascal):.{digits + 2}f} {'psia' if absolute else 'psi'}"
+        if unit == "kgcm2":
+            return f"{eu.pa_to_kgf_cm2(pascal):.{digits + 2}f} kg/cm²{'(abs)' if absolute else ''}"
+        if unit == "bar":
+            return f"{eu.pa_to_bar(pascal):.{digits + 2}f} bar{'(abs)' if absolute else ''}"
+        return f"{pascal / 1000.0:.{digits}f} kPa{'(abs)' if absolute else ''}"
+
+    def absolute_pressure(self, pascal: float | None, digits: int = 1) -> str:
+        """絕對壓力（單位後標 abs／psia，不減大氣壓）。
 
 參數：
-    pascal: 壓力（Pa）。
+    pascal: 絕對壓力（Pa）。
     digits: 小數位。
 
 回傳：
-    帶單位字串（SI 用 kPa，IP 用 psi）。"""
-        if not _finite(pascal):
-            return DASH
-        return f"{eu.pa_to_psi(pascal):.{digits + 1}f} psi" if self.ip else f"{pascal / 1000.0:.{digits}f} kPa"
+    帶單位字串。"""
+        return DASH if not _finite(pascal) else self._pressure_text(pascal, digits, True)
+
+    def pressure_difference(self, pascal: float | None, digits: int = 1) -> str:
+        """壓差（ΔP = P_in − P_out，可為負）。
+
+參數：
+    pascal: 壓差（Pa）。
+    digits: 小數位。
+
+回傳：
+    帶單位字串。"""
+        return DASH if not _finite(pascal) else self._pressure_text(pascal, digits, False)
+
+    pressure = pressure_difference  # 舊名稱＝壓差；絕對壓力請用 absolute_pressure
 
     def length(self, meter: float | None) -> str:
         """長度。
@@ -308,9 +348,9 @@ def _metric_text(combo: ValidCombination, metric: str, fmt: Fmt) -> str:
     if metric == "delta_cop":
         return fmt.percent(combo.delta_cop_percent)
     if metric == "dp_liquid":
-        return fmt.pressure(combo.liquid.dp_total_pa)
+        return fmt.pressure_difference(combo.liquid.dp_total_pa)
     if metric == "dp_suction":
-        return fmt.pressure(combo.suction.dp_total_pa)
+        return fmt.pressure_difference(combo.suction.dp_total_pa)
     if metric == "min_sc":
         return fmt.delta_t(combo.liquid.min_margin_k)
     return fmt.velocity(combo.suction.max_velocity_m_s)
@@ -330,7 +370,7 @@ def state_rows(cycle: PipedCycle, fmt: Fmt) -> list[list[str]]:
     for key in ("1", "2", "3", "4", "5", "6", "7", "8"):
         point: StatePoint = cycle.states[key]
         rows.append([
-            key, point.label, fmt.pressure(point.pressure_pa), fmt.temperature(point.temperature_k),
+            key, point.label, fmt.absolute_pressure(point.pressure_pa), fmt.temperature(point.temperature_k),
             fmt.enthalpy(point.enthalpy_j_kg), fmt.density(point.density_kg_m3), point.phase or DASH, point.source,
         ])
     return rows
@@ -346,10 +386,10 @@ def pressure_budget_rows(line: LineSolution, fmt: Fmt) -> list[list[str]]:
 回傳：
     表格列。"""
     return [
-        ["直管摩擦", fmt.pressure(line.dp_friction_pa, 2)],
-        ["彎頭等效長度", fmt.pressure(line.dp_elbows_pa, 2)],
-        ["靜壓（正＝壓力下降；負＝壓力回升）", fmt.pressure(line.dp_elevation_pa, 2)],
-        ["總壓降", fmt.pressure(line.dp_total_pa, 2)],
+        ["直管摩擦", fmt.pressure_difference(line.dp_friction_pa, 2)],
+        ["彎頭等效長度", fmt.pressure_difference(line.dp_elbows_pa, 2)],
+        ["靜壓（正＝壓力下降；負＝壓力回升）", fmt.pressure_difference(line.dp_elevation_pa, 2)],
+        ["總壓降", fmt.pressure_difference(line.dp_total_pa, 2)],
     ]
 
 
@@ -380,7 +420,7 @@ def suction_comparison_rows(result: StudyResult, liquid_id: str, fmt: Fmt) -> li
             ratio = "不適用"
         rows.append([
             label, "可計算", fmt.number(combo.cycle.performance.cop, 3), fmt.percent(combo.delta_cop_percent),
-            fmt.pressure(suction.dp_friction_with_elbows_pa, 2), fmt.pressure(suction.dp_elevation_pa, 2),
+            fmt.pressure_difference(suction.dp_friction_with_elbows_pa, 2), fmt.pressure_difference(suction.dp_elevation_pa, 2),
             fmt.velocity(suction.max_velocity_m_s), ratio,
         ])
     return rows

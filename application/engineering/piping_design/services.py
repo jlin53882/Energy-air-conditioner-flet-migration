@@ -19,7 +19,7 @@ from domain.engineering.piping_design.study import StudyResult, combine, solve_l
 
 from . import manual_guide, verification
 from .cases import CaseStore
-from .session import Freshness, PipingDesignSession
+from .session import Freshness, JobState, PipingDesignSession
 
 CONVERGENCE_COUNTS = (50, 100, 200, 400)
 
@@ -151,13 +151,18 @@ class PipingServices:
 
 引發：
     ExportBlockedError：結果過期、尚無結果或目前組合無效時。"""
+        if session.job_state != JobState.IDLE:
+            raise ExportBlockedError("背景計算進行中：完成後再匯出。")
+        if session.draft_dirty:
+            raise ExportBlockedError("表單有尚未提交的輸入變更：請先按「計算」，再匯出。")
         if session.freshness != Freshness.FRESH or session.result is None:
             raise ExportBlockedError("結果已過期或尚未計算：請先重新計算，再匯出。")
         combo = session.current_combination()
         if not isinstance(combo, ValidCombination):
             raise ExportBlockedError("目前管徑組合無法計算，沒有可匯出的循環結果；矩陣仍可在選用其他管徑後匯出。")
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        folder = self.output_root / f"{stamp}_{label}".rstrip("_")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_" for ch in label)[:40]
+        folder = self.output_root / f"{stamp}_{safe}".rstrip("_")
         liquid_id, suction_id = session.selection.liquid_size_id, session.selection.suction_size_id
         return [
             self.writers.matrix_csv(session.result, folder / "matrix.csv"),

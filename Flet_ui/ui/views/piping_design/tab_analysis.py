@@ -12,7 +12,7 @@ from application.engineering.piping_design.presentation import (
 from domain.engineering.piping_design.results import ValidCombination
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, caption, chips, kpi, panel, text
+from ..engineering.widgets import PagedTable, caption, chips, panel, text
 from .context import PipingTab
 
 
@@ -39,10 +39,10 @@ class AnalysisTab(PipingTab):
         name = "液管" if role == "liquid" else "吸氣管"
         margin = "最低過冷度" if role == "liquid" else "最低過熱度"
         head = ft.Row([
-            kpi(f"{name}內徑", fmt.diameter(line.tube.inner_diameter_m), note=size_label(line.tube.size_id)),
-            kpi("總壓降", fmt.pressure(line.dp_total_pa, 2)),
-            kpi(margin, fmt.delta_t(line.min_margin_k), note=f"位置 {fmt.length(line.min_margin_position_m)}"),
-            kpi("最大流速", fmt.velocity(line.max_velocity_m_s))], wrap=True, spacing=TOKENS.spacing_sm)
+            self.ctx.kpi(f"{name}內徑", fmt.diameter(line.tube.inner_diameter_m), note=size_label(line.tube.size_id)),
+            self.ctx.kpi("總壓降", fmt.pressure_difference(line.dp_total_pa, 2)),
+            self.ctx.kpi(margin, fmt.delta_t(line.min_margin_k), note=f"位置 {fmt.length(line.min_margin_position_m)}"),
+            self.ctx.kpi("最大流速", fmt.velocity(line.max_velocity_m_s))], wrap=True, spacing=TOKENS.spacing_sm)
         sections = [[("水平段" if v.section == "horizontal" else "垂直段"), fmt.length(v.length_m),
                      f"{fmt.velocity(v.min_m_s)}–{fmt.velocity(v.max_m_s)}"] for v in line.section_velocities]
         parts: list[ft.Control] = [head, PagedTable(["壓降項目", "數值"], pressure_budget_rows(line, fmt), [330, 130]),
@@ -62,7 +62,7 @@ class AnalysisTab(PipingTab):
     def _profile_table(self, line) -> ft.Control:
         fmt = self.ctx.fmt
         step = max(1, len(line.profile) // 20)
-        rows = [[fmt.length(s.position_m), fmt.pressure(s.pressure_pa), fmt.temperature(s.temperature_k),
+        rows = [[fmt.length(s.position_m), fmt.absolute_pressure(s.pressure_pa), fmt.temperature(s.temperature_k),
                  fmt.delta_t(s.margin_k), fmt.velocity(s.velocity_m_s), f"{s.reynolds:.0f}", f"{s.darcy_factor:.4f}"]
                 for s in line.profile[::step]]
         return PagedTable(["位置", "壓力", "溫度", "過冷／過熱", "流速", "Re", "f"], rows, [90, 100, 100, 110, 110, 80, 80])
@@ -89,8 +89,8 @@ class AnalysisTab(PipingTab):
         title = f"{'吸氣管' if self.which == 'suction' else '液管'}沿程壓力與流速"
         return ft.Column([
             *([banner] if banner else []),
-            ft.Row([kpi("COP", fmt.number(combo.cycle.performance.cop, 3), note=f"ΔCOP {fmt.percent(combo.delta_cop_percent)}"),
-                    kpi("能量平衡殘差", f"{combo.cycle.performance.energy_balance_residual_w:.1e} W", note="Qc − Qe − W")],
+            ft.Row([self.ctx.kpi("COP", fmt.number(combo.cycle.performance.cop, 3), note=f"ΔCOP {fmt.percent(combo.delta_cop_percent)}"),
+                    self.ctx.kpi("能量平衡殘差", f"{combo.cycle.performance.energy_balance_residual_w:.1e} W", note="Qc − Qe − W")],
                    wrap=True, spacing=TOKENS.spacing_sm),
             selector, self._line_panel(self.which, combo),
             panel("沿程剖面", self._figure(role_line, title), self._profile_table(role_line),

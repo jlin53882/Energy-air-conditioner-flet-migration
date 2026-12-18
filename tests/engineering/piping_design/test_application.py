@@ -104,6 +104,11 @@ def test_case_name_must_be_usable():
         cases.document_name("案例")
 
 
+def test_global_imperial_name_maps_to_ip():
+    assert presentation.to_unit_system("Imperial") == presentation.UnitSystem.IP
+    assert presentation.to_unit_system("SI") == presentation.UnitSystem.SI
+
+
 def test_delta_temperature_is_not_offset():
     assert eu.delta_k_to_delta_f(5.0) == pytest.approx(9.0)
     assert eu.kelvin_to_fahrenheit(273.15) == pytest.approx(32.0)
@@ -114,7 +119,11 @@ def test_unit_system_is_display_only(solved):
     assert solved.freshness == Freshness.FRESH
     si = presentation.Fmt(presentation.UnitSystem.SI)
     ip = presentation.Fmt(presentation.UnitSystem.IP)
-    assert si.pressure(100000.0) == "100.0 kPa" and ip.pressure(100000.0).endswith("psi")
+    assert si.absolute_pressure(100000.0) == "100.0 kPa(abs)" and ip.absolute_pressure(100000.0).startswith("14.504 psia")
+    assert si.pressure_difference(100000.0) == "100.0 kPa" and ip.pressure_difference(100000.0).startswith("14.504 psi")
+    assert si.pressure_difference(-1300.0).startswith("-1.3")
+    kg = presentation.Fmt(pressure_unit="kgcm2")
+    assert kg.absolute_pressure(98066.5).startswith("1.0000 kg/cm²(abs)")
     assert presentation.Fmt().number(float("nan")) == presentation.DASH
     assert solved.freshness == Freshness.FRESH
 

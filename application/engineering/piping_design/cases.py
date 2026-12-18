@@ -19,6 +19,14 @@ PREFIX = "pipedesign_"
 MAX_NAME = 40
 
 
+class CaseExistsError(ValueError):
+    """同名（正規化後）案例已存在。"""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"已有同名案例 {name}")
+        self.name = name
+
+
 class DocumentStore(Protocol):
     """案例文件儲存的最小介面（由組合根注入 ``JsonDocumentStore``）。"""
 
@@ -115,16 +123,25 @@ class CaseStore:
     無。"""
         self.store = store
 
-    def save(self, session: PipingDesignSession, title: str) -> str:
+    def save(self, session: PipingDesignSession, title: str, *, overwrite: bool = False) -> str:
         """儲存目前案例並記錄已儲存狀態。
 
 參數：
     session: 目前研究。
     title: 顯示名稱。
+    overwrite: 同名案例已存在時是否覆蓋。
 
 回傳：
-    文件名稱。"""
+    文件名稱。
+
+引發：
+    CaseExistsError：同名案例已存在且未允許覆蓋時。
+    CaseFormatError：草稿未提交或名稱不合法時。"""
+        if session.draft_dirty:
+            raise CaseFormatError("表單有尚未提交的輸入變更：請先按「計算」提交，或放棄修改後再儲存")
         name = document_name(title)
+        if not overwrite and self.store.read(name) is not None:
+            raise CaseExistsError(name)
         self.store.write(name, snapshot(session, title))
         session.saved_snapshot = fingerprint_of_inputs(session)
         return name
@@ -149,6 +166,7 @@ class CaseStore:
         session.set_selection(selection)
         session.result = None
         session.result_fingerprint = None
+        session.draft_dirty = False
         session.saved_snapshot = fingerprint_of_inputs(session)
         return summary
 

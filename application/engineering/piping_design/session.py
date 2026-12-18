@@ -92,6 +92,8 @@ class PipingDesignSession:
         self.job_state = JobState.IDLE
         self.last_error: str | None = None
         self.saved_snapshot: str | None = None
+        self.draft_dirty = False
+        """表單有尚未提交的編輯（草稿）；此時任何既有結果都視為過期。"""
         self._generation = 0
         self._cancel = threading.Event()
         self._lock = threading.Lock()
@@ -113,6 +115,8 @@ class PipingDesignSession:
     Freshness。"""
         if self.result is None:
             return Freshness.NONE
+        if self.draft_dirty:
+            return Freshness.STALE
         return Freshness.FRESH if self.result_fingerprint == self.current_fingerprint else Freshness.STALE
 
     @property
@@ -124,7 +128,7 @@ class PipingDesignSession:
         return self.freshness == Freshness.FRESH and self.job_state == JobState.IDLE
 
     def set_conditions(self, conditions: StudyConditions) -> None:
-        """更新目前輸入（不驗證；驗證在開始計算時）。
+        """提交目前輸入（草稿成為已提交條件；不驗證，驗證在開始計算時）。
 
 參數：
     conditions: 新條件。
@@ -132,6 +136,17 @@ class PipingDesignSession:
 回傳：
     無。"""
         self.conditions = conditions
+        self.draft_dirty = False
+
+    def mark_draft(self, dirty: bool) -> None:
+        """標記表單草稿是否有未提交的編輯。
+
+參數：
+    dirty: 是否有未提交的編輯。
+
+回傳：
+    無。"""
+        self.draft_dirty = dirty
 
     def set_selection(self, selection: PipeSelection) -> None:
         """切換目前管徑（只影響顯示與案例摘要，不使結果過期）。

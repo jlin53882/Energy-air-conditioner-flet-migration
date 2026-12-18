@@ -31,6 +31,8 @@ class PipingContext:
     select_tab: Callable[[str], None]
     form_dirty: set[str] = field(default_factory=set)
     selected_metric: str = "cop"
+    pressure_unit: str = "auto"
+    refresh_status: Callable[[], None] = lambda: None
 
     @property
     def fmt(self) -> Fmt:
@@ -39,6 +41,22 @@ class PipingContext:
 回傳：
     Fmt。"""
         return self.fmt_getter()
+
+    def kpi(self, label: str, value: str, note: str = "") -> ft.Control:
+        """固定尺寸的數值卡（同一列高度一致）。
+
+參數：
+    label: 名稱。
+    value: 數值字串。
+    note: 附註。
+
+回傳：
+    控制項。"""
+        return ft.Container(
+            ft.Column([caption(label), text(value, size=TOKENS.metric, weight=ft.FontWeight.W_600), caption(note or " ")],
+                      spacing=2, alignment=ft.MainAxisAlignment.START),
+            width=210, height=96, padding=TOKENS.spacing_sm, bgcolor=TOKENS.surface,
+            border=ft.Border.all(1, TOKENS.border), border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
 
 
 class PipingTab:

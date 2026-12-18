@@ -180,3 +180,36 @@ def test_zero_height_gives_zero_elevation_drop(service):
     line = solve_line(model, "liquid", "acr_1_2", conditions, boundary)
     assert line.dp_elevation_pa == pytest.approx(0.0, abs=1e-9)
     assert boundary.h5_j_kg == pytest.approx(boundary.state4.enthalpy_j_kg)
+
+
+def _assert_profile_consistent(line_or_event, role, p_in, h_in, tolerance_pa=1e-3):
+    from domain.engineering.piping_design.common import GRAVITY
+
+    profile = line_or_event.profile if isinstance(line_or_event, LineSolution) else line_or_event.partial_profile
+    z0 = profile[0].elevation_m
+    for sample in profile:
+        drops = sample.dp_straight_cum_pa + sample.dp_elbows_cum_pa + sample.dp_elevation_cum_pa
+        assert p_in - sample.pressure_pa == pytest.approx(drops, abs=tolerance_pa), (role, sample.position_m)
+        assert sample.enthalpy_j_kg == pytest.approx(h_in - GRAVITY * (sample.elevation_m - z0), abs=1e-6)
+
+
+def test_valid_profile_pressure_and_energy_are_consistent(service):
+    conditions = StudyConditions()
+    model = FluidModel(service, "R32")
+    boundary = solve_boundary(model, conditions)
+    for role, size, p, h in (("liquid", "acr_3_8", boundary.condensing_pressure_pa, boundary.state4.enthalpy_j_kg),
+                             ("suction", "acr_1_2", boundary.evaporating_pressure_pa, boundary.state8.enthalpy_j_kg)):
+        _assert_profile_consistent(solve_line(model, role, size, conditions, boundary), role, p, h)
+
+
+def test_flash_event_prefix_is_consistent_and_committed_once(service):
+    conditions = StudyConditions(subcooling_k=1.0, total_length_m=40.0, vertical_length_m=25.0)
+    model = FluidModel(service, "R32")
+    boundary = solve_boundary(model, conditions)
+    event = solve_line(model, "liquid", "acr_1_4", conditions, boundary)
+    assert event.code == FailureCode.LIQUID_FLASH and 0 < event.position_m < 40.0
+    _assert_profile_consistent(event, "liquid", boundary.condensing_pressure_pa, boundary.state4.enthalpy_j_kg)
+    last = event.partial_profile[-1]
+    assert last.position_m == pytest.approx(event.position_m)
+    assert last.margin_k < 0.05  # 事件位置貼近飽和邊界
+    assert event.partial_profile[-1].elevation_m <= conditions.net_height_m + 1e-9

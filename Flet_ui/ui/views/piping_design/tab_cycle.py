@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import flet as ft
 
-from application.engineering.piping_design.input_form import FIELDS, parse_form, to_form, unit_of
-from application.engineering.piping_design.presentation import DASH, failure_message, state_rows
+from application.engineering.piping_design.input_form import (
+    FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
+)
+from application.engineering.piping_design.presentation import DASH, PRESSURE_UNITS, failure_message, position_label, state_rows
 from application.engineering.piping_design.session import JobState
 from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
 from domain.engineering.piping_design.results import ValidCombination
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, button, caption, chips, kpi, panel
+from ..engineering.widgets import PagedTable, button, caption, chips, panel, text
 from .context import PipingTab
 
 POSITIONS = ((IndoorPosition.ABOVE, "室內機在上"), (IndoorPosition.BELOW, "室內機在下"))
@@ -24,7 +26,7 @@ class CycleTab(PipingTab):
     label = "冷凍循環模型"
 
     def __init__(self, ctx) -> None:
-        """建立（表單欄位保存在實例，重繪時保留使用者尚未套用的輸入）。
+        """建立（草稿保存在實例：切頁、切單位都保留，載入案例才重設）。
 
 參數：
     ctx: 共用環境。
@@ -36,76 +38,154 @@ class CycleTab(PipingTab):
         self.errors: dict[str, str] = {}
         self.position = ctx.session.conditions.indoor_position
         self.system = ctx.fmt.system
+        self._seen = None
 
-    # ----- 表單 -----
+    # ----- 草稿 -----
+    def _reset_draft(self) -> None:
+        session = self.ctx.session
+        self.values = to_form(session.conditions, self.ctx.fmt.system)
+        self.position = session.conditions.indoor_position
+        self.system = self.ctx.fmt.system
+        self.errors = {}
+        self.ctx.form_dirty.clear()
+        session.mark_draft(False)
+        self._seen = session.conditions
+
     def _sync(self) -> None:
-        """單位改變或條件被載入時，把表單重設為目前條件。"""
-        if not self.values or self.system != self.ctx.fmt.system or not self.ctx.form_dirty:
-            self.values = to_form(self.ctx.session.conditions, self.ctx.fmt.system)
-            self.position = self.ctx.session.conditions.indoor_position
-            self.system = self.ctx.fmt.system
+        """第一次顯示，或條件被載入／提交後（與已看過的不同且沒有未提交草稿）重設表單。"""
+        if not self.values or (self._seen is not self.ctx.session.conditions and not self.ctx.session.draft_dirty):
+            self._reset_draft()
+
+    def convert_units(self, old, new) -> None:
+        """切換顯示單位：把草稿欄位換算成新單位（無法解析的文字原樣保留並標示）。
+
+參數：
+    old: 舊單位系統。
+    new: 新單位系統。
+
+回傳：
+    無。"""
+        if not self.values:
+            self.system = new
+            return
+        for key in list(self.values):
+            converted = convert_value(key, self.values[key], old, new)
+            if converted is None:
+                self.errors[key] = "請輸入數值（單位已切換，原文字保留）"
+            else:
+                self.values[key] = converted
+        self.system = new
+
+    def _mark(self) -> None:
+        self.ctx.session.mark_draft(True)
+        self.ctx.refresh_status()
 
     def _on_change(self, key: str, value: str) -> None:
         self.values[key] = value
         self.ctx.form_dirty.add(key)
+        self.errors.pop(key, None)
+        self._mark()
+
+    def discard(self, _event=None) -> None:
+        """放棄未提交的編輯並還原為已提交條件。"""
+        self._reset_draft()
+        self.ctx.notify("已放棄未提交的修改。")
+        self.ctx.refresh()
 
     def apply(self, _event=None) -> bool:
-        """解析表單並更新目前條件（不計算）。
+        """解析草稿並提交為目前條件（不計算）。
 
 回傳：
-    是否成功。"""
+    是否成功；失敗時草稿保留並標示欄位錯誤。"""
+        self._sync()
         session = self.ctx.session
-        parsed, errors = parse_form(self.values, self.ctx.fmt.system, session.conditions, self.position,
-                                    frozenset(self.ctx.form_dirty) | self._position_dirty())
+        dirty = frozenset(self.ctx.form_dirty) | (
+            frozenset({"vertical"}) if self.position != session.conditions.indoor_position else frozenset())
+        parsed, errors = parse_form(self.values, self.ctx.fmt.system, session.conditions, self.position, dirty)
         self.errors = errors
         if parsed is None:
             self.ctx.refresh()
             return False
         session.set_conditions(parsed)
-        self.ctx.form_dirty.clear()
+        self._reset_draft()
         return True
 
-    def _position_dirty(self) -> frozenset[str]:
-        return frozenset({"vertical"}) if self.position != self.ctx.session.conditions.indoor_position else frozenset()
-
     def calculate(self, _event=None) -> None:
-        """套用輸入並開始計算。"""
+        """提交草稿並開始計算（Ctrl+Enter 與按鈕共用）。"""
         if self.apply():
             try:
                 self.ctx.request_run()
             except PipingDesignInputError as error:
                 self.ctx.notify(str(error))
+                self.ctx.refresh()
 
+    # ----- 表單 -----
     def _field(self, spec) -> ft.Control:
-        field = ft.TextField(
+        return ft.TextField(
             label=f"{spec.label}（{unit_of(spec, self.ctx.fmt.system)}）", value=self.values.get(spec.key, ""),
             error=self.errors.get(spec.key), helper=spec.hint or None, dense=True, width=210,
             on_change=lambda e, k=spec.key: self._on_change(k, e.control.value), on_submit=self.calculate)
-        return field
 
     def _position_selector(self) -> ft.Control:
         def pick(position: IndoorPosition) -> None:
             self.position = position
             self.ctx.form_dirty.add("vertical")
+            self._mark()
             self.ctx.refresh()
 
         return chips(tuple((pos.value, label) for pos, label in POSITIONS), self.position.value,
                      lambda value: pick(IndoorPosition(value)))
 
+    def _geometry(self) -> ft.Control:
+        fmt = self.ctx.fmt
+        preview = geometry_preview(self.values, fmt.system, self.position)
+        if preview is None:
+            return caption("幾何預覽：總長與垂直長度需為有效數值，且 0 ≤ 垂直 ≤ 總長。")
+
+        def on_slide(event) -> None:
+            text_value = vertical_text_from_ratio(self.values, fmt.system, float(event.control.value))
+            if text_value is not None:
+                self.values["vertical"] = text_value
+                self.ctx.form_dirty.add("vertical")
+                self.errors.pop("vertical", None)
+                self._mark()
+
+        slider = ft.Slider(min=0, max=100, divisions=20, value=slider_percent(preview["ratio"]), label="{value}%",
+                           on_change_end=lambda e: (on_slide(e), self.ctx.refresh()), width=320)
+        net = fmt.length(abs(preview["net_height_m"]))
+        sign = "＋" if preview["net_height_m"] > 0 else ("－" if preview["net_height_m"] < 0 else "")
+        return ft.Column([
+            ft.Row([caption("垂直比例"), slider, caption(f"{preview['ratio']:.1%}（滑桿每 5%；精確值請輸入垂直長度）")],
+                   vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True),
+            caption(f"水平 {fmt.length(preview['horizontal_m'])}＋垂直 {fmt.length(preview['vertical_m'])}；"
+                    f"淨高差 Z = {sign}{net}（{position_label(self.position)}）"),
+        ], spacing=2)
+
+    def _pressure_unit_selector(self) -> ft.Control:
+        def pick(value: str) -> None:
+            self.ctx.pressure_unit = value
+            self.ctx.refresh()
+
+        return ft.Row([caption("壓力單位"), chips(PRESSURE_UNITS, self.ctx.pressure_unit, pick)],
+                      vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True)
+
     def _form(self) -> ft.Control:
-        busy = self.ctx.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
-        running = self.ctx.session.job_state == JobState.RUNNING
-        controls = [self._field(spec) for spec in FIELDS]
-        ratio = self.ctx.session.conditions.vertical_ratio
+        session = self.ctx.session
+        busy = session.job_state in (JobState.RUNNING, JobState.CANCELLING)
+        running = session.job_state == JobState.RUNNING
         actions = ft.Row([
             button("計算", self.calculate, icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True, disabled=busy),
-            button("取消", lambda _e: self.ctx.request_cancel(), icon=ft.Icons.STOP_CIRCLE_OUTLINED, disabled=not running),
-        ], spacing=TOKENS.spacing_sm)
+            button("放棄修改", self.discard, icon=ft.Icons.UNDO, disabled=not session.draft_dirty),
+            button("取消計算", lambda _e: self.ctx.request_cancel(), icon=ft.Icons.STOP_CIRCLE_OUTLINED, disabled=not running),
+        ], spacing=TOKENS.spacing_sm, wrap=True)
+        draft_note = (text("有未提交的修改：按「計算」提交；提交前所有結果視為過期，不能匯出或儲存。",
+                           size=TOKENS.caption, color=TOKENS.warning) if session.draft_dirty else caption(" "))
         return panel(
-            "研究條件", ft.Row(controls, wrap=True, spacing=TOKENS.spacing_sm, run_spacing=TOKENS.spacing_sm),
-            self._position_selector(), caption(f"垂直比例（衍生）：{ratio:.1%}。固定假設：R32、ηis 100%、粗糙度 0.0015 mm、"
-                                                f"每管 4 個彎頭（Le/D = 30）、200 段。"),
-            actions, note="單位跟隨頁首的 SI／IP 切換")
+            "研究條件", ft.Row([self._field(spec) for spec in FIELDS], wrap=True, spacing=TOKENS.spacing_sm,
+                              run_spacing=TOKENS.spacing_sm),
+            self._position_selector(), self._geometry(),
+            caption("固定假設：R32、ηis 100%、粗糙度 0.0015 mm、每管 4 個彎頭（Le/D = 30）、200 段。"),
+            draft_note, actions, note="單位跟隨頁首的 SI／Imperial 切換")
 
     # ----- 結果 -----
     def _results(self) -> ft.Control:
@@ -115,20 +195,21 @@ class CycleTab(PipingTab):
             return self.no_result()
         base = result.baseline.cycle
         combo = session.current_combination()
-        cards = [kpi("無管路基準 COP", fmt.number(base.performance.cop, 3), "", note="管長、彎頭、高差皆為 0"),
-                 kpi("研究質量流率 ṁ", fmt.mass_flow(result.boundary.mass_flow_study_kg_s)),
-                 kpi("蒸發壓力 Pe", fmt.pressure(result.boundary.evaporating_pressure_pa)),
-                 kpi("冷凝壓力 Pc", fmt.pressure(result.boundary.condensing_pressure_pa))]
-        parts: list[ft.Control] = [ft.Row(cards, wrap=True, spacing=TOKENS.spacing_sm)]
+        cards = [self.ctx.kpi("無管路基準 COP", fmt.number(base.performance.cop, 3), "管長、彎頭、高差皆為 0"),
+                 self.ctx.kpi("研究質量流率 ṁ", fmt.mass_flow(result.boundary.mass_flow_study_kg_s)),
+                 self.ctx.kpi("蒸發壓力 Pe", fmt.absolute_pressure(result.boundary.evaporating_pressure_pa)),
+                 self.ctx.kpi("冷凝壓力 Pc", fmt.absolute_pressure(result.boundary.condensing_pressure_pa))]
         if isinstance(combo, ValidCombination):
             perf = combo.cycle.performance
-            parts.append(ft.Row([
-                kpi("目前組合 COP", fmt.number(perf.cop, 3), "", note=f"ΔCOP {fmt.percent(combo.delta_cop_percent)}"),
-                kpi("壓縮機功率", fmt.power(perf.compressor_power_w)), kpi("排熱量", fmt.power(perf.heat_rejection_w))],
-                wrap=True, spacing=TOKENS.spacing_sm))
+            cards += [self.ctx.kpi("目前組合 COP", fmt.number(perf.cop, 3), f"ΔCOP {fmt.percent(combo.delta_cop_percent)}"),
+                      self.ctx.kpi("壓縮機功率", fmt.power(perf.compressor_power_w)),
+                      self.ctx.kpi("排熱量", fmt.power(perf.heat_rejection_w))]
+        parts: list[ft.Control] = [self._pressure_unit_selector(), ft.Row(cards, wrap=True, spacing=TOKENS.spacing_sm,
+                                                                          run_spacing=TOKENS.spacing_sm)]
+        if isinstance(combo, ValidCombination):
             parts.append(panel("八個狀態點", PagedTable(
                 ["點", "位置", "壓力", "溫度", "比焓", "密度", "相態", "來源"], state_rows(combo.cycle, fmt),
-                [30, 170, 90, 90, 100, 100, 130, 260]), note="2≡3、6≡7；2、3 為等熵壓縮出口"))
+                [30, 170, 110, 90, 100, 100, 130, 260]), note="2≡3、6≡7；2、3 為等熵壓縮出口"))
         else:
             parts.append(panel("目前管徑組合無法計算", caption(
                 failure_message(combo, fmt) if combo is not None else DASH),

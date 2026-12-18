@@ -144,3 +144,87 @@ _ERROR_FIELDS = {
     "capacity": ("Qe",), "te": ("Te",), "tc": ("Tc",), "sh": ("SH",), "sc": ("SC",),
     "vertical": ("垂直",), "length": ("管長", "總長"),
 }
+
+
+def convert_value(key: str, text: str, old: UnitSystem, new: UnitSystem) -> str | None:
+    """把一個草稿欄位的文字由舊單位換成新單位（不經任何物性查詢）。
+
+參數：
+    key: 欄位鍵。
+    text: 使用者輸入文字。
+    old: 舊單位系統。
+    new: 新單位系統。
+
+回傳：
+    新單位的文字；文字不是有限數值時為 None（呼叫端保留原文字，不誤轉）。"""
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    if not math.isfinite(number):
+        return None
+    si = _from_display(key, number, old == UnitSystem.IP)
+    return f"{_display_of_si(key, si, new == UnitSystem.IP):.6g}"
+
+
+def _display_of_si(key: str, si_value: float, ip: bool) -> float:
+    if key == "capacity":
+        return eu.w_to_btu_h(si_value) if ip else si_value / 1000.0
+    if key in ("te", "tc"):
+        return eu.kelvin_to_fahrenheit(si_value) if ip else eu.kelvin_to_celsius(si_value)
+    if key in ("sh", "sc"):
+        return eu.delta_k_to_delta_f(si_value) if ip else si_value
+    return eu.m_to_ft(si_value) if ip else si_value
+
+
+def geometry_preview(values: dict[str, str], system: UnitSystem, position: IndoorPosition) -> dict[str, float] | None:
+    """依草稿文字預覽幾何（SI）：水平長、垂直長、垂直比例與帶號淨高差。
+
+參數：
+    values: 草稿文字。
+    system: 單位系統。
+    position: 室內機位置。
+
+回傳：
+    dict（horizontal_m、vertical_m、ratio、net_height_m）；文字無效或不合理時為 None。"""
+    ip = system == UnitSystem.IP
+    try:
+        length = _from_display("length", float(values["length"]), ip)
+        vertical = _from_display("vertical", float(values["vertical"]), ip)
+    except (KeyError, ValueError):
+        return None
+    if not (math.isfinite(length) and math.isfinite(vertical)) or length <= 0 or not 0 <= vertical <= length:
+        return None
+    net = 0.0 if vertical == 0 else (vertical if position == IndoorPosition.ABOVE else -vertical)
+    return {"horizontal_m": length - vertical, "vertical_m": vertical, "ratio": vertical / length, "net_height_m": net}
+
+
+def vertical_text_from_ratio(values: dict[str, str], system: UnitSystem, percent: float) -> str | None:
+    """由垂直比例（%）與草稿總長求垂直長度文字（目前單位）。
+
+參數：
+    values: 草稿文字。
+    system: 單位系統。
+    percent: 0–100。
+
+回傳：
+    垂直長度文字；總長無效時為 None。"""
+    try:
+        length = float(values["length"])
+    except (KeyError, ValueError):
+        return None
+    if not math.isfinite(length) or length <= 0:
+        return None
+    return f"{length * percent / 100.0:.6g}"
+
+
+def slider_percent(ratio: float, step: int = 5) -> int:
+    """垂直比例（0–1）→ 滑桿位置（百分比，取到最近的 step）。
+
+參數：
+    ratio: 垂直比例。
+    step: 滑桿間距（%）。
+
+回傳：
+    0–100 的整數。"""
+    return min(100, max(0, round(ratio * 100.0 / step) * step))

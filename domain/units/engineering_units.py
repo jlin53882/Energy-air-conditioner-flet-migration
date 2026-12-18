@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 PA_PER_PSI = 6894.757293168
+PA_PER_KGF_CM2 = 98066.5
+PA_PER_BAR = 100000.0
 M_PER_FT = 0.3048
 M_PER_IN = 0.0254
 W_PER_BTU_H = 0.29307107
@@ -211,3 +213,25 @@ def kg_m3_to_lb_ft3(value: float) -> float:
 回傳：
     lb/ft³。"""
     return value * M_PER_FT**3 / KG_PER_LB
+
+
+def pa_to_kgf_cm2(value: float) -> float:
+    """Pa → kgf/cm²（工程大氣壓，壓差與絕對壓力共用比例）。
+
+參數：
+    value: 壓力或壓差（Pa）。
+
+回傳：
+    kgf/cm²。"""
+    return value / PA_PER_KGF_CM2
+
+
+def pa_to_bar(value: float) -> float:
+    """Pa → bar。
+
+參數：
+    value: 壓力或壓差（Pa）。
+
+回傳：
+    bar。"""
+    return value / PA_PER_BAR

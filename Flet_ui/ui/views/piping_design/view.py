@@ -13,7 +13,7 @@ import logging
 import flet as ft
 
 from application.engineering.piping_design.cases import has_unsaved_changes
-from application.engineering.piping_design.presentation import Fmt, UnitSystem
+from application.engineering.piping_design.presentation import Fmt, UnitSystem, to_unit_system
 from application.engineering.piping_design.session import Freshness, JobState, PipingDesignSession
 from domain.engineering.piping_design.common import PipingDesignInputError
 
@@ -55,8 +55,9 @@ class PipingDesignView(ft.Column):
         self.runner = runner
         self.unit_system = UnitSystem.SI
         self.message = ""
-        self.ctx = PipingContext(session, runner, services, lambda: Fmt(self.unit_system), self.refresh, self.notify,
-                                 self.request_run, self.cancel, self.select)
+        self.ctx = PipingContext(session, runner, services, lambda: Fmt(self.unit_system, self.ctx.pressure_unit),
+                                 self.refresh, self.notify, self.request_run, self.cancel, self.select)
+        self.ctx.refresh_status = self.refresh_status
         self.tabs: dict[str, PipingTab] = {}
         self.current = TAB_KEYS[0]
         self.status_line = ft.Row(wrap=True, spacing=TOKENS.spacing_md, vertical_alignment=ft.CrossAxisAlignment.CENTER)
@@ -77,10 +78,12 @@ class PipingDesignView(ft.Column):
 
 回傳：
     無。"""
-        self.unit_system = UnitSystem(unit_system) if unit_system in UnitSystem.__members__ else UnitSystem.SI
-        for tab in self.tabs.values():
-            if isinstance(tab, CycleTab):
-                tab.ctx.form_dirty.clear()
+        new_system = to_unit_system(unit_system)
+        old_system = self.unit_system
+        self.unit_system = new_system
+        cycle = self.tabs.get(CycleTab.key)
+        if isinstance(cycle, CycleTab) and old_system != new_system:
+            cycle.convert_units(old_system, new_system)  # 草稿保留並換算；不重算、不改物理指紋
         self._build()
         safe_update(self)
 
@@ -173,6 +176,14 @@ class PipingDesignView(ft.Column):
         self._build()
         safe_update(self)
 
+    def refresh_status(self) -> None:
+        """只更新狀態列（輸入每個按鍵都會呼叫，不重建任務區以免失去游標）。
+
+回傳：
+    無。"""
+        self.status_line.controls = self._status()
+        safe_update(self.status_line)
+
     def _tab(self, key: str) -> PipingTab:
         if key not in self.tabs:
             self.tabs[key] = next(cls for cls in TAB_CLASSES if cls.key == key)(self.ctx)
@@ -180,6 +191,8 @@ class PipingDesignView(ft.Column):
 
     def _status(self) -> list[ft.Control]:
         fresh_text, fresh_color = FRESH_TEXT[self.session.freshness]
+        if self.session.draft_dirty:
+            fresh_text, fresh_color = "輸入未提交（結果待更新）", TOKENS.warning
         parts: list[ft.Control] = [
             ft.Container(text("理論模型・非實機驗證", size=TOKENS.caption, color=TOKENS.warning, weight=ft.FontWeight.W_600),
                          bgcolor=TOKENS.warning_soft, padding=ft.Padding.symmetric(horizontal=8, vertical=3),

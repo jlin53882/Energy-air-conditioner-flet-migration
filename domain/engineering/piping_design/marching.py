@@ -140,12 +140,16 @@ class _LineMarcher:
         mid = self.model.point(self.role, p_mid, h_mid)
         if isinstance(mid, PointFailure):
             return mid
+        if self.role == LIQUID_ROLE and mid.on_boundary:
+            return PointFailure(FailureCode.LIQUID_FLASH, "液管中段落在飽和液邊界（過冷度為 0）。", mid.margin_enthalpy_j_kg)
         straight, elbows, elevation = self._drops(mid, segment)
         h_out = enthalpy_j_kg - GRAVITY * segment.dz_m
         p_out = pressure_pa - (straight + elbows + elevation)
         out = self.model.point(self.role, p_out, h_out)
         if isinstance(out, PointFailure):
             return out
+        if self.role == LIQUID_ROLE and out.on_boundary:
+            return PointFailure(FailureCode.LIQUID_FLASH, "液管在此處到達飽和液邊界（過冷度為 0）。", out.margin_enthalpy_j_kg)
         return _Step(p_out, h_out, out, mid, straight, elbows, elevation)
 
     def _commit(self, step: _Step, segment: SubSegment) -> None:
@@ -189,26 +193,32 @@ class _LineMarcher:
             return result
         return result
 
-    def locate(self, segment: SubSegment, state: tuple[float, float, PipePoint]) -> tuple[float, tuple[float, float, PipePoint]]:
-        """在失敗片段內以二分法定位第一次失去有效性的位置。
+    def locate(self, segment: SubSegment, state: tuple[float, float, PipePoint]):
+        """在失敗片段內以二分法定位「最後一個有效位置」（容差為片段長度的 2⁻⁴⁸）。
+
+試算不修改累計量；回傳最後有效前綴的比例與該步結果，由呼叫端只 commit 一次。
 
 參數：
     segment: 失敗片段。
     state: 片段入口狀態。
 
 回傳：
-    (沿程位置, 最後一個有效狀態)。"""
+    (有效前綴比例, 該前綴的步結果或 None, 最後有效狀態)。"""
         low, high = 0.0, 1.0
+        best_step: _Step | None = None
         best = state
         for _ in range(LOCATE_ITERATIONS):
+            if self.should_cancel is not None:
+                self.should_cancel()
             middle = (low + high) / 2.0
             trial = self.rk2(segment.scaled(middle), state[0], state[1], state[2])
             if isinstance(trial, _Step):
                 low = middle
+                best_step = trial
                 best = (trial.pressure_pa, trial.enthalpy_j_kg, trial.point)
             else:
                 high = middle
-        return segment.start_m + low * segment.length_m, best
+        return low, best_step, best
 
     def sample(self, position_m: float, elevation_m: float, section: str, state: tuple[float, float, PipePoint]) -> ProfileSample:
         """以目前累計量建立一個取樣點。
@@ -282,8 +292,12 @@ class _LineMarcher:
             result = self.advance(segment, state, 0)
             if len(result) == 3 and isinstance(result[2], PointFailure):
                 piece, piece_state, failure = result
-                position, last = self.locate(piece, piece_state)
-                profile.append(self.sample(position, piece.elevation_in_m, piece.section, last))
+                fraction, step, last = self.locate(piece, piece_state)
+                prefix = piece.scaled(fraction)
+                if step is not None:
+                    self._commit(step, prefix)
+                position = piece.start_m + prefix.length_m
+                profile.append(self.sample(position, prefix.elevation_out_m, piece.section, last))
                 return self._event(failure.code, position, last, failure.message, profile)
             state = result
             profile.append(self.sample(segment.end_m, segment.elevation_out_m, segment.section, state))

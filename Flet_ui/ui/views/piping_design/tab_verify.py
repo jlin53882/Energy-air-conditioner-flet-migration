@@ -66,7 +66,7 @@ class VerifyTab(PipingTab):
             parts.append(text(f"計算失敗：{self.error}", color=TOKENS.error))
         if self.convergence:
             fmt = self.ctx.fmt
-            rows = [[str(n), f"{cop:.8f}", fmt.pressure(liq, 3), fmt.pressure(suc, 3)] for n, cop, liq, suc in self.convergence]
+            rows = [[str(n), f"{cop:.8f}", fmt.pressure_difference(liq, 3), fmt.pressure_difference(suc, 3)] for n, cop, liq, suc in self.convergence]
             parts.append(PagedTable(["分段數 N", "COP", "液管總壓降", "吸氣管總壓降"], rows, [90, 130, 130, 130]))
         return panel("分段收斂", *parts, note="目前管徑組合；背景計算，可繼續使用其他頁面")
 
