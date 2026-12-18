@@ -49,10 +49,10 @@ def test_sidebar_has_single_phase1_entry_and_keeps_existing_routes():
                    "saturation", "superheat_subcooling", "batch", "psychrometrics", "air_loads", "air_processes", "ph_chart", "ts_chart",
                    "psychrometric_chart", "unit_converter"]
     keys = [r.key for r in ROUTES]
-    assert [k for k in keys if k not in main_routes] == ["engineering_phase1"]
+    assert [k for k in keys if k not in main_routes] == ["engineering_phase1", "piping_design"]
     assert set(main_routes) <= set(keys)
     phase1 = [r for r in ROUTES if r.section == "工程模型"]
-    assert [(r.key, r.label) for r in phase1] == [("engineering_phase1", "工程建模與驗證")]
+    assert [(r.key, r.label) for r in phase1] == [("engineering_phase1", "工程建模與驗證"), ("piping_design", "冷凍循環與冷媒管路設計")]
     assert not any("動態" in r.label or "第二階段" in r.label for r in ROUTES)  # 第二階段不預先建立空白頁
 
 

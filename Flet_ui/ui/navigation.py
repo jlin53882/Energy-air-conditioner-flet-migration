@@ -89,6 +89,10 @@ ROUTES = (
         description="雙效熱泵第一階段：依總覽、參數試算、系統細節、驗證、研究與報告五個任務區組織（理論模型，非實機認證）。",
     ),
     WorkspaceRoute(
+        "piping_design", "冷凍循環與冷媒管路設計", "工程模型", "ACCOUNT_TREE_OUTLINED",
+        description="R32 單級蒸氣壓縮循環與液管、吸氣管的效能分析與管徑選型：25 組管徑比較、沿程壓降、閃蒸與回油檢查（理論模型，非實機認證）。",
+    ),
+    WorkspaceRoute(
         "unit_converter", "單位換算", "工具", "SWAP_HORIZ",
         description="壓力、溫度、溫差、冷凍能力（RT、kcal/h）、風量等常用單位即時換算。",
     ),
