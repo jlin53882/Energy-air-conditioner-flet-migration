@@ -12,8 +12,8 @@ from application.engineering.piping_design.presentation import Fmt
 from application.engineering.piping_design.session import PipingDesignSession
 
 from ...calculation_runner import CalculationRunner
-from ..engineering.widgets import caption, text
 from ...theme import TOKENS
+from ..engineering.widgets import caption, text
 
 
 @dataclass
@@ -87,25 +87,28 @@ class PipingTab:
         raise NotImplementedError
 
     def no_result(self) -> ft.Control:
-        """尚無結果時的提示。
+        """尚無結果時的提示（樣稿 ``H.noResult``）。
 
 回傳：
     控制項。"""
-        return ft.Column([
-            text("尚無結果", size=TOKENS.section_title, weight=ft.FontWeight.W_600),
-            caption("請先到「冷凍循環模型」確認輸入並按「計算」。"),
-        ])
+        from .kit import button, card, hint
+
+        return card("尚無結果", hint("請先到「冷凍循環模型」確認輸入並按「計算」（Ctrl+Enter）。"),
+                    ft.Container(button("到冷凍循環模型", lambda _e: self.ctx.select_tab("cycle"), "pri"),
+                                 margin=ft.Margin.only(top=12), alignment=ft.Alignment.CENTER_LEFT))
 
     def stale_banner(self) -> ft.Control | None:
-        """結果過期時的提示條（只提示，不隱藏舊結果）。
+        """結果過期時的提示條（只提示，不隱藏舊結果；樣稿 ``H.staleBanner``）。
 
 回傳：
     控制項或 None。"""
         from application.engineering.piping_design.session import Freshness
 
+        from .kit import button, callout, rich
+
         if self.ctx.session.freshness != Freshness.STALE:
             return None
-        return ft.Container(
-            content=text("輸入已變更，下列結果是上一次計算的內容，已過期。請重新計算；過期結果不能匯出或套用。",
-                         size=TOKENS.caption, color=TOKENS.warning),
-            bgcolor=TOKENS.warning_soft, padding=TOKENS.spacing_sm, border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
+        body = ft.Row([rich("輸入已變更，下列結果是上一次計算的內容，已過期。", 13, "#8F5206", 500),
+                       rich("請重新計算；過期結果不能匯出或套用。", 13, "#8F5206")], spacing=0, wrap=True)
+        return callout("w", "!", ft.Row([ft.Container(body, expand=True),
+                                         button("重新計算", lambda _e: self.ctx.request_run())], spacing=10))

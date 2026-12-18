@@ -28,7 +28,7 @@ def _shapes(items: tuple) -> list[cv.Shape]:
         if isinstance(item, Poly):
             out.append(_poly(item))
         elif isinstance(item, Dot):
-            out.append(cv.Circle(item.x, item.y, item.r, ft.Paint(color=_color(item.fill), style=ft.PaintingStyle.FILL)))
+            out.append(cv.Circle(item.x, item.y, item.r, ft.Paint(color=_color(item.fill, item.opacity), style=ft.PaintingStyle.FILL)))
             if item.stroke:
                 out.append(cv.Circle(item.x, item.y, item.r, ft.Paint(color=_color(item.stroke), style=ft.PaintingStyle.STROKE,
                                                                        stroke_width=item.stroke_width)))

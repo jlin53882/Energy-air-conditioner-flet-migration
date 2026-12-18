@@ -1,24 +1,37 @@
-"""敏感度掃描面板：管徑、總長、垂直比例、SC₄ 四種模式共用同一份表單與圖表。
+"""敏感度掃描面板（版面照樣稿 t3.js）：管徑、總長、垂直比例、SC₄ 四種模式共用同一份設定與圖表。
 
 掃描固定在提交當下的基準條件與管徑；背景執行、可取消、可匯出 CSV。不污染目前研究與結果。
 """
 
 from __future__ import annotations
 
-import base64
 import threading
+from dataclasses import replace
 
 import flet as ft
 
 from application.engineering.piping_design import comparison, sweep
+from application.engineering.piping_design.chart_scene import line_scene
 from application.engineering.piping_design.presentation import OIL_REFERENCES, conditions_summary
 from application.engineering.piping_design.services import ExportBlockedError
 from domain.engineering.piping_design.common import SUCTION_ROLE, IndoorPosition, PipingDesignInputError, StudyCancelled
 
-from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, button, caption, chips, panel, text
+from . import spec as ds
+from .kit import W5, button, card, field, hint, rich, seg, tag, txt
+from .kit_table import Col, table
+from .scene_view import render_scene
+from .spec import C
 
-CHART_WIDTH, CHART_HEIGHT = 370, 231
+MINI_HEIGHT = 170
+MINI_GAP = 10
+POSITIONS = ((IndoorPosition.ABOVE.value, "室內機在上"), (IndoorPosition.BELOW.value, "室內機在下"))
+CHARTS = (("sw_cop", "理論 COP", "pr", 0, lambda v: f"{v:.2f}"), ("sw_dcop", "ΔCOP（同熱力基準，%）", "hi", 0, None),
+          ("sw_dp", "液管總壓差（帶號）", "lo", 0, None), ("sw_dp", "吸氣管總壓差（帶號）", "wa", 1, None),
+          ("sw_sc", "液管最低過冷度", "ok", 0, None))
+
+
+def _y_text(v: float) -> str:
+    return f"{v:.0f}" if abs(v) >= 10 else f"{v:.1f}"
 
 
 class SweepPanel:
@@ -36,6 +49,8 @@ class SweepPanel:
         self.mode = "diameter"
         self.role = SUCTION_ROLE
         self.oil_ref = 7.62
+        self.position: IndoorPosition | None = None
+        """掃描用的室內機位置；None＝沿用目前研究。"""
         self.texts: dict[str, str] = {}
         self.error = ""
         self.running = False
@@ -49,9 +64,13 @@ class SweepPanel:
     def _ip(self) -> bool:
         return self.ctx.fmt.ip
 
+    def _base(self):
+        base = self.ctx.session.conditions
+        return base if self.position is None else replace(base, indoor_position=self.position)
+
     def _range_texts(self) -> dict[str, str]:
         if not self.texts:
-            self.texts = sweep.default_range(self.mode, self.ctx.session.conditions, self._ip())
+            self.texts = sweep.default_range(self.mode, self._base(), self._ip())
         return self.texts
 
     def _start(self, _e=None) -> None:
@@ -67,8 +86,7 @@ class SweepPanel:
                 start = stop = step = 0.0  # 管徑掃描不使用數值範圍
             else:
                 start, stop, step = sweep.parse_range(self.mode, self._range_texts(), self._ip())
-            request = sweep.SweepRequest(session.conditions, session.selection, self.mode, self.role, start, stop, step,
-                                         self.oil_ref)
+            request = sweep.SweepRequest(self._base(), session.selection, self.mode, self.role, start, stop, step, self.oil_ref)
             request.base.validate()
             if self.mode != "diameter":
                 request.axis_values()
@@ -121,8 +139,11 @@ class SweepPanel:
             self.message = f"已匯出 {path}（SI 單位，欄位含狀態與原因）"
         self.ctx.refresh()
 
-    # ----- 畫面 -----
-    def _inputs(self) -> ft.Control:
+    # ----- 設定 -----
+    def _labelled(self, label: str, *body: ft.Control) -> ft.Control:
+        return ft.Column([txt(label, 12, C.ink2), *body], spacing=4, tight=True)
+
+    def _config(self) -> ft.Control:
         fmt = self.ctx.fmt
         texts = self._range_texts()
         unit = {"length": fmt.length_unit(), "vertical": "%", "subcooling": fmt.delta_t_value(0.0)[1]}.get(self.mode, "")
@@ -139,74 +160,112 @@ class SweepPanel:
             self.oil_ref = float(value)
             self.ctx.refresh()
 
-        parts: list[ft.Control] = [chips(tuple(sweep.MODES.items()), self.mode, pick_mode)]
-        if self.mode == "diameter":
-            parts.append(ft.Row([caption("掃描哪一條管（另一條固定為目前選擇）"),
-                                 chips((("suction", "吸氣管"), ("liquid", "液管")), self.role, pick_role)], wrap=True))
-        else:
-            fields = [ft.TextField(label=f"{label}（{unit}）", value=texts.get(key, ""), dense=True, width=150,
-                                   on_change=lambda e, k=key: self.texts.__setitem__(k, e.control.value))
-                      for label, key in (("起點", "start"), ("終點", "stop"), ("步距", "step"))]
-            parts.append(ft.Row(fields, wrap=True, spacing=TOKENS.spacing_sm))
-        parts.append(ft.Row([caption("回油參考流速"), chips(tuple((f"{v:g}", label) for v, label in OIL_REFERENCES),
-                                                          f"{self.oil_ref:g}", pick_ref)], wrap=True))
-        return ft.Column(parts, spacing=TOKENS.spacing_xs)
+        def pick_position(value: str) -> None:
+            self.position, self.texts, self.result = IndoorPosition(value), {}, None
+            self.ctx.refresh()
 
-    def _fixed_summary(self) -> ft.Control:
+        parts: list[ft.Control] = [self._labelled("一次只改一個變因", seg(tuple(sweep.MODES.items()), self.mode, pick_mode, small=True))]
+        if self.mode == "diameter":
+            parts.append(self._labelled("掃描哪一條管（另一條固定為目前選擇）",
+                                        seg((("suction", "吸氣管"), ("liquid", "液管")), self.role, pick_role, small=True)))
+        else:
+            parts.append(ft.Row([field(label, texts.get(key, ""), unit, lambda v, k=key: self.texts.__setitem__(k, v), expand=True)
+                                 for label, key in (("起點", "start"), ("終點", "stop"), ("步距", "step"))], spacing=10))
+        position = (self.position or self.ctx.session.conditions.indoor_position).value
+        parts.append(self._labelled("室內機位置（決定吸氣管有沒有上升段）", seg(POSITIONS, position, pick_position, small=True)))
+        above = position == IndoorPosition.ABOVE.value
+        reference: list[ft.Control] = [seg(tuple((f"{v:g}", f"{v:g} m/s") for v, _l in OIL_REFERENCES), f"{self.oil_ref:g}", pick_ref,
+                                           small=True)]
+        if above:
+            reference.append(hint("室內機在上時吸氣管往下流、沒有上升段，切換參考流速不會改變結果；改成「室內機在下」才會評估回油。"))
+        parts.append(self._labelled("回油參考流速（只影響回油欄）", *reference))
         session = self.ctx.session
-        return caption("本次掃描固定：" + conditions_summary(
-            session.conditions, session.selection.liquid_size_id, session.selection.suction_size_id, self.ctx.fmt)
-            + "。一次只改一個變因；其餘條件維持基準。")
+        parts.append(hint("本次掃描固定：" + conditions_summary(self._base(), session.selection.liquid_size_id,
+                                                            session.selection.suction_size_id, fmt)
+                          + "。其餘條件維持基準。"))
+        done, total = self.progress
+        buttons: list[ft.Control] = [button("▶ 執行掃描", self._start, "pri", disabled=self.running),
+                                     button("■ 取消", self._stop, disabled=not self.running),
+                                     button("⤓ 匯出 CSV", self._export, disabled=self.result is None or self.running)]
+        parts.append(ft.Row(buttons, spacing=8, wrap=True))
+        if self.running:
+            parts.append(ft.Row([ft.ProgressRing(width=16, height=16, stroke_width=2, color=C.pr), hint(f"掃描中 {done}/{total}…")]))
+        if self.error:
+            parts.append(txt(self.error, ds.TABLE, C.er))
+        if self.message:
+            parts.append(hint(self.message))
+        return ft.Column(parts, spacing=12, tight=True)
+
+    # ----- 結果 -----
+    def _mini(self, title: str, spec, color: str, index: int, width: float, y_text=None) -> ft.Control:
+        spec = replace(spec, series=(spec.series[index],), ref_lines=spec.ref_lines if spec.key == "sw_sc" else ())
+        xs = spec.xs or tuple(float(i) for i in range(len(spec.categories)))
+        diameter = not spec.xs
+        names = tuple(c.partition("\n")[0] for c in spec.categories)
+        if spec.key == "sw_sc":
+            spec = replace(spec, ref_lines=(("0 K", 0.0),))
+        scene = line_scene(replace(spec, xs=xs), width, MINI_HEIGHT, (color,), margins={"l": 44, "b": 24, "t": 10},
+                           x_range=(-0.4, 4.4) if diameter else None, x_ticks=xs if diameter else None,
+                           x_text=(lambda v: names[int(round(v))] if 0 <= round(v) < len(names) else "") if diameter else None,
+                           y_text=y_text or _y_text, dot_r=2.8, ref_colors=("er",))
+        scene = replace(scene, overlay=tuple(item for item in scene.overlay if not _is_axis_title(item)))
+        return ft.Column([txt(title, 13, C.ink, W5), render_scene(scene)], spacing=2, tight=True)
+
+    def _oil_mini(self, spec, width: float) -> ft.Control:
+        position = self.result.request.base.indoor_position
+        title = f"回油 ṁ_min／ṁ（上升段，{self.oil_ref:g} m/s）"
+        riser = any(p.status == "valid" and p.oil_applicable for p in self.result.points)
+        if not riser:
+            msg = ("全部「無上升段」：室內機在上，吸氣管往下流，不評估回油。" if position == IndoorPosition.ABOVE
+                   else "所有點都沒有吸氣上升段，不評估回油。")
+            return ft.Column([rich(title, 13, C.ink, W5), ft.Container(ft.Column([txt(msg, 12, C.mu), txt("不畫空白座標。", 12, C.mu)],
+                                                                              spacing=0), padding=ft.Padding.only(top=12))],
+                             spacing=2, tight=True)
+        ratio = [p.oil_ratio if p.status == "valid" and p.oil_applicable else None for p in self.result.points]
+        spec = replace(spec, series=(replace(spec.series[0], values=tuple(ratio)),), ref_lines=(("1.0＝門檻", 1.0),))
+        return self._mini(title, spec, "hi", 0, width, lambda v: f"{v:.2f}")
+
+    def _results(self, width: float) -> ft.Control:
+        result, fmt = self.result, self.ctx.fmt
+        specs = {s.key: s for s in comparison.sweep_charts(result, fmt)}
+        third = (width - 2 * MINI_GAP) / 3
+        minis = [self._mini(title, specs[key], color, index, third, y_text) for key, title, color, index, y_text in CHARTS]
+        minis.append(self._oil_mini(specs["sw_oil"], third))
+        grid = ft.Column([ft.Row([ft.Container(m, expand=1) for m in minis[i:i + 3]], spacing=MINI_GAP,
+                                 vertical_alignment=ft.CrossAxisAlignment.START) for i in range(0, len(minis), 3)], spacing=10)
+        invalid = [p for p in result.points if p.status != "valid"]
+        note = (f"共 {len(result.points)} 點，其中 {len(invalid)} 點無效，只標示該點與原因，不連線、不當零值。" if invalid
+                else f"共 {len(result.points)} 點，全部可計算。")
+        head = ft.Row([tag("完成", "ok"), hint(note + f"｜請求指紋 {result.fingerprint[:8]}")], spacing=8, wrap=True)
+        rows = []
+        for row in sweep.sweep_rows(result, fmt):
+            if row[1] != "可計算":
+                rows.append([row[0], ft.Row([tag(row[1], "er"), hint(row[2])], spacing=6, tight=True), "—", "—", "—", "—", "—", "—"])
+            else:
+                rows.append([row[0], tag("可計算", "ok"), row[3], row[4], row[5], row[6], row[7], row[8]])
+        cols = (Col("點", 0.9, True), Col("狀態", 1.6, True), Col("COP", 0.9), Col("ΔCOP", 0.9), Col("液管總壓差", 1.2),
+                Col("吸氣管總壓差", 1.2), Col("最低 SC @ 位置", 1.7), Col("回油（上升段）", 2.2, True))
+        return ft.Column([ft.Container(head, margin=ft.Margin.only(bottom=6)), grid,
+                          ft.Container(txt(f"逐點表（{len(result.points)} 點）", 13, C.ink, W5), margin=ft.Margin.only(top=12, bottom=4)),
+                          table(cols, rows)], spacing=0, tight=True)
 
     def render(self) -> ft.Control:
-        """建立掃描面板。
+        """建立掃描卡片。
 
 回傳：
     控制項。"""
-        position = self.ctx.session.conditions.indoor_position
-        hint = ("室內機在上時吸氣管往下流、沒有上升段，回油各欄都是「不適用」；到「冷凍循環模型」改成室內機在下才會評估回油。"
-                if position == IndoorPosition.ABOVE else "室內機在下：吸氣管第一段為上升段，回油欄依參考流速判定。")
-        parts: list[ft.Control] = [self._fixed_summary(), self._inputs(), caption(hint)]
-        done, total = self.progress
-        parts.append(ft.Row([
-            button("執行掃描", self._start, icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True, disabled=self.running),
-            button("取消", self._stop, icon=ft.Icons.STOP_CIRCLE_OUTLINED, disabled=not self.running),
-            button("匯出 CSV", self._export, icon=ft.Icons.DOWNLOAD, disabled=self.result is None or self.running)],
-            spacing=TOKENS.spacing_sm, wrap=True))
-        if self.running:
-            parts.append(ft.Row([ft.ProgressRing(width=16, height=16, stroke_width=2), caption(f"掃描中 {done}/{total}…")]))
-        if self.error:
-            parts.append(text(self.error, color=TOKENS.error))
-        if self.message:
-            parts.append(caption(self.message))
-        config = ft.Column(parts, spacing=TOKENS.spacing_sm)
+        total = self.ctx.content_width()
+        config_w = (total - ds.GRID_GAP) / 3
+        config = ft.Container(self._config(), expand=1)
         if self.result is None:
-            body: ft.Control = ft.Column([config, panel("尚未掃描", caption(
-                "選好變因與範圍後按「執行掃描」。每點各自求解；單點無效只標示該點與原因。"))], spacing=TOKENS.spacing_md)
+            result: ft.Control = card("尚未掃描", hint("選好變因與範圍後按「執行掃描」。每點各自求解；單點無效只標示該點與原因。"), flat=True)
         else:
-            body = ft.Row([ft.Container(config, expand=4), ft.Container(ft.Column(self._results(), spacing=TOKENS.spacing_sm), expand=8)],
-                          vertical_alignment=ft.CrossAxisAlignment.START, spacing=TOKENS.spacing_md)
-        return panel("敏感度掃描", body,
-                     note="每點各自求解；單點無效只標示該點與原因、不連線、不當零值。理論模型結果，非實機驗證")
+            result = self._results(total - config_w - ds.GRID_GAP)
+        body = ft.Row([config, ft.Container(result, expand=2)], spacing=ds.GRID_GAP, vertical_alignment=ft.CrossAxisAlignment.START)
+        return card("敏感度掃描", body,
+                    sub="每點各自求解；單點無效只標示該點與原因、不連線、不當零值。理論模型結果，非實機驗證。")
 
-    def _results(self) -> list[ft.Control]:
-        result, fmt = self.result, self.ctx.fmt
-        images = []
-        has_riser = any(p.status == "valid" and p.oil_applicable for p in result.points)
-        specs = [s for s in comparison.sweep_charts(result, fmt) if has_riser or not s.key.startswith(("sw_vmin", "sw_oil", "sw_flow"))]
-        for spec in specs:
-            png = self.ctx.services.chart_png(spec)
-            images.append(caption("（圖表暫時無法產生）") if png is None else ft.Image(
-                src=base64.b64encode(png).decode("ascii"), width=CHART_WIDTH, height=CHART_HEIGHT, fit=ft.BoxFit.CONTAIN))
-        invalid = [p for p in result.points if p.status != "valid"]
-        note = (f"共 {len(result.points)} 點，其中 {len(invalid)} 點無效或不適用（已保留於表格與 CSV）。" if invalid
-                else f"共 {len(result.points)} 點，全部可計算。")
-        table = PagedTable(["點", "狀態", "原因", "COP", "ΔCOP（同熱力基準）", "液管總壓差", "吸氣管總壓差", "最低 SC @ 位置",
-                            "回油（上升段）"], sweep.sweep_rows(result, fmt), [90, 90, 220, 80, 120, 110, 110, 170, 230])
-        out: list[ft.Control] = [caption(note + f"｜請求指紋 {result.fingerprint[:8]}"),
-                                 ft.Row(images, wrap=True, spacing=TOKENS.spacing_md, run_spacing=TOKENS.spacing_md)]
-        if not has_riser:
-            out.append(ft.Container(caption("回油三項全部「無上升段」（室內機在上，吸氣管往下流），不評估回油，也不畫空白座標圖。",
-                                            color=TOKENS.info), padding=TOKENS.spacing_sm, bgcolor=TOKENS.info_soft,
-                                    border_radius=ft.BorderRadius.all(TOKENS.radius_sm)))
-        return [*out, table]
+
+def _is_axis_title(item) -> bool:
+    """小圖不畫座標軸標題（樣稿 ``sm6`` 以上方標題代替）。"""
+    return getattr(item, "size", 0) == 12 and getattr(item, "weight", 0) == 500 and getattr(item, "color", "") == "ink2"

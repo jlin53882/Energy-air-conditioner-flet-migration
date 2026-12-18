@@ -1,46 +1,44 @@
-"""管路配置與選型的圖表區：液管最低過冷度、吸氣管四圖與邊際效益、壓差分解、回油專項、管規與銅管剖面。
+"""管路配置與選型的圖表區：液管最低過冷度、吸氣管並列比較、回油專項、管規與銅管剖面（版面照樣稿 t2.js）。
 
-資料都來自應用層的 ``comparison``（全精度結果、已換算單位）；這裡只把 PNG 與表格排版，窄視窗自動換行。
+資料都來自應用層的 ``comparison``（全精度結果、已換算單位）；圖用原生畫布畫成向量（見 ``chart_scene``）。
 """
 
 from __future__ import annotations
 
-import base64
+from dataclasses import replace
 
 import flet as ft
 
 from application.engineering.piping_design import comparison
-from application.engineering.piping_design.presentation import OIL_REFERENCES, minimum_liquid_size, size_label
+from application.engineering.piping_design.chart_scene import tube_scene, vbars_scene
+from application.engineering.piping_design.presentation import (
+    OIL_REFERENCES, failure_message, minimum_liquid_size, size_label,
+)
+from domain.engineering.piping_design.catalog import SIZE_IDS
 from domain.engineering.piping_design.results import LineSolution
 
-from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, caption, chips, panel, text
+from . import spec as ds
+from .kit import W5, button, callout, card, hint, num, rich, seg, tag, txt
+from .kit_table import Col, legend_item, table
+from .scene_view import render_scene
+from .spec import C
+from .units import compact_size, split_unit
 
-CHART_WIDTH = 530
-CHART_HEIGHT = 331
-BAR_MAX = 100  # 資料長條最長像素
-
-
-def _image(png: bytes | None, width: int = CHART_WIDTH, height: int = CHART_HEIGHT) -> ft.Control:
-    if png is None:
-        return caption("（圖表暫時無法產生）")
-    return ft.Image(src=base64.b64encode(png).decode("ascii"), width=width, height=height, fit=ft.BoxFit.CONTAIN)
+CHART_HEIGHT = 200
+COLUMN_GAP = 18
+BAR_LIMIT = 90  # 資料長條最長像素
 
 
-def _grid(images: list[ft.Control]) -> ft.Control:
-    return ft.Row(images, wrap=True, spacing=TOKENS.spacing_md, run_spacing=TOKENS.spacing_md)
+def _title(value: str) -> ft.Control:
+    return txt(value, 13, C.ink, W5)
 
 
-def _data_bar(value: float, top: float, label: str) -> ft.Control:
-    """表格內嵌資料長條（長度＝數值占最大值的比例）。"""
-    share = 0.0 if top <= 0 else max(0.0, min(1.0, value / top))
-    return ft.Row([ft.Container(width=max(2, round(share * BAR_MAX)), height=10, bgcolor=TOKENS.primary,
-                                border_radius=ft.BorderRadius.all(2)),
-                   text(label, size=TOKENS.caption, selectable=False)], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+def _name(sid: str) -> str:
+    return compact_size(size_label(sid))
 
 
 class ChartsSection:
-    """圖表區（由 PipeTab 持有；狀態：壓差管別、回油參考流速）。"""
+    """圖表區（由 PipeTab 持有；狀態：壓差管別、回油參考流速、銅管剖面）。"""
 
     def __init__(self, ctx) -> None:
         """建立。
@@ -59,88 +57,152 @@ class ChartsSection:
     def _tag(self) -> str:
         return self.ctx.session.result_fingerprint or ""
 
+    def _half(self) -> float:
+        return (self.ctx.content_width() - COLUMN_GAP) / 2
+
+    @staticmethod
+    def _pair(left: ft.Control, right: ft.Control) -> ft.Control:
+        return ft.Row([ft.Container(left, expand=1), ft.Container(right, expand=1)], spacing=COLUMN_GAP,
+                      vertical_alignment=ft.CrossAxisAlignment.START)
+
+    def _bars(self, spec, colors, **kw) -> ft.Control:
+        return render_scene(vbars_scene(spec, self._half(), CHART_HEIGHT, colors, **kw))
+
+    # ----- 液管 -----
     def liquid(self) -> ft.Control:
-        """液管檢查：結論卡、最低過冷度圖與明細。"""
+        """液管檢查：結論句與含資料長條的表（一份就夠，不另畫長條圖）。"""
         session, fmt = self.ctx.session, self.ctx.fmt
         result = session.result
         smallest = minimum_liquid_size(result)
         if smallest is None:
-            head = text("目前沒有液管尺寸能在整段維持過冷（或缺資料）；各尺寸原因見下圖與表。", weight=ft.FontWeight.W_600)
+            head = "目前沒有液管尺寸能在整段維持過冷（或缺資料）；各尺寸原因見下表。"
         else:
             line = result.liquid_lines[smallest]
-            head = text(f"整段不閃蒸的最小液管尺寸：{size_label(smallest)}；沿程最低 SC {fmt.delta_t(line.min_margin_k)}，"
-                        f"位置 {fmt.length(line.min_margin_position_m)}", weight=ft.FontWeight.W_600)
+            head = (f"整段不閃蒸的最小液管尺寸：{_name(smallest)}（沿程最低 SC {fmt.delta_t(line.min_margin_k)}，"
+                    f"位置 {fmt.length(line.min_margin_position_m)}）")
         values = [x.min_margin_k for x in result.liquid_lines.values() if isinstance(x, LineSolution)]
-        top = max(values) if values else 1.0
-        rows, previous = [], None
-        for sid in result.liquid_lines:
+        top = (max(values) if values else 1.0) * 1.03
+        rows: list[list] = []
+        previous = None
+        for sid in SIZE_IDS:
             line = result.liquid_lines[sid]
+            name: ft.Control = ft.Row([rich(_name(sid), ds.TABLE, C.ink), *([tag("最小不閃蒸", "ok")] if sid == smallest else [])],
+                                      spacing=6, tight=True)
             if isinstance(line, LineSolution):
+                bar = ft.Row([ft.Container(width=max(2.0, line.min_margin_k / top * BAR_LIMIT), height=8, bgcolor=C.pr, opacity=0.75,
+                                           border_radius=ft.BorderRadius.all(2)),
+                              txt(fmt.delta_t(line.min_margin_k), ds.TABLE, C.ink, mono=True)], spacing=8, tight=True,
+                             alignment=ft.MainAxisAlignment.END, vertical_alignment=ft.CrossAxisAlignment.CENTER)
                 gain = "—" if previous is None else fmt.delta_t(line.min_margin_k - previous)
-                rows.append([size_label(sid), _data_bar(line.min_margin_k, top, fmt.delta_t(line.min_margin_k)),
-                             fmt.length(line.min_margin_position_m), fmt.pressure_difference(line.dp_total_pa, 2), "可計算", gain])
+                rows.append([name, bar, fmt.length(line.min_margin_position_m), fmt.pressure_difference(line.dp_total_pa, 2),
+                             tag("可計算", "ok"), gain])
                 previous = line.min_margin_k
             else:
-                from application.engineering.piping_design.presentation import failure_message
+                rows.append([name, "—", "—", "—", tag(failure_message(line, fmt), "er"), "—"])
+        on = {i for i, sid in enumerate(SIZE_IDS) if sid == session.selection.liquid_size_id}
+        cols = (Col("液管", 1.6, True), Col("沿程最低 SC", 2.2), Col("最低位置", 1.2), Col("總壓差", 1.4), Col("狀態", 1.8, True),
+                Col("較前一有效尺寸", 1.4))
+        return card("液管檢查：沿程最低過冷度", ft.Container(txt(head, ds.BODY, C.ink, W5), margin=ft.Margin.only(bottom=8)),
+                    table(cols, rows, on=on),
+                    sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；不給「推薦」。")
 
-                rows.append([size_label(sid), "—", "—", "—", failure_message(line, fmt), "—"])
-        colors = [TOKENS.primary_soft if sid == session.selection.liquid_size_id else None for sid in result.liquid_lines]
-        return panel("液管檢查：沿程最低過冷度", head, PagedTable(
-            ["液管", "沿程最低 SC", "最低位置", "總壓差", "狀態", "較前一有效尺寸"], rows, [110, 230, 100, 110, 220, 120],
-            row_bg=colors),
-            note="只看液管本身是否全程維持過冷，僅依研究單相條件，不代表實機管路合規；不給「推薦」。長條＝SC 大小")
-
+    # ----- 吸氣管 -----
     def suction(self) -> ft.Control:
-        """吸氣管並列比較四張圖（壓差分解可切吸氣管／液管）＋邊際效益表。"""
+        """吸氣管並列比較四張小圖（壓差分解可切吸氣管／液管）＋邊際效益表。"""
         session, fmt = self.ctx.session, self.ctx.fmt
         liquid_id = session.selection.liquid_size_id
+        mark = SIZE_IDS.index(session.selection.suction_size_id)
         specs = comparison.suction_charts(session.result, liquid_id, fmt, self._tag)
+        baseline = session.result.baseline.cycle.performance.cop
+        cop = replace(specs[0], ref_lines=((f"無管路基準 {baseline:.3f}", baseline),), ylabel="COP")
+        delta = replace(specs[1], ref_lines=(), ylabel="ΔCOP（%）")
+        speed = replace(specs[3], series=specs[3].series[:1])
+        dp = replace(comparison.pressure_chart(session.result, self.dp_role, fmt, self._tag), ref_lines=())
+        dp_mark = mark if self.dp_role == "suction" else SIZE_IDS.index(session.selection.liquid_size_id)
 
         def pick(role: str) -> None:
             self.dp_role = role
             self.ctx.refresh()
 
-        dp_spec = comparison.pressure_chart(session.result, self.dp_role, fmt, self._tag)
-        cells = [_image(self.ctx.services.chart_png(specs[0])), _image(self.ctx.services.chart_png(specs[1])),
-                 ft.Column([chips((("suction", "吸氣管"), ("liquid", "液管")), self.dp_role, pick),
-                            _image(self.ctx.services.chart_png(dp_spec))], spacing=TOKENS.spacing_xs),
-                 _image(self.ctx.services.chart_png(specs[3]))]
-        marginal = PagedTable(["吸氣管", "比較基準", "COP 差", "相對改善"],
-                              comparison.marginal_rows(session.result, liquid_id, fmt), [190, 190, 100, 100])
-        return panel(f"吸氣管並列比較（液管固定 {size_label(liquid_id)}）", _grid(cells),
-                     text("邊際效益（相鄰有效尺寸）", weight=ft.FontWeight.W_600), marginal,
-                     note="同工況下有效液管尺寸不直接改變 COP，所以同一吸氣管欄的 COP 相同是模型特性；"
-                          "最高 COP 只代表本工況有效候選中最高，不是推薦。壓差＝P_in − P_out，正值＝壓力下降、負值＝靜壓回升。")
+        dp_cell = ft.Column([
+            ft.Row([ft.Container(rich("壓差分解（帶號，ΔP = P<sub>in</sub> − P<sub>out</sub>）", 13, C.ink, W5), expand=True),
+                    seg((("suction", "吸氣管"), ("liquid", "液管")), self.dp_role, pick, small=True)], spacing=8),
+            self._bars(dp, ("pr", "lo", "wa"), mark=dp_mark, labels=False, totals_last=True),
+            ft.Row([legend_item("直管摩擦", C.pr), legend_item("彎頭", C.lo), legend_item("靜壓（負＝回升）", C.wa),
+                    legend_item("總壓差", C.ink)], spacing=14, run_spacing=6, wrap=True)], spacing=4, tight=True)
+        grid = ft.Column([
+            self._pair(ft.Column([_title("理論 COP"), self._bars(cop, ("pr",), mark=mark, label_fmt=lambda v: f"{v:.3f}",
+                                                                 ref_colors=("hi",))], spacing=4, tight=True),
+                       ft.Column([_title("ΔCOP（相對無管路）"), self._bars(delta, ("hi",), mark=mark)], spacing=4, tight=True)),
+            self._pair(dp_cell, ft.Column([_title("吸氣管最大流速"), self._bars(speed, ("lo",), mark=mark)], spacing=4, tight=True)),
+        ], spacing=10, tight=True)
+        marginal = comparison.marginal_rows(session.result, liquid_id, fmt)
+        rows = []
+        for row in marginal:
+            name, _, best = row[0].partition("（")
+            rows.append([ft.Row([rich(name.strip(), ds.TABLE, C.ink), *([tag("有效候選中最高 COP")] if best else [])], spacing=6,
+                                tight=True), row[1], row[2], row[3]])
+        cols = (Col("吸氣管", 2.2, True), Col("比較基準", 2, True), Col("COP 差", 1), Col("相對改善", 1))
+        return card("吸氣管並列比較", grid,
+                    ft.Container(txt("邊際效益（相鄰有效尺寸）", 13, C.ink, W5), margin=ft.Margin.only(top=14, bottom=4)),
+                    table(cols, rows, on={mark}),
+                    sub=f"液管固定 {_name(liquid_id)}，吸氣管 5 個尺寸並列；不給「推薦」尺寸。")
 
+    # ----- 回油 -----
     def oil(self) -> ft.Control:
-        """回油專項：三張圖共用管徑軸，參考流速可切換（只換參考值，不重算）。"""
+        """回油專項：兩張圖共用管徑軸，參考流速可切換（只換參考值，不重算）。"""
         session, fmt = self.ctx.session, self.ctx.fmt
+        mark = SIZE_IDS.index(session.selection.suction_size_id)
 
         def pick(value: str) -> None:
             self.oil_ref = float(value)
             self.ctx.refresh()
 
-        selector = chips(tuple((f"{v:g}", label) for v, label in OIL_REFERENCES), f"{self.oil_ref:g}", pick)
         specs = comparison.oil_charts(session.result, session.selection.liquid_size_id, self.oil_ref, fmt, self._tag)
-        return panel("回油專項（吸氣上升段流速篩查）", selector, _grid([_image(self.ctx.services.chart_png(s)) for s in specs]),
-                     note="需求比例＝上升管最低參考質量流率 ÷ 目前研究質量流率；僅作回油流速篩查，不代表實際最低壓縮機負載，"
-                          "也不是回油保證。無上升段時為「不適用」，不是 0。")
+        vmin, ratio = specs[1], replace(specs[2], ylabel="需求比例（%）", ref_lines=(("100%（目前研究流率）", 100.0),))
+        applicable = any(v is not None for v in vmin.series[0].values)
+        reference = fmt.velocity_value(self.oil_ref)[0]
+        body: list[ft.Control] = []
+        if not applicable:
+            body.append(ft.Container(callout("info", "i", txt("目前室內機在上，吸氣管垂直段為下降，回油篩查不適用；圖上直接寫「不適用」，不畫空圖。",
+                                                              13, C.lo)), margin=ft.Margin.only(bottom=8)))
+        left = ft.Column([_title("吸氣上升段最低流速"),
+                          self._bars(vmin, ("ok",), mark=mark, y_range=(0, 18) if not applicable else None,
+                                     color_of=lambda v: "ok" if v >= reference else "wa",
+                                     ref_colors=("wa",))], spacing=4, tight=True)
+        right = ft.Column([_title("回油需求比例"),
+                           self._bars(ratio, ("ok",), mark=mark, y_range=(0, 250) if not applicable else None,
+                                      color_of=lambda v: "ok" if v <= 100 else "wa",
+                                      label_fmt=lambda v: f"{v:.1f}%", ref_colors=("wa",))], spacing=4, tight=True)
+        body += [self._pair(left, right),
+                 ft.Container(hint("理論 COP 與上方「吸氣管並列比較」是同一組數字，這裡不再重畫。"), margin=ft.Margin.only(top=8))]
+        selector = seg(tuple((f"{v:g}", f"{v:g} m/s") for v, _label in OIL_REFERENCES), f"{self.oil_ref:g}", pick, small=True)
+        return card("回油專項：吸氣上升段流速篩查", *body, right=selector,
+                    sub="需求比例＝上升管最低參考質量流率 ÷ 目前研究質量流率；只是流速篩查，不代表實際最低壓縮機負載，也不是回油保證。")
 
+    # ----- 管規 -----
     def specs(self) -> ft.Control:
         """管規表與同比例銅管剖面（可收合）。"""
         fmt = self.ctx.fmt
-        table = PagedTable(["尺寸", "標稱外徑", "外徑", "壁厚", "內徑", "流通截面積", "狀態", "管材", "來源"],
-                           comparison.spec_rows(fmt), [60, 80, 80, 80, 80, 100, 160, 130, 190])
 
         def toggle(_e) -> None:
             self.specs_open = not self.specs_open
             self.ctx.refresh()
 
-        body: list[ft.Control] = [table]
-        if self.specs_open:
-            body.append(_image(self.ctx.services.sections_png(), 640, 231))
-        from ..engineering.widgets import button
+        def with_unit(value: str) -> ft.Control:
+            head, unit = split_unit(value)
+            return num(head, unit, ds.TABLE, C.ink)
 
-        return panel("管規（ASTM B280-23 Table 2 軟質盤管）", *body,
-                     button("隱藏銅管剖面" if self.specs_open else "顯示銅管剖面（同比例）", toggle),
-                     note="內徑 = 外徑 − 2×壁厚，為研究採用的標稱尺寸；不是耐壓或施工核准")
+        rows = []
+        for r in comparison.spec_rows(fmt):
+            status = tag("已核對", "ok") if r[6] == "已核對" else tag(r[6], "w")
+            rows.append([r[0], r[1], *(with_unit(v) if " " in v else v for v in r[2:6]), status, r[7], r[8]])
+        cols = (Col("尺寸", 0.8, True), Col("標稱外徑", 1, True), Col("外徑", 1), Col("壁厚", 1), Col("內徑", 1), Col("流通截面積", 1.4),
+                Col("狀態", 1.2, True), Col("管材", 2, True), Col("來源", 2.4, True))
+        body: list[ft.Control] = []
+        if self.specs_open:
+            body.append(ft.Container(render_scene(tube_scene(self.ctx.content_width())), margin=ft.Margin.only(bottom=8)))
+        body.append(table(cols, rows))
+        return card("管規（ASTM B280-23 Table 2 軟質盤管）", *body,
+                    right=button("隱藏銅管剖面" if self.specs_open else "顯示銅管剖面", toggle),
+                    sub="內徑 = 外徑 − 2×壁厚，為研究採用的標稱尺寸；不是耐壓或施工核准。")

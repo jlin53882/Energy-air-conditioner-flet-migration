@@ -35,6 +35,7 @@ class Dot:
     fill: str
     stroke: str = ""
     stroke_width: float = 0.0
+    opacity: float = 1.0
 
 
 @dataclass(frozen=True)

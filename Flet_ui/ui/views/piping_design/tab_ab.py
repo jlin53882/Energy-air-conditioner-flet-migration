@@ -1,4 +1,4 @@
-"""A/B 案例比較：兩個槽位並排保存凍結快照；之後改表單不會默默改寫 A 或 B。"""
+"""A/B 案例比較（版面照樣稿 t6.js）：兩個槽位並排保存凍結快照；之後改表單不會默默改寫 A 或 B。"""
 
 from __future__ import annotations
 
@@ -8,30 +8,31 @@ from application.engineering.piping_design import ab
 from application.engineering.piping_design.presentation import OIL_REFERENCES, size_label
 from application.engineering.piping_design.services import ExportBlockedError
 
-from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, button, caption, chips, panel, text
+from . import spec as ds
+from .kit import W5, box, button, callout, card, hint, rich, seg, txt
+from .kit_table import Col, table
+from .spec import C
+from .units import compact_size
 
 REL_W = 130
-BAR_W = 190
-
-
-def _pill(label: str, highlight: bool = False) -> ft.Control:
-    return ft.Container(text(label, size=TOKENS.caption, selectable=False), padding=ft.Padding.symmetric(horizontal=6, vertical=1),
-                        bgcolor=TOKENS.warning_soft if highlight else None, border_radius=ft.BorderRadius.all(4),
-                        border=ft.Border.all(1, TOKENS.warning) if highlight else None)
+TRACK_W = 120
+OIL_LABELS = {7.62: "7.62 m/s 主要（Kaisai 手冊）", 6.0: "6.0 m/s（ASHRAE 敏感度對照）", 8.0: "8.0 m/s 延伸情境（Danfoss，頁碼待核對）"}
 
 
 def _rel_bar(share: float | None) -> ft.Control:
     """±100% 置中的相對改變條（不分好壞顏色，往右＝增加、往左＝減少）。"""
     if share is None:
-        return caption("")
-    half = REL_W // 2
-    width = max(1, round(abs(share) * half))
-    left = half if share >= 0 else half - width
-    return ft.Stack([ft.Container(left=0, top=6, width=REL_W, height=2, bgcolor=TOKENS.border),
-                     ft.Container(left=left, top=2, width=width, height=10, bgcolor=TOKENS.primary,
+        return txt("", 12)
+    half = REL_W / 2
+    width = max(1.0, abs(share) * half)
+    return ft.Stack([ft.Container(left=0, top=6, width=REL_W, height=2, bgcolor=C.bd),
+                     ft.Container(left=half if share >= 0 else half - width, top=2, width=width, height=10, bgcolor=C.pr,
                                   border_radius=ft.BorderRadius.all(2)),
-                     ft.Container(left=half, top=0, width=1, height=14, bgcolor=TOKENS.text_secondary)], width=REL_W, height=14)
+                     ft.Container(left=half, top=0, width=1, height=14, bgcolor=C.ink2)], width=REL_W, height=14)
+
+
+def _pill(label: str, highlight: bool) -> ft.Control:
+    return box(txt(label, ds.TABLE, C.ink), C.was if highlight else None, C.wa if highlight else None, radius=4, pad=(1, 6))
 
 
 class AbPanel:
@@ -81,45 +82,47 @@ class AbPanel:
         fmt = self.ctx.fmt
         other = self.slots["B" if name == "A" else "A"]
         liquid_diff, suction_diff = ab.differing_pipes(slot, other)
-        buttons = [button(f"保存目前結果為 {name}", lambda _e, n=name: self._save(n), primary=slot is None)]
+        unavailable = self.ctx.session.result is None
+        buttons: list[ft.Control] = [button(f"保存目前結果為 {name}", lambda _e, n=name: self._save(n), "" if slot else "pri", small=True,
+                                            disabled=unavailable)]
         if name == "A":
-            buttons.append(button("保存無管路基準為 A", lambda _e: self._save("A", "baseline")))
-        buttons.append(button("清除", lambda _e, n=name: self._clear(n), disabled=slot is None))
+            buttons.append(button("保存無管路基準為 A", lambda _e: self._save("A", "baseline"), small=True, disabled=unavailable))
+        buttons.append(button("清除", lambda _e, n=name: self._clear(n), "ghost", small=True, disabled=slot is None))
+        badge = box(txt(name, ds.BODY, C.on, W5), C.pr, radius=13, width=26, height=26, alignment=ft.Alignment.CENTER)
+        head: list[ft.Control] = [badge, txt("尚未保存" if slot is None else ("無管路基準" if slot.kind == "baseline" else "含管路的目前結果"),
+                                             ds.BODY, C.ink, W5)]
+        body: list[ft.Control] = []
         if slot is None:
-            body: list[ft.Control] = [caption("按下方按鈕，把目前結果凍結成一份快照。")]
-            title = "尚未保存"
+            body.append(hint("按下方按鈕，把目前結果凍結成一份快照。"))
         else:
-            title = "無管路基準" if slot.kind == "baseline" else "含管路的目前結果"
+            head.append(txt(f"指紋 {slot.fingerprint[:8]}", ds.HINT, C.mu, mono=True))
             lines = ab.slot_lines(slot, fmt)
-            body = []
-            for line in lines:
-                if line.startswith("管徑："):
-                    pipes: list[ft.Control] = [caption("管徑：")]
-                    if slot.kind == "baseline":
-                        pipes.append(caption("—（管長、彎頭、高差都為零）"))
-                    else:
-                        pipes += [_pill(f"液管 {size_label(slot.selection.liquid_size_id)}", liquid_diff), caption("／"),
-                                  _pill(f"吸氣管 {size_label(slot.selection.suction_size_id)}", suction_diff)]
-                    body.append(ft.Row(pipes, spacing=4, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER))
-                elif not line.startswith("類型："):
-                    body.append(caption(line))
-        head = ft.Row([ft.Container(text(name, size=TOKENS.body, weight=ft.FontWeight.W_700, color=TOKENS.surface, selectable=False),
-                                    width=26, height=26, alignment=ft.Alignment.CENTER, bgcolor=TOKENS.primary,
-                                    border_radius=ft.BorderRadius.all(13)),
-                       text(title, weight=ft.FontWeight.W_600)], spacing=TOKENS.spacing_sm)
-        return ft.Container(ft.Column([head, *body, ft.Row(buttons, wrap=True, spacing=TOKENS.spacing_xs)],
-                                      spacing=TOKENS.spacing_xs), expand=1, padding=TOKENS.spacing_sm,
-                            bgcolor=TOKENS.surface_variant if slot is None else TOKENS.surface,
-                            border=ft.Border.all(1, TOKENS.border), border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
+            cond = next((x for x in lines if not x.startswith(("類型：", "管徑：", "版本：", "此案例無效："))), "")
+            version = next((x.removeprefix("版本：").split("／指紋")[0] for x in lines if x.startswith("版本：")), "")
+            if slot.kind == "baseline":
+                pipes: ft.Control = txt("—（管長、彎頭、高差都為零）", ds.TABLE, C.ink)
+            else:
+                pipes = ft.Row([_pill(f"液管 {compact_size(size_label(slot.selection.liquid_size_id))}", liquid_diff),
+                                txt("／", ds.TABLE, C.mu),
+                                _pill(f"吸氣管 {compact_size(size_label(slot.selection.suction_size_id))}", suction_diff)],
+                               spacing=4, tight=True, wrap=True)
+            for label, value in (("工況", rich(cond, ds.TABLE, C.ink)), ("管徑", pipes), ("版本", txt(version, ds.HINT, C.mu, mono=True))):
+                body.append(ft.Row([ft.Container(hint(label), width=44), ft.Container(value, expand=True)], spacing=6,
+                                   vertical_alignment=ft.CrossAxisAlignment.START))
+            reason = next((x for x in lines if x.startswith("此案例無效：")), "")
+            if reason:
+                body.append(txt(reason, ds.TABLE, C.er))
+        content = ft.Column([ft.Row(head, spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER), *body,
+                             ft.Container(ft.Row(buttons, spacing=6, run_spacing=6, wrap=True), margin=ft.Margin.only(top=6))],
+                            spacing=6, tight=True)
+        return box(content, C.sf if slot else C.sf2, C.bd, radius=8, pad=(12, 14), expand=1)
 
-    def _hint(self, a, b) -> ft.Control | None:
-        hint = ab.attribution_hint(a, b)
-        if not hint:
+    def _hint_bar(self, a, b) -> ft.Control | None:
+        text = ab.attribution_hint(a, b)
+        if not text:
             return None
-        warn = "不是單變因比較" in hint
-        return ft.Container(text(("！ " if warn else "ⓘ ") + hint, size=TOKENS.caption, color=TOKENS.warning if warn else TOKENS.info),
-                            padding=TOKENS.spacing_sm, bgcolor=TOKENS.warning_soft if warn else TOKENS.info_soft,
-                            border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
+        warn = "不是單變因比較" in text
+        return callout("w" if warn else "info", "!" if warn else "i", txt(text, 13, C.wa if warn else C.lo))
 
     # ----- 比較表與長條 -----
     def _table(self, a, b) -> ft.Control:
@@ -129,27 +132,30 @@ class AbPanel:
             if r.group != group:
                 group = r.group
                 extra = "　兩案都沒有上升段，所以不適用；切換參考流速不會改變數字" if group == "回油" and r.a == "不適用" and r.b == "不適用" else ""
-                rows.append([ft.Row([text(group, weight=ft.FontWeight.W_700), caption(extra)], spacing=4), "", "", "", "", ""])
+                rows.append([ft.Row([txt(group, 12, C.mu, W5), hint(extra)], spacing=0), "", "", "", "", ""])
             rows.append([r.label, r.a, r.b, r.delta, r.rel, _rel_bar(r.rel_share)])
-        return PagedTable(["項目", "A", "B", "Δ = B − A", "相對改變", "相對改變（±100%）"], rows, [230, 130, 130, 120, 100, 140],
-                          page_size=30)
+        cols = (Col("項目", 2.4, True), Col("A", 1.2), Col("B", 1.2), Col("Δ = B − A", 1.2), Col("相對改變", 1), Col("相對改變（±100%）", 1.6, True))
+        note = ("Δ = B − A；相對改變 = (B − A)/A × 100%（A 為 0 或無值時不計）；回油需求比例差以百分點（pp）表示。靜壓帶號、壓降分開列。"
+                "增加不一定較差，所以差異條不分好壞顏色，請依工程意義判讀。")
+        return ft.Column([table(cols, rows), ft.Container(hint(note), margin=ft.Margin.only(top=6))], spacing=0, tight=True)
 
     def _bars(self, a, b) -> ft.Control:
         cards = []
         for group in ab.compare_bars(a, b, self.ctx.fmt, self.oil_ref):
             if group.empty:
-                body: list[ft.Control] = [caption(group.empty)]
+                body: list[ft.Control] = [hint(group.empty)]
             else:
-                body = [ft.Row([ft.Container(caption(e.label), width=64),
-                                ft.Stack([ft.Container(left=0, top=3, width=max(2, round(e.share * BAR_W)), height=12,
-                                                       bgcolor=TOKENS.primary if e.label.startswith("A") else TOKENS.warning,
-                                                       border_radius=ft.BorderRadius.all(2))], width=BAR_W, height=18),
-                                text(e.value_text, size=TOKENS.caption, weight=ft.FontWeight.W_600)],
-                               vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=TOKENS.spacing_sm) for e in group.entries]
-            cards.append(ft.Container(ft.Column([text(group.title, weight=ft.FontWeight.W_600), *body], spacing=4), width=360,
-                                      padding=TOKENS.spacing_sm, border=ft.Border.all(1, TOKENS.border),
-                                      border_radius=ft.BorderRadius.all(TOKENS.radius_sm)))
-        return ft.Row(cards, wrap=True, spacing=TOKENS.spacing_md, run_spacing=TOKENS.spacing_md)
+                body = []
+                for e in group.entries:
+                    color = C.lo if "液管" in e.label else C.wa if "吸氣管" in e.label else (C.pr if e.label.startswith("A") else C.hi)
+                    track = ft.Stack([ft.Container(left=0, top=0, width=TRACK_W, height=10, bgcolor=C.sf2, border_radius=ft.BorderRadius.all(3)),
+                                      ft.Container(left=0, top=0, width=max(2.0, e.share * TRACK_W), height=10, bgcolor=color,
+                                                   border_radius=ft.BorderRadius.all(3))], width=TRACK_W, height=10)
+                    body.append(ft.Row([ft.Container(txt(e.label, ds.HINT, C.ink2), width=70), track, txt(e.value_text, ds.TABLE, C.ink, W5, mono=True)],
+                                       spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+            cards.append(box(ft.Column([txt(group.title, ds.TABLE, C.ink, W5), *body], spacing=6, tight=True), C.sf, C.bd, radius=8, pad=(10, 12),
+                             expand=1))
+        return ft.Row(cards, spacing=10, vertical_alignment=ft.CrossAxisAlignment.START, wrap=False)
 
     def render(self) -> ft.Control:
         """建立面板。
@@ -163,22 +169,22 @@ class AbPanel:
             self.ctx.refresh()
 
         parts: list[ft.Control] = [
-            ft.Row([self._slot_card("A"), caption("vs"), self._slot_card("B")], spacing=TOKENS.spacing_md,
+            ft.Row([self._slot_card("A"), txt("vs", ds.TABLE, C.mu), self._slot_card("B")], spacing=12,
                    vertical_alignment=ft.CrossAxisAlignment.START),
-            ft.Row([caption("回油參考流速（兩案共用）"), chips(tuple((f"{v:g}", label) for v, label in OIL_REFERENCES),
-                                                     f"{self.oil_ref:g}", pick_ref)], wrap=True)]
-        hint = self._hint(a, b)
-        if hint is not None:
-            parts.append(hint)
+            ft.Container(ft.Row([hint("回油參考流速（兩案共用）"),
+                                 seg(tuple((f"{v:g}", OIL_LABELS.get(v, label)) for v, label in OIL_REFERENCES), f"{self.oil_ref:g}", pick_ref, small=True)],
+                                spacing=10, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER), margin=ft.Margin.only(top=10))]
+        bar = self._hint_bar(a, b)
+        if bar is not None:
+            parts.append(ft.Container(bar, margin=ft.Margin.only(top=10)))
         if self.message:
-            parts.append(caption(self.message))
+            parts.append(ft.Container(hint(self.message), margin=ft.Margin.only(top=8)))
         if a is not None or b is not None:
-            parts.append(self._table(a, b))
-            parts.append(self._bars(a, b))
-            parts.append(ft.Row([button("匯出比較 CSV", self._export, icon=ft.Icons.DOWNLOAD_OUTLINED),
-                                 caption("顯示單位與畫面相同；CSV 的欄為已格式化文字")], spacing=TOKENS.spacing_sm))
+            parts.append(ft.Container(self._table(a, b), margin=ft.Margin.only(top=10)))
+            if a is not None and b is not None:
+                parts.append(ft.Container(self._bars(a, b), margin=ft.Margin.only(top=10)))
+            parts.append(ft.Container(ft.Row([button("匯出比較 CSV", self._export), hint("顯示單位與畫面相同；CSV 的欄為已格式化文字")], spacing=10,
+                                              vertical_alignment=ft.CrossAxisAlignment.CENTER), margin=ft.Margin.only(top=10)))
         else:
-            parts.append(caption("保存 A 或 B 後，這裡會出現比較表與比較圖。"))
-        return panel("A/B 案例比較", *parts,
-                     note="兩份凍結快照並排；改輸入不會改動已保存的 A、B。Δ = B − A；相對改變 = (B − A)/A × 100%（A 為 0 或無值時不計）；"
-                          "回油需求比例差以百分點（pp）表示。增加不一定較差，差異條不分好壞顏色，請依工程意義判讀。")
+            parts.append(ft.Container(hint("保存 A 或 B 後，這裡會出現比較表與比較圖。"), margin=ft.Margin.only(top=10)))
+        return card("A/B 案例比較", *parts, sub="兩份凍結快照並排；改輸入不會改動已保存的 A、B")

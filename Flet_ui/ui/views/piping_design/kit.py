@@ -207,3 +207,16 @@ def two_col(left: ft.Control, right: ft.Control, lw: int = 5, rw: int = 7) -> ft
     """grid2：5fr／7fr，間距 14。"""
     return ft.Row([ft.Container(left, expand=lw), ft.Container(right, expand=rw)], spacing=ds.GRID_GAP,
                   vertical_alignment=ft.CrossAxisAlignment.START)
+
+
+def field(label: str, value: str, unit: str, on_change: Callable[[str], None], width: float | None = None,
+          expand: bool = False, on_submit: Callable[[], None] | None = None) -> ft.Control:
+    """欄位（標籤 12px ink2、36px 高、bd2 邊框、等寬 14px 輸入、單位 12px 灰）。"""
+    entry = ft.TextField(value=value, dense=True, border=ft.InputBorder.NONE, expand=True,
+                         content_padding=ft.Padding.symmetric(vertical=0, horizontal=0), text_size=14,
+                         text_style=ft.TextStyle(font_family=ds.MONO, size=14, color=C.ink), cursor_color=C.pr,
+                         on_change=lambda e: on_change(e.control.value), on_submit=(lambda _e: on_submit()) if on_submit else None)
+    frame = ft.Container(ft.Row([entry, txt(unit, 12, C.mu, no_wrap=True)], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                         height=36, padding=ft.Padding.symmetric(horizontal=8), bgcolor=C.sf, border=border(C.bd2),
+                         border_radius=ft.BorderRadius.all(6))
+    return ft.Container(ft.Column([rich(label, 12, C.ink2), frame], spacing=3, tight=True), width=width, expand=expand or None)

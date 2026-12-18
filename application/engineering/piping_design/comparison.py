@@ -323,3 +323,35 @@ def _oil_spec(key, title, ylabel, points, gaps, cats, tag, kind, xs, xlabel, get
                      for p, g in zip(points, gaps))
     return ChartSpec(key, title, ylabel, cats, (ChartSeries(title, values),), new_gaps, refs, tag + "｜回油僅為流速篩查",
                      kind=kind, xs=xs, xlabel=xlabel)
+
+
+PROFILE_METRICS = ("pressure", "margin", "velocity", "temperature")
+
+
+def profile_spec(line, metric: str, role: str, fmt: Fmt) -> ChartSpec:
+    """沿程剖面（單一指標；x＝沿程位置）。
+
+參數：
+    line: 管路結果（含 ``profile`` 取樣）。
+    metric: ``pressure``／``margin``／``velocity``／``temperature``。
+    role: ``liquid`` 或 ``suction``（決定「過冷度」或「過熱度」）。
+    fmt: 格式化器。
+
+回傳：
+    ChartSpec（kind=line）。"""
+    samples = line.profile
+    xs = tuple(fmt.length_value(s.position_m)[0] for s in samples)
+    factor, p_unit = fmt.pressure_axis()
+    if metric == "pressure":
+        values, label = tuple(s.pressure_pa / 1000.0 * factor for s in samples), f"壓力（{p_unit}）"
+    elif metric == "margin":
+        values = tuple(fmt.delta_t_value(s.margin_k)[0] for s in samples)
+        label = f"{'過冷度 SC' if role == 'liquid' else '過熱度 SH'}（{fmt.delta_t_value(0.0)[1]}）"
+    elif metric == "velocity":
+        values, label = tuple(fmt.velocity_value(s.velocity_m_s)[0] for s in samples), f"流速（{fmt.velocity_value(0.0)[1]}）"
+    else:
+        values = tuple(fmt.temperature_value(s.temperature_k)[0] for s in samples)
+        label = f"溫度（{fmt.temperature_value(273.15)[1]}）"
+    refs = (("0 K＝閃蒸", 0.0),) if role == "liquid" and metric == "margin" else ()
+    return ChartSpec(f"profile_{role}_{metric}", label, label, tuple(f"{x:.2f}" for x in xs), (ChartSeries(label, values),), (), refs,
+                     kind="line", xs=xs, xlabel=f"沿程位置（{fmt.length_unit()}）")

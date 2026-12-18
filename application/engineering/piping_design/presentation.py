@@ -71,6 +71,16 @@ class Fmt:
             return DASH
         return f"{eu.kelvin_to_fahrenheit(kelvin):.2f} °F" if self.ip else f"{eu.kelvin_to_celsius(kelvin):.2f} °C"
 
+    def temperature_value(self, kelvin: float) -> tuple[float, str]:
+        """絕對溫度的數值與單位（繪圖用）。
+
+參數：
+    kelvin: 溫度（K）。
+
+回傳：
+    (數值, 單位字串)。"""
+        return (eu.kelvin_to_fahrenheit(kelvin), "°F") if self.ip else (eu.kelvin_to_celsius(kelvin), "°C")
+
     def delta_t(self, kelvin: float | None) -> str:
         """溫差（過冷度、過熱度）。
 
@@ -807,3 +817,14 @@ def pressure_waterfall(line: LineSolution, fmt: Fmt) -> list[WaterfallBar]:
     bars.append(WaterfallBar("總壓降", "", (spans[3][0] - low) / scale, (spans[3][1] - low) / scale,
                              fmt.pressure_difference(line.dp_total_pa, 2), "total"))
     return bars
+
+
+def shade_weight(shade: float) -> float:
+    """矩陣底色的主色權重（樣稿 ``color-mix(pr n%, sf)``，n＝8～42）。
+
+參數：
+    shade: 0～1 的相對大小。
+
+回傳：
+    0.08～0.42。"""
+    return (8 + shade * 34) / 100
