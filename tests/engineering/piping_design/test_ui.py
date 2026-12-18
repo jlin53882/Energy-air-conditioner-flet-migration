@@ -278,5 +278,5 @@ def test_manual_tab_shows_formula_images_or_text_fallback(view):
     assert isinstance(image, ft.Image) and (image.width, image.height) == (6, 13)  # 原尺寸：像素 × 96/dpi，不依欄寬縮放
     assert isinstance(formula_view(item, FormulaImageService(None)), ft.Text)  # 畫不出來 → 文字
     view.select("manual")
-    table = view._tab("manual")._steps()
+    table = view._tab("manual").render()
     assert table is not None

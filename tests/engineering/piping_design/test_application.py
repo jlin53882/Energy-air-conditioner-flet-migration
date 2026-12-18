@@ -447,3 +447,16 @@ def test_pressure_waterfall_is_cumulative_and_total_matches(solved):
     assert all(0.0 <= b.start <= b.end <= 1.0 for b in bars)
     assert bars[1].start == bars[0].end  # 彎頭接在直管摩擦之後
     assert bars[3].value_text == fmt.pressure_difference(line.dp_total_pa, 2)
+
+
+def test_manual_sections_cover_all_steps_and_textbook_diffs():
+    from application.engineering.piping_design import manual_guide as guide
+
+    covered = [n for _t, _s, numbers in guide.R32_SECTIONS for n in numbers]
+    assert covered == list(range(1, 17))
+    first = guide.EX192_ROWS[0]
+    assert round(first.diff, 1) == -5.9
+    low, high, point, out = guide.diff_marker(0.0)
+    assert low < 0.5 < high and point == 0.5 and not out
+    assert guide.diff_marker(25.0)[3] is True  # 超出 ±10% 容差
+    assert all(abs(r.model_diff) < guide.TEXTBOOK_TOLERANCE_PERCENT for r in guide.EX194_ROWS)

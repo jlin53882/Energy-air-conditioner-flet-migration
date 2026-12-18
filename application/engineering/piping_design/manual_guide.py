@@ -123,6 +123,11 @@ class ManualCheck:
     """通過的相對容差（R32 鎖定案例為 1%，屬提案值；教材案例 ±10%，沿用既有推導規則）。"""
     source: str
 
+    @property
+    def tolerance_percent(self) -> float:
+        """容差（%）。"""
+        return self.tolerance_rel * 100.0
+
 
 @dataclass(frozen=True)
 class AnswerCheck:
@@ -209,3 +214,110 @@ def textbook_checks(case: str) -> list[ManualCheck]:
                 ManualCheck(3, "質量流率", "lb/min/RT", 3.3, 0.10, source)]
     return [ManualCheck(1, "摩擦壓降", "psi", 1.00, 0.10, source), ManualCheck(2, "靜壓", "psi", 11.0, 0.10, source),
             ManualCheck(3, "總壓降", "psi", 12.0, 0.10, source), ManualCheck(4, "最低過冷度", "°F", 7.0, 0.10, source)]
+
+
+# ----- 版面分組與教材比較（教材數值為歷史驗算記錄，頁碼待核對；不是以目前輸入重算）-----
+R32_SECTIONS = (
+    ("狀態點", "飽和壓力，冷凝器與蒸發器出口", (1, 2, 3)),
+    ("高差、節流與質量流率", "先用能量平衡求 h₅、h₇、ṁ", (4, 5, 6, 7)),
+    ("液管壓降", "狀態 4 → 5，逐小段推進", (8, 9, 10, 11)),
+    ("吸氣管段", "狀態 8 → 1，室內機在上，冷媒往下流", (12, 13)),
+    ("壓縮與 COP", "等熵壓縮（ηis = 100%）", (14, 15, 16)),
+)
+TEXTBOOK_TOLERANCE_PERCENT = 10.0
+
+
+def diff_percent(reference: float, value: float) -> float:
+    """相對差異（%）：(value − reference) / reference。
+
+參數：
+    reference: 教材值。
+    value: 本工具值。
+
+回傳：
+    百分比。"""
+    return (value - reference) / reference * 100.0
+
+
+def diff_marker(percent: float, tolerance: float = TEXTBOOK_TOLERANCE_PERCENT) -> tuple[float, float, float, bool]:
+    """差異條的幾何：容差帶左右端、圓點位置（皆為 0～1 的相對位置）與是否超出容差。
+
+零差異在正中央；刻度由容差與差異大小決定，差異大時自動拉寬。
+
+參數：
+    percent: 差異（%）。
+    tolerance: 容差（%）。
+
+回傳：
+    (帶左端, 帶右端, 圓點, 超出容差)。"""
+    scale = max(tolerance * 1.6, abs(percent) * 1.15)
+
+    def place(v: float) -> float:
+        return 0.5 + 0.5 * v / scale
+
+    return place(-tolerance), place(tolerance), place(percent), abs(percent) > tolerance
+
+
+@dataclass(frozen=True)
+class TextbookRow:
+    """Ex 19-2 的一列：教材值與本工具值並排。"""
+
+    step: int
+    item: str
+    method: str
+    substitution: str
+    textbook: float
+    tool: float
+    unit: str
+
+    @property
+    def diff(self) -> float:
+        """相對差異（%）。"""
+        return diff_percent(self.textbook, self.tool)
+
+
+EX192_ROWS = (
+    TextbookRow(1, "查單位壓降", "教材圖表查值；本工具用 Darcy–Weisbach", "R134a 吸氣管，5 K 溫差", 0.9, 0.847, "psi/100 ft"),
+    TextbookRow(2, "流速", "v = ṁ / (ρA)", "", 1850.0, 1875.0, "ft/min"),
+    TextbookRow(3, "質量流率", "每冷凍噸的 ṁ", "每冷凍噸", 3.3, 3.286, "lb/min/RT"),
+    TextbookRow(4, "等效長度後總壓降", "ΔP = ΔP₁₀₀ × (L + Le) / 100", "Le = 125 ft", 1.125, 1.059, "psi"),
+)
+EX192_SENSITIVITY = (("光滑管", "0.819", "psi/100 ft"), ("目前粗糙度 0.0015 mm", "0.847", "psi/100 ft"),
+                     ("粗糙度 0.01 mm", "0.97", "psi/100 ft"))
+EX192_SENSITIVITY_NOTE = "粗糙度從光滑到 0.01 mm，單位壓降差約 18%。"
+
+
+@dataclass(frozen=True)
+class Ex194Row:
+    """Ex 19-4 的一列：教材印刷、自行推算、純模型、混搭（沒有的欄位為 None）。"""
+
+    item: str
+    note: str
+    printed: float
+    derived: float | None
+    model: float
+    mixed: float | None
+    unit: str
+    digits: int
+
+    @property
+    def model_diff(self) -> float:
+        """純模型相對教材印刷值的差異（%）。"""
+        return diff_percent(self.printed, self.model)
+
+    @property
+    def mixed_diff(self) -> float | None:
+        """混搭相對教材印刷值的差異（%）。"""
+        return None if self.mixed is None else diff_percent(self.printed, self.mixed)
+
+
+EX194_ROWS = (
+    Ex194Row("摩擦壓降 ΔP_f", "R12 液管", 1.00, 1.08, 0.906, 1.08, "psi", 2),
+    Ex194Row("靜壓 ΔP_z = ρgZ", "", 11.0, 10.94, 10.951, 10.951, "psi", 1),
+    Ex194Row("總壓降", "", 12.0, 12.02, 11.857, 12.031, "psi", 1),
+    Ex194Row("最低過冷度", "", 7.0, None, 6.73, None, "°F", 0),
+)
+EX194_SOURCES = (("教材印刷", "書上的數字"), ("自行推算", "用教材方法重算"), ("純模型", "摩擦與靜壓都用本工具"),
+                 ("混搭", "摩擦用教材表值，靜壓用本工具"))
+EX194_PROPERTIES = (("P_sat", "教材 131.6 psia → 本工具 131.62 psia"), ("ρ", "教材 78.8 lb/ft³ → 本工具 78.85 lb/ft³"))
+EX194_NOTE = "1.08／10.94／12.02 是我們用教材方法自行推算的數字，教材印的是 1.00／11.0／12.0。"
