@@ -92,7 +92,9 @@ def main(page: ft.Page) -> None:
     page.theme_mode = ft.ThemeMode.LIGHT
     page.theme = workspace_theme()
     page.bgcolor = TOKENS.background
-    page.fonts = {TOKENS.mono_font: MONO_FONT_URL}
+    from Flet_ui.ui.views.piping_design.spec import NOTO_SANS_TC_URL, SANS
+
+    page.fonts = {TOKENS.mono_font: MONO_FONT_URL, SANS: NOTO_SANS_TC_URL}
 
     unit_converter = UnitConverter()
     workspace_state = WorkspaceState()

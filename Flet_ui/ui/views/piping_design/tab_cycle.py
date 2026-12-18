@@ -8,18 +8,28 @@ from application.engineering.piping_design.input_form import (
     FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
 )
 from application.engineering.piping_design.presentation import (
-    DASH, PRESSURE_UNITS, failure_message, position_label, size_label,
+    DASH, PRESSURE_UNITS, failure_message, size_label,
 )
 from application.engineering.piping_design.session import Freshness, JobState
 from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
 from domain.engineering.piping_design.results import ValidCombination
 
-from ...theme import TOKENS
-from ..engineering.widgets import button, caption, chips, panel, text
+from application.engineering.piping_design.loop_scene import geometry_scene
+
+from . import spec as ds
+from .kit import W5, button, callout, card, hint, kpi, kpi_row, mixed, rich, seg, tag, txt
 from .context import PipingTab
+from .scene_view import render_scene
+from .spec import C
+from .units import compact_size, split_unit
 from .tab_cycle_diagram import DiagramPanel
 
-POSITIONS = ((IndoorPosition.ABOVE, "室內機在上"), (IndoorPosition.BELOW, "室內機在下"))
+POSITIONS = ((IndoorPosition.ABOVE, "在上"), (IndoorPosition.BELOW, "在下"))
+LABELS = {"capacity": "冷凍能力 Q<sub>e</sub>", "te": "蒸發溫度 T<sub>e</sub>", "tc": "冷凝溫度 T<sub>c</sub>",
+          "sh": "過熱度 SH<sub>8</sub>", "sc": "過冷度 SC<sub>4</sub>", "length": "單程總長 L", "vertical": "垂直段長度"}
+HINTS = {"tc": "須低於臨界溫度", "sh": "蒸發器出口", "sc": "冷凝器出口", "vertical": "比例由此推得"}
+THERMAL = ("capacity", "te", "tc", "sh", "sc")
+GEOMETRY = ("length", "vertical")
 
 
 class CycleTab(PipingTab):
@@ -125,27 +135,53 @@ class CycleTab(PipingTab):
                 self.ctx.refresh()
 
     # ----- 表單 -----
-    def _field(self, spec) -> ft.Control:
-        return ft.TextField(
-            label=f"{spec.label}（{unit_of(spec, self.ctx.fmt.system)}）", value=self.values.get(spec.key, ""),
-            error=self.errors.get(spec.key), helper=spec.hint or None, dense=True, width=210,
-            on_change=lambda e, k=spec.key: self._on_change(k, e.control.value), on_submit=self.calculate)
+    def _field(self, spec, width: float) -> ft.Control:
+        key = spec.key
+        dirty = key in self.ctx.form_dirty
+        error = self.errors.get(key)
+        entry = ft.TextField(value=self.values.get(key, ""), dense=True, border=ft.InputBorder.NONE, expand=True,
+                             content_padding=ft.Padding.symmetric(vertical=0, horizontal=0), text_size=14,
+                             text_style=ft.TextStyle(font_family=ds.MONO, size=14, color=C.ink), cursor_color=C.pr,
+                             on_change=lambda e, k=key: self._on_change(k, e.control.value), on_submit=self.calculate)
+        frame = ft.Container(ft.Row([entry, txt(unit_of(spec, self.ctx.fmt.system), 12, C.mu, no_wrap=True)], spacing=4,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                             height=36, padding=ft.Padding.symmetric(horizontal=8), bgcolor=C.was if dirty else C.sf,
+                             border=ft.Border.all(1, C.er if error else C.wa if dirty else C.bd2),
+                             border_radius=ft.BorderRadius.all(6))
+        note: list[ft.Control] = []
+        if error:
+            note.append(txt(error, 11, C.er))
+        elif dirty:
+            note.append(txt("已提交 " + self._committed(key), 11, C.wa))
+        elif key in HINTS:
+            note.append(txt(HINTS[key], 11, C.mu))
+        return ft.Container(ft.Column([rich(LABELS[key], 12, C.ink2), frame, *note], spacing=3, tight=True), width=width)
 
-    def _position_selector(self) -> ft.Control:
-        def pick(position: IndoorPosition) -> None:
-            self.position = position
+    def _committed(self, key: str) -> str:
+        return to_form(self.ctx.session.conditions, self.ctx.fmt.system).get(key, "")
+
+    def _fields(self, keys, half: float) -> ft.Control:
+        columns = max(1, int((half + 10) // 128))
+        width = (half - (columns - 1) * 10) / columns
+        specs = [s for s in FIELDS if s.key in keys]
+        return ft.Row([self._field(s, width) for s in specs], wrap=True, spacing=10, run_spacing=10,
+                      vertical_alignment=ft.CrossAxisAlignment.START)
+
+    def _position(self) -> ft.Control:
+        def pick(value: str) -> None:
+            self.position = IndoorPosition(value)
             self.ctx.form_dirty.add("vertical")
             self._mark()
             self.ctx.refresh()
 
-        return chips(tuple((pos.value, label) for pos, label in POSITIONS), self.position.value,
-                     lambda value: pick(IndoorPosition(value)))
+        return ft.Column([txt("室內機位置", 12, C.ink2), seg(tuple((p.value, label) for p, label in POSITIONS),
+                                                          self.position.value, pick)], spacing=3, tight=True)
 
-    def _geometry(self) -> ft.Control:
+    def _geometry(self, half: float) -> ft.Control:
         fmt = self.ctx.fmt
         preview = geometry_preview(self.values, fmt.system, self.position)
         if preview is None:
-            return caption("幾何預覽：總長與垂直長度需為有效數值，且 0 ≤ 垂直 ≤ 總長。")
+            return hint("幾何預覽：總長與垂直長度需為有效數值，且 0 ≤ 垂直 ≤ 總長。")
 
         def on_slide(event) -> None:
             text_value = vertical_text_from_ratio(self.values, fmt.system, float(event.control.value))
@@ -155,43 +191,50 @@ class CycleTab(PipingTab):
                 self.errors.pop("vertical", None)
                 self._mark()
 
-        slider = ft.Slider(min=0, max=100, divisions=20, value=slider_percent(preview["ratio"]), label="{value}%",
-                           on_change_end=lambda e: (on_slide(e), self.ctx.refresh()), width=320)
+        slider = ft.Slider(min=0, max=100, divisions=20, value=slider_percent(preview["ratio"]), active_color=C.pr,
+                           on_change_end=lambda e: (on_slide(e), self.ctx.refresh()), expand=True)
+        up = self.position == IndoorPosition.ABOVE
         net = fmt.length(abs(preview["net_height_m"]))
-        sign = "＋" if preview["net_height_m"] > 0 else ("－" if preview["net_height_m"] < 0 else "")
-        return ft.Column([
-            ft.Row([caption("垂直比例"), slider, caption(f"{preview['ratio']:.1%}（滑桿每 5%；精確值請輸入垂直長度）")],
-                   vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True),
-            caption(f"水平 {fmt.length(preview['horizontal_m'])}＋垂直 {fmt.length(preview['vertical_m'])}；"
-                    f"淨高差 Z = {sign}{net}（{position_label(self.position)}）"),
-        ], spacing=2)
-
-    def _pressure_unit_selector(self) -> ft.Control:
-        def pick(value: str) -> None:
-            self.ctx.pressure_unit = value
-            self.ctx.refresh()
-
-        return ft.Row([caption("壓力單位"), chips(PRESSURE_UNITS, self.ctx.pressure_unit, pick)],
-                      vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True)
+        read = ft.Column([
+            rich(f"水平 {fmt.length(preview['horizontal_m'])}＋垂直 {fmt.length(preview['vertical_m'])}；"
+                 f"淨高差 Z = {'＋' if up else '−'}{net}", 12.5, C.ink2),
+            hint("室內機在上：液管上升、吸氣管下降（吸氣管無上升段，回油檢查不適用）" if up
+                 else "室內機在下：液管下降、吸氣管上升（檢查吸氣上升段回油）")], spacing=0, tight=True)
+        scene = geometry_scene(preview["horizontal_m"] + preview["vertical_m"], preview["vertical_m"], up, f"{preview['horizontal_m']:.1f} m",
+                               f"{preview['vertical_m']:.1f} m")
+        left = ft.Column([ft.Row([txt("垂直比例", 12, C.ink2), slider, txt(f"{preview['ratio']:.1%}", 12, C.ink, mono=True)],
+                                 spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                          ft.Container(read, margin=ft.Margin.only(top=6)),
+                          ft.Container(hint("滑桿每 5%；精確值請輸入垂直段長度。"), margin=ft.Margin.only(top=0))],
+                         spacing=0, tight=True)
+        return ft.Container(ft.Row([ft.Container(left, expand=True), render_scene(scene)], spacing=12,
+                                   vertical_alignment=ft.CrossAxisAlignment.CENTER), margin=ft.Margin.only(top=10))
 
     def _form(self, closable: bool = False) -> ft.Control:
         session = self.ctx.session
         busy = session.job_state in (JobState.RUNNING, JobState.CANCELLING)
         running = session.job_state == JobState.RUNNING
-        actions = ft.Row([
-            button("計算", self.calculate, icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True, disabled=busy),
-            button("放棄修改", self.discard, icon=ft.Icons.UNDO, disabled=not session.draft_dirty),
-            button("取消計算", lambda _e: self.ctx.request_cancel(), icon=ft.Icons.STOP_CIRCLE_OUTLINED, disabled=not running),
-            *([button("收起", self._close_editor)] if closable else []),
-        ], spacing=TOKENS.spacing_sm, wrap=True)
-        draft_note = (text("有未提交的修改：按「計算」提交；提交前所有結果視為過期，不能匯出或儲存。",
-                           size=TOKENS.caption, color=TOKENS.warning) if session.draft_dirty else caption(" "))
-        return panel(
-            "研究條件", ft.Row([self._field(spec) for spec in FIELDS], wrap=True, spacing=TOKENS.spacing_sm,
-                              run_spacing=TOKENS.spacing_sm),
-            self._position_selector(), self._geometry(),
-            caption("固定假設：R32、ηis 100%、粗糙度 0.0015 mm、每管 4 個彎頭（Le/D = 30）、200 段。"),
-            draft_note, actions, note="單位跟隨頁首的 SI／Imperial 切換")
+        half = (self.ctx.content_width() - 2 * (ds.CARD_PAD_X + 1) - 22) / 2
+        thermal = ft.Column([txt("熱力條件", 12, C.ink2, W5), self._fields(THERMAL, half)], spacing=8, tight=True)
+        geometry = ft.Column([txt("管路幾何（液管與吸氣管同長）", 12, C.ink2, W5),
+                              ft.Row([self._fields(GEOMETRY, half * 0.62), self._position()], spacing=10, wrap=True,
+                                     vertical_alignment=ft.CrossAxisAlignment.START),
+                              self._geometry(half)], spacing=8, tight=True)
+        form = ft.Row([ft.Container(thermal, expand=1), ft.Container(geometry, expand=1)], spacing=22,
+                      vertical_alignment=ft.CrossAxisAlignment.START)
+        assume = ft.Container(ft.Row([txt("固定假設", 12, C.mu), tag("R32"), tag("η<sub>is</sub> 100%"), tag("粗糙度 0.0015 mm"),
+                                      tag("每管 4 個彎頭（L<sub>e</sub>/D = 30）"), tag("200 段")], spacing=6, wrap=True,
+                                     vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                              border=ft.Border.only(top=ft.BorderSide(1, C.bd)), padding=ft.Padding.only(top=10),
+                              margin=ft.Margin.only(top=12))
+        actions = ft.Row([button("▶ 計算", self.calculate, "pri", busy, kbd="Ctrl ↵"),
+                          button("↺ 放棄修改", self.discard, disabled=not session.draft_dirty),
+                          button("■ 取消計算", lambda _e: self.ctx.request_cancel(), disabled=not running),
+                          *([button("收起", self._close_editor, "ghost")] if closable else []),
+                          *([txt("輸入已修改，尚未計算。", 12, C.wa)] if session.draft_dirty else [])],
+                         spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        return card("研究條件", form, assume, ft.Container(actions, margin=ft.Margin.only(top=12)),
+                    sub="單位跟隨頁首的 SI／Imperial 切換")
 
     # ----- 結果 -----
     def _summary(self) -> ft.Control:
@@ -199,18 +242,26 @@ class CycleTab(PipingTab):
         c, fmt = self.ctx.session.conditions, self.ctx.fmt
         sel = self.ctx.session.selection
 
-        def item(label: str, value: str) -> ft.TextSpan:
-            return ft.TextSpan(f"{label}{value}　　", style=ft.TextStyle(size=TOKENS.body, weight=ft.FontWeight.W_600))
+        def item(label: str, value: str) -> ft.Control:
+            return ft.Row([rich(label, 13.5, C.ink2), txt("：", 13.5, C.ink2), mixed(value, 13.5, C.ink, W5)], spacing=0,
+                          tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
-        items = [item("Qₑ：", fmt.power(c.capacity_w)), item("Tₑ：", fmt.temperature(c.evaporating_temperature_k)),
-                 item("T_c：", fmt.temperature(c.condensing_temperature_k)), item("SH₈：", fmt.delta_t(c.superheat_k)),
-                 item("SC₄：", fmt.delta_t(c.subcooling_k)),
-                 item("管長：", f"{fmt.length(c.total_length_m)}（垂直 {fmt.length(c.vertical_length_m)}）"),
-                 item("位置：", position_label(c.indoor_position)),
-                 item("液管：", size_label(sel.liquid_size_id)), item("吸氣管：", size_label(sel.suction_size_id))]
-        return panel("研究條件", ft.Text(spans=items, selectable=True),
-                     ft.Row([button("編輯條件", self._open_editor, icon=ft.Icons.EDIT_OUTLINED)]),
-                     note="已計算的條件；單位跟隨頁首的 SI／Imperial 切換")
+        def size(size_id: str) -> str:
+            return compact_size(size_label(size_id))
+        values = to_form(c, fmt.system)
+        number = {spec.key: f"{values[spec.key]} {unit_of(spec, fmt.system)}" for spec in FIELDS}
+
+        items = [item("Q<sub>e</sub>", number["capacity"]), item("T<sub>e</sub>", number["te"]),
+                 item("T<sub>c</sub>", number["tc"]),
+                 item("SH<sub>8</sub>", number["sh"]), item("SC<sub>4</sub>", number["sc"]),
+                 item("管長", f"{number['length']}（水平 {fmt.length(c.total_length_m - c.vertical_length_m)}"
+                              f"＋垂直 {number['vertical']}）"),
+                 item("位置", f"{'室內機在上' if c.indoor_position == IndoorPosition.ABOVE else '室內機在下'}，Z = "
+                              f"{'+' if c.indoor_position == IndoorPosition.ABOVE else '−'}{number['vertical']}"),
+                 item("液管", size(sel.liquid_size_id)), item("吸氣管", size(sel.suction_size_id))]
+        return card("研究條件", ft.Row(items, wrap=True, spacing=22, run_spacing=6,
+                                       vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                    sub="已計算的條件", right=button("編輯條件", self._open_editor))
 
     def _open_editor(self, _event=None) -> None:
         self.editing = True
@@ -220,34 +271,56 @@ class CycleTab(PipingTab):
         self.editing = False
         self.ctx.refresh()
 
-    def _results(self) -> ft.Control:
-        session, fmt = self.ctx.session, self.ctx.fmt
-        result = session.result
-        if result is None:
-            return self.no_result()
+    def _kpis(self, result, combo) -> ft.Control:
+        fmt = self.ctx.fmt
         base = result.baseline.cycle
-        combo = session.current_combination()
         cards: list[ft.Control] = []
         if isinstance(combo, ValidCombination):
             perf = combo.cycle.performance
-            cards += [self.ctx.kpi("目前組合 COP", fmt.number(perf.cop, 3),
-                                   f"無管路基準 {fmt.number(base.performance.cop, 3)}，ΔCOP {fmt.percent(combo.delta_cop_percent)}", fill=True),
-                      self.ctx.kpi("壓縮機功率 W", fmt.power(perf.compressor_power_w), fill=True),
-                      self.ctx.kpi("排熱量 Q_c", fmt.power(perf.heat_rejection_w), fill=True)]
+            delta = combo.delta_cop_percent
+            note = ft.Row([txt(f"無管路基準 {fmt.number(base.performance.cop, 3)}（管長、彎頭、高差皆為 0），", 12, C.mu),
+                           txt(f"ΔCOP {fmt.percent(delta)}", 12, C.hi if delta < 0 else C.ok)], wrap=True, spacing=0, tight=True)
+            cards += [kpi("目前組合 COP", fmt.number(perf.cop, 3), "", note, main=True),
+                      kpi("壓縮機功率 W", *split_unit(fmt.power(perf.compressor_power_w))),
+                      kpi("排熱量 Q<sub>c</sub>", *split_unit(fmt.power(perf.heat_rejection_w)))]
         else:
-            cards.append(self.ctx.kpi("無管路基準 COP", fmt.number(base.performance.cop, 3), "管長、彎頭、高差皆為 0", fill=True))
-        cards += [self.ctx.kpi("研究質量流率 ṁ", fmt.mass_flow(result.boundary.mass_flow_study_kg_s), fill=True),
-                  self.ctx.kpi("蒸發壓力 Pₑ", fmt.absolute_pressure(result.boundary.evaporating_pressure_pa), fill=True),
-                  self.ctx.kpi("冷凝壓力 P_c", fmt.absolute_pressure(result.boundary.condensing_pressure_pa), fill=True)]
-        parts: list[ft.Control] = [self._pressure_unit_selector(),
-                                   ft.Row(cards, spacing=TOKENS.spacing_sm)]
+            cards.append(kpi("無管路基準 COP", fmt.number(base.performance.cop, 3), "", "管長、彎頭、高差皆為 0"))
+        cards += [kpi("研究質量流率 ṁ", *split_unit(fmt.mass_flow(result.boundary.mass_flow_study_kg_s))),
+                  kpi("蒸發壓力 P<sub>e</sub>", *split_unit(fmt.absolute_pressure(result.boundary.evaporating_pressure_pa))),
+                  kpi("冷凝壓力 P<sub>c</sub>", *split_unit(fmt.absolute_pressure(result.boundary.condensing_pressure_pa)))]
+        return kpi_row(*cards)
+
+    def _results(self) -> ft.Control:
+        session = self.ctx.session
+        result = session.result
+        if result is None:
+            return self.no_result()
+        combo = session.current_combination()
+        fmt = self.ctx.fmt
+        sel = session.selection
+
+        def pick(value: str) -> None:
+            self.ctx.pressure_unit = value
+            self.ctx.refresh()
+
+        head = ft.Row([txt("結果", ds.H2, C.ink, W5),
+                       ft.Container(txt(f"液管 {compact_size(size_label(sel.liquid_size_id))}／吸氣管 "
+                           f"{compact_size(size_label(sel.suction_size_id))}（換管徑到「管路配置與選型」）", 12, C.mu), expand=True),
+                       txt("壓力單位", 12, C.mu),
+                       seg(PRESSURE_UNITS, self.ctx.pressure_unit, pick, True)], spacing=12,
+                      vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        parts: list[ft.Control] = [head, self._kpis(result, combo)]
         if isinstance(combo, ValidCombination):
             parts.append(self.diagram.render())
         else:
-            parts.append(panel("目前管徑組合無法計算", caption(
-                failure_message(combo, fmt) if combo is not None else DASH),
-                note="沒有 COP、功與下游狀態，也不拿無管路基準的數值補上；請到「管路配置與選型」換管徑"))
-        return ft.Column(parts, spacing=TOKENS.spacing_md)
+            parts.append(card(None, ft.Row([txt("目前管徑組合無法計算", ds.H2, C.ink, W5), tag("物理無效", "er")], spacing=12),
+                              ft.Container(callout("er", "×", rich(failure_message(combo, fmt) if combo is not None else DASH, 13, C.er)),
+                                           margin=ft.Margin.only(top=10)),
+                              ft.Container(txt("沒有 COP、功與下游狀態，也不拿無管路基準的數值補上。", 12, C.mu),
+                                           margin=ft.Margin.only(top=8)),
+                              ft.Container(button("到「管路配置與選型」換管徑", lambda _e: self.ctx.select_tab("pipe"), "pri"),
+                                           margin=ft.Margin.only(top=6))))
+        return ft.Column(parts, spacing=ds.VIEW_GAP, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
     def render(self) -> ft.Control:
         """建立內容。
@@ -260,5 +333,4 @@ class CycleTab(PipingTab):
         collapsed = (session.result is not None and not self.editing and not session.draft_dirty
                      and session.freshness == Freshness.FRESH)
         return ft.Column([*([banner] if banner else []), self._summary() if collapsed else self._form(self.editing),
-                          self._results()], spacing=TOKENS.spacing_md,
-                         horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+                          self._results()], spacing=ds.VIEW_GAP, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)

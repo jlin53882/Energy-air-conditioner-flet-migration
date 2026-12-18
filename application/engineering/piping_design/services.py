@@ -318,6 +318,31 @@ class PipingServices:
             self._cache["sections"] = self.writers.sections_png(entries)
         return self._cache["sections"]
 
+    def diagram_data(self, result: StudyResult, liquid_id: str, suction_id: str):
+        """P-h／T-s 圖資料（飽和線、目前案例、無管路基準；與 PNG 共用快取）。
+
+回傳：
+    (Dome, CycleDiagram, CycleDiagram)；組合無效時為 None。"""
+        from . import diagrams
+
+        combo = result.combination(liquid_id, suction_id)
+        if not isinstance(combo, ValidCombination):
+            return None
+        conditions = result.conditions
+        data_key = ("diagram-data", conditions, liquid_id, suction_id)
+        if data_key not in self._cache:
+            model = FluidModel(self.provider, conditions.fluid, conditions.reference_state)
+            dome_key = ("dome", conditions.fluid, conditions.reference_state)
+            if dome_key not in self._cache:
+                self._cache[dome_key] = diagrams.build_dome(model, 233.15, conditions.condensing_temperature_k + 25.0)
+            eff = conditions.isentropic_efficiency
+            self._cache[data_key] = (
+                self._cache[dome_key],
+                diagrams.build_cycle_diagram(model, combo.cycle, "目前案例（含管路）", combo, eff),
+                diagrams.build_cycle_diagram(model, result.baseline.cycle, "無管路基準", None, eff),
+            )
+        return self._cache[data_key]
+
     def diagram_png(self, result: StudyResult, liquid_id: str, suction_id: str, kind: str, *,
                     with_baseline: bool = True, selected: str = "", zoom: str = "",
                     p_axis: tuple[float, str] = (1.0, "kPa(abs)")) -> bytes | None:

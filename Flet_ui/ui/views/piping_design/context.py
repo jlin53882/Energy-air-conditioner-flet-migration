@@ -34,6 +34,8 @@ class PipingContext:
     pressure_unit: str = "auto"
     open_sections: set[str] = field(default_factory=set)
     refresh_status: Callable[[], None] = lambda: None
+    content_width: Callable[[], float] = lambda: 1360.0
+    """內容區寬（px）；畫布圖需要確定寬度。"""
 
     @property
     def fmt(self) -> Fmt:

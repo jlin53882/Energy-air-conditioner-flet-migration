@@ -13,13 +13,14 @@ import logging
 import flet as ft
 
 from application.engineering.piping_design.cases import has_unsaved_changes
-from application.engineering.piping_design.presentation import Fmt, UnitSystem, conditions_summary, to_unit_system
+from application.engineering.piping_design.presentation import Fmt, UnitSystem, size_label, to_unit_system
+from domain.engineering.piping_design.common import IndoorPosition
 from application.engineering.piping_design.session import Freshness, JobState, PipingDesignSession
 from domain.engineering.piping_design.common import PipingDesignInputError
 
 from ...calculation_runner import CalculationOutcome, CalculationRunner
-from ...theme import TOKENS
-from ..engineering.widgets import caption, chips, safe_update, text
+from ..engineering.widgets import safe_update, text
+from . import spec as ds
 from .context import PipingContext, PipingTab
 from .tab_analysis import AnalysisTab
 from .tab_case import CaseTab
@@ -27,14 +28,19 @@ from .tab_cycle import CycleTab
 from .tab_manual import ManualTab
 from .tab_pipe import PipeTab
 from .tab_verify import VerifyTab
+from .kit import button, chip, trim_number, txt
+from .spec import C
+from .units import compact_size
 
 TAB_CLASSES: tuple[type[PipingTab], ...] = (CycleTab, PipeTab, AnalysisTab, ManualTab, VerifyTab, CaseTab)
 TAB_KEYS = tuple(cls.key for cls in TAB_CLASSES)
 TAB_LABELS = {cls.key: cls.label for cls in TAB_CLASSES}
 _LOG = logging.getLogger(__name__)
-FRESH_TEXT = {Freshness.NONE: ("尚無結果", TOKENS.text_muted), Freshness.FRESH: ("結果為最新", TOKENS.success),
-              Freshness.STALE: ("結果已過期（輸入已變更）", TOKENS.warning)}
+FRESH_CHIP = {Freshness.NONE: ("", "尚無結果"), Freshness.FRESH: ("ok", "結果為最新"), Freshness.STALE: ("w", "輸入已變更・結果已過期")}
 JOB_TEXT = {JobState.IDLE: "", JobState.RUNNING: "計算中…", JobState.CANCELLING: "取消中…", JobState.FAILED: "上次計算失敗"}
+TAB_SIZE = 14
+POSITION_SHORT = {IndoorPosition.ABOVE: "室內機在上", IndoorPosition.BELOW: "室內機在下"}
+SIDEBAR_AND_PAD = 256 + 2 * 24
 
 
 class PipingDesignView(ft.Column):
@@ -50,7 +56,7 @@ class PipingDesignView(ft.Column):
 
 回傳：
     無。"""
-        super().__init__(expand=True, spacing=TOKENS.spacing_sm)
+        super().__init__(expand=True, spacing=0)
         self.session = session
         self.runner = runner
         self.unit_system = UnitSystem.SI
@@ -60,13 +66,15 @@ class PipingDesignView(ft.Column):
         self.ctx.refresh_status = self.refresh_status
         self.tabs: dict[str, PipingTab] = {}
         self.current = TAB_KEYS[0]
-        self.status_line = ft.Row(wrap=True, spacing=TOKENS.spacing_md, vertical_alignment=ft.CrossAxisAlignment.CENTER)
-        self.tab_row = ft.Row(wrap=True, spacing=TOKENS.spacing_xs)
-        self.body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=TOKENS.spacing_md,
+        self.ctx.content_width = self.content_width
+        self.status_line = ft.Container(padding=ft.Padding.symmetric(vertical=6))
+        self.tab_row = ft.Container()
+        self.body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=ds.VIEW_GAP,
                               horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
-        self.progress = ft.ProgressBar(visible=False)
-        self.controls = [self.status_line, self.progress, self.tab_row,
-                         ft.Container(self.body, expand=True, padding=ft.Padding.only(top=TOKENS.spacing_xs))]
+        self.progress = ft.ProgressBar(visible=False, color=C.pr, bgcolor=C.bd, height=3)
+        self.header = ft.Container()
+        self.controls = [self.header, self.progress, self.status_line, self.tab_row,
+                         ft.Container(self.body, expand=True, padding=ft.Padding.only(top=ds.VIEW_GAP))]
         self._build()
 
     # ----- 外部（AppShell）介面 -----
@@ -181,8 +189,38 @@ class PipingDesignView(ft.Column):
 
 回傳：
     無。"""
-        self.status_line.controls = self._status()
+        self.status_line.content = self._status_row()
         safe_update(self.status_line)
+
+    def content_width(self) -> float:
+        """內容區寬（px）：視窗寬扣掉側欄與邊距，上限為樣稿 main 的內容寬（1360 − 2×18）。"""
+        try:
+            width = self.page.width
+        except RuntimeError:  # 尚未掛上頁面（測試或建立中）
+            width = None
+        return float(min(ds.MAIN_MAX_WIDTH - 2 * ds.MAIN_PAD_X, (width or 1440) - SIDEBAR_AND_PAD))
+
+    def _header(self) -> ft.Control:
+        """計算／儲存按鈕列（頁面圖示、標題與說明由應用外框的頁首提供，這裡不重複）。"""
+        busy = self.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
+        return ft.Container(ft.Row([ft.Container(expand=True),
+                                    button("計算", lambda _e: self.perform_calculation(), "pri", busy, kbd="Ctrl ↵"),
+                                    button("儲存", lambda _e: self.perform_save(), kbd="Ctrl S")], spacing=8,
+                                   vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=ft.Padding.only(bottom=4))
+
+    def _tabs(self) -> ft.Control:
+        cells = []
+        for index, key in enumerate(TAB_KEYS):
+            on = key == self.current
+            dot = ft.Container(txt(str(index + 1), 12, C.on if on else C.ink2, ft.FontWeight.W_500, mono=True), width=20, height=20,
+                               bgcolor=C.pr if on else C.sf3, border_radius=ft.BorderRadius.all(10), alignment=ft.Alignment.CENTER)
+            cells.append(ft.Container(
+                ft.Row([dot, txt(TAB_LABELS[key], TAB_SIZE, C.pr if on else C.mu, ft.FontWeight.W_500)], spacing=6, tight=True,
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.only(left=14, right=14, top=10, bottom=9), on_click=lambda _e, k=key: self.select(k),
+                border=ft.Border.only(bottom=ft.BorderSide(2, C.pr if on else "#00000000"))))
+        return ft.Container(ft.Row(cells, spacing=2, scroll=ft.ScrollMode.HIDDEN),
+                            border=ft.Border.only(bottom=ft.BorderSide(1, C.bd2)))
 
     def _tab(self, key: str) -> PipingTab:
         if key not in self.tabs:
@@ -190,34 +228,36 @@ class PipingDesignView(ft.Column):
         return self.tabs[key]
 
     def _status(self) -> list[ft.Control]:
-        fresh_text, fresh_color = FRESH_TEXT[self.session.freshness]
+        kind, label = FRESH_CHIP[self.session.freshness]
         if self.session.draft_dirty:
-            fresh_text, fresh_color = "輸入未提交（結果待更新）", TOKENS.warning
-        parts: list[ft.Control] = [
-            ft.Container(text("理論模型・非實機驗證", size=TOKENS.caption, color=TOKENS.warning, weight=ft.FontWeight.W_600),
-                         bgcolor=TOKENS.warning_soft, padding=ft.Padding.symmetric(horizontal=8, vertical=3),
-                         border_radius=ft.BorderRadius.all(TOKENS.radius_sm)),
-            text(fresh_text, size=TOKENS.caption, color=fresh_color, weight=ft.FontWeight.W_600),
-            caption(f"單位：{self.unit_system.value}（純顯示）"),
-        ]
-        if self.session.result is not None and (self.session.draft_dirty or self.session.freshness != Freshness.FRESH):
-            parts.append(caption("舊結果對應：" + conditions_summary(
-                self.session.result.conditions, None, None, Fmt(self.unit_system, self.ctx.pressure_unit))))
+            kind, label = "w", "輸入未提交（結果待更新）"
+        fmt = Fmt(self.unit_system, self.ctx.pressure_unit)
+        parts: list[ft.Control] = [chip("理論模型・非實機驗證", "w"), chip(label, kind, dot=kind != ""),
+                                   chip(f"單位 {self.unit_system.value}（純顯示）")]
+        result = self.session.result
+        if result is not None:
+            c, sel = result.conditions, self.session.selection
+            parts.append(chip(trim_number(f"結果對應：L {fmt.length(c.total_length_m)}・垂直 {fmt.length(c.vertical_length_m)} "
+                              f"{POSITION_SHORT[c.indoor_position]}・液管 {compact_size(size_label(sel.liquid_size_id))}／"
+                              f"吸氣管 {compact_size(size_label(sel.suction_size_id))}")))
         if JOB_TEXT[self.session.job_state]:
-            parts.append(text(JOB_TEXT[self.session.job_state], size=TOKENS.caption, color=TOKENS.info))
+            parts.append(chip(JOB_TEXT[self.session.job_state], "pr"))
         if has_unsaved_changes(self.session):
-            parts.append(caption("有未儲存的輸入變更"))
-        if self.message:
-            parts.append(caption(self.message))
+            parts.append(chip("有未儲存的變更", "w"))
         return parts
+
+    def _status_row(self) -> ft.Control:
+        left = ft.Row(self._status(), wrap=True, spacing=8, run_spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        return ft.Row([ft.Container(left, expand=True), txt(self.message, 12, C.mu)], spacing=12,
+                      vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
     def _build(self) -> None:
         busy = self.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
-        self.status_line.controls = self._status()
+        self.status_line.content = self._status_row()
         self.progress.visible = busy
-        self.tab_row.controls = [chips(tuple((key, f"{index + 1}　{TAB_LABELS[key]}") for index, key in enumerate(TAB_KEYS)),
-                                       self.current, self.select)]
+        self.tab_row.content = self._tabs()
+        self.header.content = self._header()
         try:
             self.body.controls = [self._tab(self.current).render()]
         except PipingDesignInputError as error:
-            self.body.controls = [text(str(error), color=TOKENS.error)]
+            self.body.controls = [text(str(error), color=C.er)]

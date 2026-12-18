@@ -188,19 +188,32 @@ def test_ctrl_s_works_before_cycle_tab_exists(view, tmp_path):
     assert case.message.startswith("已儲存") or "無法儲存" in case.message  # 有明確結果，不是無聲
 
 
+def _texts(control) -> list[str]:
+    """遞迴收集控制項內所有文字（狀態標籤是巢狀容器）。"""
+    found = [control.value] if isinstance(getattr(control, "value", None), str) else []
+    children = list(getattr(control, "controls", None) or [])
+    if getattr(control, "content", None) is not None:
+        children.append(control.content)
+    if isinstance(control, list):
+        children = control
+    for child in children:
+        found += _texts(child)
+    return found
+
+
 def test_stale_result_status_names_the_original_conditions(view):
     view.select("cycle")
     view.perform_calculation()
     view.tabs["cycle"]._on_change("length", "30")
-    text = " ".join(getattr(c, "value", "") or "" for c in view.status_line.controls)
-    assert "舊結果對應" in text and "L 15.00 m" in text
+    text = " ".join(_texts(view._status()))
+    assert "結果對應" in text and "L 15 m" in text and "輸入未提交" in text
     view.tabs["cycle"].discard()
 
 
 def test_sweep_panel_runs_in_background_blocks_drafts_and_exports(view, tmp_path):
     view.select("cycle")
     view.perform_calculation()
-    panel = view.tabs["ana"].sweep
+    panel = view._tab("ana").sweep
     panel.mode = "length"
     panel.texts = {"start": "10", "stop": "20", "step": "10"}
     view.tabs["cycle"]._on_change("length", "99")
