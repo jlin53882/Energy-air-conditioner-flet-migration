@@ -13,7 +13,7 @@ def plain_number(value: float, sig: int = 4) -> str:
     if value == 0 or not math.isfinite(value):
         return "0" if value == 0 else str(value)
     magnitude = math.floor(math.log10(abs(value)))
-    text = f"{value:.{min(12, max(0, sig - 1 - magnitude))}f}"
+    text = f"{value:.{min(40, max(0, sig - 1 - magnitude))}f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 

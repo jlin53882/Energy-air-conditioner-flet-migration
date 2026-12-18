@@ -187,6 +187,7 @@ class CaseStore:
         if document is None:
             raise CaseFormatError(f"找不到案例 {name}")
         conditions, selection, _title, summary = parse(document)
+        session.invalidate_work()
         session.set_conditions(conditions)
         session.set_selection(selection)
         session.result = None

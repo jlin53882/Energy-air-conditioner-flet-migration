@@ -184,8 +184,10 @@ class SweepPanel:
             reference.append(hint("室內機在上時吸氣管往下流、沒有上升段，切換參考流速不會改變結果；改成「室內機在下」才會評估回油。"))
         parts.append(self._labelled("回油參考流速（只影響回油欄）", *reference))
         session = self.ctx.session
-        parts.append(hint("本次掃描固定：" + conditions_summary(self._base(), session.selection.liquid_size_id,
-                                                            session.selection.suction_size_id, fmt)
+        ran = self.result.request if self.result is not None and not self.running else None  # 結果區要顯示「實際算出這份結果的」條件
+        fixed = ran.selection if ran is not None else session.selection
+        parts.append(hint("本次掃描固定：" + conditions_summary(ran.base if ran is not None else self._base(), fixed.liquid_size_id,
+                                                            fixed.suction_size_id, fmt)
                           + "。其餘條件維持基準。"))
         done, total = self.progress
         buttons: list[ft.Control] = [button("▶ 執行掃描", self._start, "pri", disabled=self.running),

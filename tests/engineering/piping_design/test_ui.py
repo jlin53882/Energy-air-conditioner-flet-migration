@@ -342,7 +342,7 @@ def test_manual_display_mode_switch_changes_what_is_shown(view):
 
 def test_ui_and_application_never_format_numbers_with_exponent_notation():
     """``f"{x:.4g}"`` 在 ≥ 10⁴ 的數（英制 BTU/h 很常見）會變成 ``1.706e+04``。要用 ``plain.plain_number``。"""
-    bad = re.compile(r"\{[^{}]*:[+\-]?\d*\.?\d*[geGE]\}")
+    bad = re.compile(r"\{[^{}]*:[+\-]?\d*\.?(?:\d+|\{[^{}]+\})?[gG]\}")  # e 格式只用於 sci() 轉成「× 10ⁿ」
     app = ROOT / "application" / "engineering" / "piping_design"
     for path in [*sorted(UI.rglob("*.py")), *sorted(app.glob("*.py"))]:
         if path.name == "plain.py":
@@ -359,10 +359,13 @@ def test_imperial_display_has_no_exponent_notation_anywhere(view):
         view.perform_calculation()
     view.session.set_selection(PipeSelection("acr_1_4", "acr_1_2"))
     view.set_output_unit_system("Imperial")
-    exponent = re.compile(r"\d[eE][+-]?\d")
+    exponent = re.compile(r"\b\d+(?:\.\d+)?[eE][+-]\d+\b")
     try:
-        for key in ("cycle", "pipe", "analysis", "manual", "verify", "case"):
+        from Flet_ui.ui.views.piping_design.view import TAB_KEYS
+
+        for key in TAB_KEYS:
             view.select(key)
+            assert view.current == key, key
             shown = " ".join(_texts(view.body))
             assert not exponent.search(shown), (key, exponent.search(shown).group(), shown[max(0, exponent.search(shown).start() - 30):][:80])
         summary = "".join(_texts(view.tabs["cycle"]._summary())).replace(" ", "")

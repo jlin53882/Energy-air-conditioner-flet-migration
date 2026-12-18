@@ -17,6 +17,8 @@ from domain.engineering.piping_design.results import (
 from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
 
+from .plain import plain_number
+
 DASH = "—"
 PRESSURE_UNITS = (("auto", "隨單位系統"), ("kPa", "kPa"), ("psi", "psi"), ("kgcm2", "kg/cm²"), ("bar", "bar"))
 
@@ -348,7 +350,7 @@ def sci(value: float | None, digits: int = 2) -> str:
     if value == 0:
         return "0"
     if 1e-3 <= abs(value) < 1e6:
-        return f"{value:.{digits}g}"
+        return plain_number(value, digits)
     mantissa, exponent = f"{value:.{max(digits - 1, 0)}e}".split("e")
     return f"{mantissa} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
 

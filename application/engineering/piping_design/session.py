@@ -22,7 +22,7 @@ from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
 from domain.engineering.piping_design.common import PipingDesignInputError, StudyCancelled
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import PipingPropertyProvider
-from domain.engineering.piping_design.results import LineSolution, ValidCombination
+from domain.engineering.piping_design.results import LineSolution, LiquidFlash, ValidCombination
 from domain.engineering.piping_design.study import StudyResult, solve_study
 
 
@@ -84,6 +84,9 @@ class AutoLiquid:
     chosen_id: str | None
     previous_id: str
     previous_event: object | None
+    all_flash: bool = False
+    """沒有可選尺寸時，是否五條都是真正的閃蒸（否則是別的求解失敗，如飽和邊界、物性、數值）。"""
+    first_failure: object | None = None
 
     @property
     def changed(self) -> bool:
@@ -215,6 +218,13 @@ class PipingDesignSession:
 
         return generation, snapshot, work
 
+    def invalidate_work(self) -> None:
+        """作廢進行中的背景計算（例如載入案例時）：之後完成的舊工作不會被採用，也不會改寫載入的管徑。"""
+        with self._lock:
+            self._generation += 1
+            self._cancel.set()
+            self.job_state = JobState.IDLE
+
     def cancel(self) -> None:
         """要求取消；已完成的結果保留，進行中的結果不會被採用。
 
@@ -259,7 +269,10 @@ class PipingDesignSession:
         previous = self.selection.liquid_size_id
         chosen = smallest_non_flashing(result)
         event = result.liquid_lines.get(previous)
-        self.auto_liquid = AutoLiquid(chosen, previous, None if isinstance(event, LineSolution) else event)
+        lines = [result.liquid_lines[size_id] for size_id in SIZE_IDS]
+        self.auto_liquid = AutoLiquid(chosen, previous, None if isinstance(event, LineSolution) else event,
+                                      chosen is None and all(isinstance(line, LiquidFlash) for line in lines),
+                                      next((line for line in lines if not isinstance(line, LineSolution)), None))
         if chosen is not None:
             self.selection = PipeSelection(chosen, self.selection.suction_size_id)
 

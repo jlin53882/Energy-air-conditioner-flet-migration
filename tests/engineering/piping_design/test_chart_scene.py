@@ -63,3 +63,12 @@ def test_plain_number_never_uses_exponent_notation():
     assert plain_number(6.0, 6) == "6" and plain_number(-1234.5678) == "-1235" and plain_number(-12.345678) == "-12.35" and plain_number(0) == "0"
     assert "e" not in plain_number(1.5e9) and "e" not in plain_number(2.5e-7, 3)
     assert grouped("17060") == "17,060" and grouped("-1234.5") == "-1,234.5" and grouped("15") == "15"
+
+
+def test_plain_number_keeps_tiny_values_and_sci_never_prints_exponent_for_mid_range():
+    from application.engineering.piping_design.plain import plain_number
+    from application.engineering.piping_design.presentation import sci
+
+    assert plain_number(1e-13) != "0" and plain_number(-1.2e-13).startswith("-0.0000000000001") and plain_number(-0.0) == "0"
+    assert plain_number(9999.99) == "10000" and plain_number(float("nan")) == "nan"
+    assert [sci(100, 2), sci(999.9, 3), sci(12345, 3)] == ["100", "1000", "12345"]  # 以前會是 1e+02／1e+03／1.23e+04

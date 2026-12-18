@@ -57,8 +57,10 @@ def test_unchanged_choice_is_still_labelled_as_automatic(provider):
 
 
 def test_all_sizes_flashing_keeps_the_invalid_state_and_says_so(provider):
-    session = _run(provider, 300000.0, total_length_m=30.0, vertical_length_m=5.0)
+    session = _run(provider, 300000.0, PipeSelection("acr_5_8", "acr_3_4"), total_length_m=30.0, vertical_length_m=5.0)
     assert session.auto_liquid.chosen_id is None and smallest_non_flashing(session.result) is None
+    assert session.auto_liquid.all_flash  # 五條都真的是閃蒸
+    assert session.selection == PipeSelection("acr_5_8", "acr_3_4")  # 沒有可選尺寸：沿用原選擇，不重設成預設
     assert not isinstance(session.current_combination(), ValidCombination)
     assert auto_liquid_notice(session, FMT) == ("er", ALL_FLASH_TEXT) and "2～6 分" in ALL_FLASH_TEXT
 
@@ -71,3 +73,23 @@ def test_manual_pick_after_calculation_is_flagged_until_next_calculation(provide
     assert kind == "w" and "手動" in text and "重設為最小不閃蒸" in text
     session.run_blocking()
     assert not session.liquid_is_manual and session.selection.liquid_size_id == "acr_1_4"
+
+
+def test_zero_subcooling_is_not_reported_as_flash(provider):
+    """SC4 = 0 時 2～6 分都回傳飽和邊界（不是閃蒸）：訊息不可說成「都會閃蒸」。"""
+    session = _run(provider, 5000.0, subcooling_k=0.0)
+    if session.auto_liquid.chosen_id is not None:
+        pytest.skip("此條件下仍有可用尺寸")
+    kind, text = auto_liquid_notice(session, FMT)
+    assert not session.auto_liquid.all_flash and kind == "er" and "不全是閃蒸" in text and text != ALL_FLASH_TEXT
+
+
+def test_loading_a_case_voids_a_running_calculation(provider):
+    """計算中載入案例：舊工作之後完成也不可改寫載入的管徑或結果。"""
+    session = PipingDesignSession(provider)
+    session.set_conditions(StudyConditions())
+    generation, snapshot, _work = session.start_work()
+    session.invalidate_work()
+    session.set_selection(PipeSelection("acr_5_8", "acr_5_8"))
+    assert session.accept(generation, snapshot, None, None) is False
+    assert session.selection == PipeSelection("acr_5_8", "acr_5_8") and session.result is None
