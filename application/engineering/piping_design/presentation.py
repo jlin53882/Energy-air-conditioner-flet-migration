@@ -358,7 +358,12 @@ ENERGY_CLOSURE_REL = 1e-9
 
 def energy_closed(residual_w: float, scale_w: float) -> bool:
     """能量平衡是否封閉：殘差不超過 ``1e-9 × 規模``（規模取 Q_e、W 中較大者，至少 1 W）。"""
-    return abs(residual_w) <= ENERGY_CLOSURE_REL * max(1.0, abs(scale_w))
+    return abs(residual_w) <= energy_tolerance_w(scale_w)
+
+
+def energy_tolerance_w(scale_w: float) -> float:
+    """能量平衡殘差的容許值（W）：``1e-9 × 規模``，規模至少 1 W。"""
+    return ENERGY_CLOSURE_REL * max(1.0, abs(scale_w))
 
 
 def relative_error(value: float, reference: float) -> float:

@@ -171,7 +171,6 @@ def test_pressure_unit_selection_is_display_only(view):
 
 
 def test_invalid_combination_still_shows_diagnostics(view):
-    from application.engineering.piping_design.session import Freshness
 
     view.select("pipe")
     view.perform_calculation()

@@ -107,12 +107,15 @@ class SweepPanel:
             self.progress = (done, total)
 
         services = self.ctx.services
+        started_ref = self.oil_ref
 
         def done(outcome) -> None:
             if self._token != token:
                 return
             self.running = False
-            if isinstance(outcome.error, StudyCancelled) or cancel.is_set():
+            if self.oil_ref != started_ref:
+                self.message = "回油參考流速在掃描中改變，已捨棄這次結果，請重新執行。"
+            elif isinstance(outcome.error, StudyCancelled) or cancel.is_set():
                 self.message = "已取消，沒有採用任何部分結果。"
             elif outcome.error is not None:
                 self.message = f"掃描失敗：{type(outcome.error).__name__}: {outcome.error}"

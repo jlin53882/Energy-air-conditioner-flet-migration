@@ -241,7 +241,7 @@ class DiagramPanel:
             body.append([badge(r[0], r[0] in ("3", "7")), where, *num_only, r[7], r[8], r[9]])
         cols = list(STATE_COLS)
         for index, base in ((3, "溫度"), (4, "比焓"), (5, "比熵"), (6, "密度")):
-            unit = split_unit(rows[0][index - 1])[1] if rows else ""
+            unit = split_unit(rows[0][index])[1] if rows else ""
             cols[index] = Col(f"{base}（{unit}）" if unit else base, cols[index].flex, cols[index].left)
         cols[2] = Col(f"壓力（{fmt.pressure_axis()[1]}）", 1.9)
         on = {i for i, r in enumerate(rows) if r[0] in keep}

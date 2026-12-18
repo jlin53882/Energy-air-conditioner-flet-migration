@@ -225,7 +225,7 @@ class VerifyTab(PipingTab):
         fmt = self.ctx.fmt
         if row.cop is None:
             return [str(row.n), tag(row.status, "er"), row.message, "", "", "", "", ""]
-        err = "基準" if ref is row else ("" if ref is None or ref.cop is None else sci(abs(row.cop - ref.cop) / ref.cop, 2))
+        err = "基準" if ref is row else ("" if ref is None or ref.cop is None else sci(relative_error(row.cop, ref.cop), 2))
         return [str(row.n), tag("可計算", "ok"), f"{row.cop:.8f}", err, fmt.pressure_difference(row.dp_liquid_pa, 3),
                 fmt.pressure_difference(row.dp_suction_pa, 3), f"{fmt.delta_t(row.min_sc_k)} @ {fmt.length(row.min_sc_position_m)}",
                 fmt.velocity(row.max_velocity_m_s) + ("" if row.oil_ratio is None else f"；回油比例 {row.oil_ratio:.4f}")]
