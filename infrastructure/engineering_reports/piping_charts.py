@@ -101,4 +101,3 @@ def render_sections(entries: list[tuple[str, float, float | None]]) -> bytes | N
     ax.set_title("2～6 分軟質盤管剖面（同一比例，單位 mm；工程示意，非施工尺寸）", fontsize=9, color=TEXT)
     fig.tight_layout()
     return _png(fig)
-
