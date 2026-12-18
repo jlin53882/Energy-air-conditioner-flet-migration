@@ -52,7 +52,9 @@ class PipeTab(PipingTab):
     def _apply(self, _e=None) -> None:
         preview = self.preview
         self.preview = None
-        if preview is not None and preview[2] == (self.ctx.session.result_fingerprint or ""):
+        session = self.ctx.session
+        if (preview is not None and preview[2] == (session.result_fingerprint or "") and not session.draft_dirty
+                and session.freshness == Freshness.FRESH):
             self.ctx.session.set_selection(PipeSelection(preview[0], preview[1]))
         else:
             self.ctx.notify("結果已更新，候選預覽已失效，請重新選擇。")
@@ -67,7 +69,7 @@ class PipeTab(PipingTab):
         if self.preview is None:
             return None
         liquid_id, suction_id, fingerprint = self.preview
-        if fingerprint != (session.result_fingerprint or "") or session.draft_dirty:
+        if fingerprint != (session.result_fingerprint or "") or session.draft_dirty or session.freshness != Freshness.FRESH:
             self.preview = None
             return None
         combo = session.result.combination(liquid_id, suction_id)
@@ -103,14 +105,15 @@ class PipeTab(PipingTab):
                                                           f"{self.charts.oil_ref:g}", pick_ref)], wrap=True))
         return ft.Column(groups, spacing=TOKENS.spacing_xs)
 
-    def _cell(self, cell, selected: bool) -> ft.Control:
+    def _cell(self, cell, selected: bool, previewed: bool = False) -> ft.Control:
         background, foreground = STATUS_COLORS[cell.status]
         selectable = cell.status != "missing" or True
         body = ft.Column([text(cell.text, size=TOKENS.caption, color=foreground, weight=ft.FontWeight.W_600)], spacing=0,
                          horizontal_alignment=ft.CrossAxisAlignment.CENTER)
         return ft.Container(
             body, width=104, height=44, bgcolor=background, alignment=ft.Alignment.CENTER, tooltip=cell.detail or None,
-            border=ft.Border.all(2 if selected else 1, TOKENS.primary if selected else TOKENS.border),
+            border=ft.Border.all(3 if previewed else (2 if selected else 1),
+                                 TOKENS.info if previewed else (TOKENS.primary if selected else TOKENS.border)),
             border_radius=ft.BorderRadius.all(TOKENS.radius_sm), ink=selectable,
             on_click=(lambda _e, a=cell.liquid_id, b=cell.suction_id: self._select(a, b)) if selectable else None)
 
@@ -126,7 +129,8 @@ class PipeTab(PipingTab):
             rows.append(ft.Row([
                 ft.Container(text(size_label(liquid_id), size=TOKENS.caption, weight=ft.FontWeight.W_600), width=104),
                 *[self._cell(c, (c.liquid_id, c.suction_id) == (session.selection.liquid_size_id,
-                                                                  session.selection.suction_size_id)) for c in row]],
+                                                                  session.selection.suction_size_id),
+                             self.preview is not None and (c.liquid_id, c.suction_id) == self.preview[:2]) for c in row]],
                 spacing=TOKENS.spacing_xs))
         legend = ft.Row([ft.Container(caption(label), bgcolor=STATUS_COLORS[key][0], padding=ft.Padding.symmetric(horizontal=6, vertical=2),
                                       border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
@@ -136,7 +140,7 @@ class PipeTab(PipingTab):
                         wrap=True, spacing=TOKENS.spacing_xs)
         return panel("25 組管徑矩陣", self._metric_chips(), ft.Row([ft.Column(rows, spacing=TOKENS.spacing_xs)],
                                                                      scroll=ft.ScrollMode.ALWAYS), legend,
-                     note="點選一格先預覽、確認後才套用；無效格沒有 COP、功與下游狀態；同一吸氣管欄的 COP 相同是模型特性")
+                     note="點選一格先預覽（藍框）、按「套用」才變成目前組合（深色框＝目前已套用）；無效格沒有 COP、功與下游狀態；同一吸氣管欄的 COP 相同是模型特性")
 
     def render(self) -> ft.Control:
         """建立內容。

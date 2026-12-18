@@ -212,3 +212,20 @@ def write_sweep_csv(result: Any, path: Path) -> Path:
                 "" if p.oil_met is None else ("yes" if p.oil_met else "no"),
             ])
     return path
+
+
+def write_table_csv(header: list[str], rows: list[list[str]], path: Path) -> Path:
+    """把已整理好的表格寫成 CSV（UTF-8 BOM、LF）；A/B 比較等摘要表使用。
+
+參數：
+    header: 欄名。
+    rows: 資料列（文字）。
+    path: 輸出檔。
+
+回傳：
+    輸出檔路徑。"""
+    with _open(path) as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+    return path

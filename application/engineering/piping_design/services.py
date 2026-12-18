@@ -42,6 +42,7 @@ class Writers:
     sections_png: Callable[[list[tuple[str, float, float | None]]], bytes | None] | None = None
     sweep_csv: Callable[[Any, Path], Path] | None = None
     diagram_png: Callable[[Any, list[Any], str, str], bytes | None] | None = None
+    table_csv: Callable[[list[str], list[list[str]], Path], Path] | None = None
 
 
 @dataclass(frozen=True)
@@ -354,6 +355,25 @@ class PipingServices:
             while len(self._png_cache) > PNG_CACHE_SIZE:
                 self._png_cache.popitem(last=False)
         return self._png_cache[key]
+
+    def export_table(self, header: list[str], rows: list[list[str]], label: str) -> Path:
+        """匯出已整理的摘要表（A/B 比較）。
+
+參數：
+    header: 欄名。
+    rows: 資料列。
+    label: 檔名附註。
+
+回傳：
+    檔案路徑。
+
+引發：
+    ExportBlockedError：沒有寫出器或沒有資料時。"""
+        if self.writers.table_csv is None or not rows:
+            raise ExportBlockedError("沒有可匯出的比較表。")
+        safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_" for ch in label)[:40] or "table"
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        return self.writers.table_csv(header, rows, self.output_root / f"{stamp}_{safe}" / f"{safe}.csv")
 
     def run_sweep(self, request: Any, should_cancel: Callable[[], None] | None = None,
                   on_progress: Callable[[int, int], None] | None = None) -> Any:

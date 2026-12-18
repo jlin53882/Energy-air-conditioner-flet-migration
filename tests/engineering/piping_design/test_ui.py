@@ -230,3 +230,37 @@ def test_manual_answers_are_kept_per_case_and_do_not_touch_the_study(view):
     assert manual.answers.get("ex192", {}) == {}  # 另一案例沒有沿用答案
     assert view.session.conditions is before
     assert manual._checks() is not None
+
+
+def test_matrix_click_previews_without_changing_selection_and_apply_confirms(view):
+    view.select("cycle")
+    view.perform_calculation()
+    pipe = view._tab("pipe")
+    before = view.session.selection
+    pipe._select("acr_3_8", "acr_5_8")
+    assert pipe.preview is not None and view.session.selection == before  # 預覽不改目前組合
+    pipe._cancel()
+    assert pipe.preview is None and view.session.selection == before
+    pipe._select("acr_3_8", "acr_5_8")
+    pipe._apply()
+    assert view.session.selection.suction_size_id == "acr_5_8" and pipe.preview is None
+    pipe._select("acr_1_4", "acr_1_2")
+    view.session.set_conditions(view.session.conditions.__class__(total_length_m=21.0, vertical_length_m=7.0))
+    pipe._apply()  # 結果指紋已變：預覽失效，不套用
+    assert view.session.selection.suction_size_id == "acr_5_8"
+
+
+def test_ab_panel_saves_frozen_slots_and_exports(view):
+    view.select("cycle")
+    view.perform_calculation()
+    case = view._tab("case")
+    case.ab._save("A")
+    assert case.ab.slots["A"] is not None and "已把" in case.ab.message
+    view.tabs["cycle"]._on_change("length", "30")
+    case.ab._save("B")  # 草稿未提交：拒絕
+    assert case.ab.slots["B"] is None and "無法保存" in case.ab.message
+    view.tabs["cycle"].discard()
+    case.ab._save("B")
+    case.ab._export()
+    assert case.ab.message.startswith("已匯出")
+    assert case.render() is not None

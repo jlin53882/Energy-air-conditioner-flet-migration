@@ -13,6 +13,7 @@ from application.engineering.piping_design.session import Freshness
 from ...theme import TOKENS
 from ..engineering.widgets import PagedTable, button, caption, panel, text
 from .context import PipingTab
+from .tab_ab import AbPanel
 
 
 class CaseTab(PipingTab):
@@ -35,6 +36,7 @@ class CaseTab(PipingTab):
         self.last_files: list[str] = []
         self.message = ""
         self.pending_overwrite: str | None = None
+        self.ab = AbPanel(ctx)
 
     def _save(self, _event=None, overwrite: bool = False) -> None:
         self.pending_overwrite = None
@@ -126,6 +128,7 @@ class CaseTab(PipingTab):
         ]
         if comparison is not None:
             parts.append(comparison)
+        parts.append(self.ab.render())
         if self.message:
             parts.insert(0, text(self.message, size=TOKENS.caption, color=TOKENS.primary))
         return ft.Column(parts, spacing=TOKENS.spacing_md, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)

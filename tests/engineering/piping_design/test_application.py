@@ -354,3 +354,37 @@ def test_diagram_paths_follow_the_model_and_invalid_cycles_are_not_drawn(solved,
     assert any("壓縮比" in r[0] for r in rows)
     bad = diagrams.component_rows("valve", result, result.combination("acr_1_4", "acr_1_4"), presentation.Fmt())
     assert "無法完成循環" in bad[0][1]
+
+
+def test_ab_slots_are_frozen_and_differences_follow_the_rules(provider):
+    from application.engineering.piping_design import ab
+    from domain.engineering.piping_design.common import IndoorPosition
+    from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
+
+    session = PipingDesignSession(provider)
+    session.set_selection(PipeSelection("acr_3_8", "acr_1_2"))
+    session.run_blocking()
+    a = ab.make_slot(session, "A")
+    session.set_conditions(StudyConditions(indoor_position=IndoorPosition.BELOW))
+    with pytest.raises(ab.SlotError):  # 結果已過期，不能把舊結果存成 B
+        ab.make_slot(session, "B")
+    session.run_blocking()
+    b = ab.make_slot(session, "B")
+    session.set_conditions(StudyConditions(total_length_m=33.0))  # 之後改表單不影響 A/B
+    assert a.conditions.total_length_m == 15.0 and b.conditions.indoor_position == IndoorPosition.BELOW
+    fmt = presentation.Fmt()
+    rows = {r[0]: r for r in ab.compare_rows(a, b, fmt)}
+    assert rows["回油需求比例（差以 pp 表示）"][1] == "不適用"  # A 室內機在上：無上升段，不是 0
+    assert rows["回油需求比例（差以 pp 表示）"][3] == presentation.DASH  # 不計算無意義的差
+    assert rows["COP"][3].startswith(("+", "-")) and rows["COP"][4].endswith("%")
+    assert ab.differing_conditions(a, b) == ["indoor_position"]
+    assert "單變因" in ab.attribution_hint(a, b)
+    both_below = ab.compare_rows(b, b, fmt)
+    pp = [r for r in both_below if r[0].startswith("回油需求比例")][0]
+    assert pp[3].endswith("pp") and float(pp[3].split()[0]) == 0.0
+    session2 = PipingDesignSession(provider)
+    session2.run_blocking()
+    baseline = ab.make_slot(session2, "A", "baseline")
+    assert "不能歸因於單一管徑" in ab.attribution_hint(baseline, ab.make_slot(session2, "B"))
+    cop_row = {r[0]: r for r in ab.compare_rows(baseline, ab.make_slot(session2, "B"), fmt)}["COP"]
+    assert cop_row[1] != presentation.DASH and cop_row[2] != presentation.DASH
