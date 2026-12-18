@@ -208,8 +208,9 @@ class CycleTab(PipingTab):
                                                                           run_spacing=TOKENS.spacing_sm)]
         if isinstance(combo, ValidCombination):
             parts.append(panel("八個狀態點", PagedTable(
-                ["點", "位置", "壓力", "溫度", "比焓", "密度", "相態", "來源"], state_rows(combo.cycle, fmt),
-                [30, 170, 110, 90, 100, 100, 130, 260]), note="2≡3、6≡7；2、3 為等熵壓縮出口"))
+                ["點", "位置", "壓力", "溫度", "比焓", "比熵", "密度", "相態", "乾度 x", "過熱／過冷", "來源"],
+                state_rows(combo.cycle, fmt, result.conditions, combo),
+                [30, 170, 110, 90, 100, 120, 100, 120, 80, 110, 240]), note="2≡3、6≡7；2、3 為等熵壓縮出口"))
         else:
             parts.append(panel("目前管徑組合無法計算", caption(
                 failure_message(combo, fmt) if combo is not None else DASH),

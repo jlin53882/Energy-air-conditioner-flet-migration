@@ -179,3 +179,19 @@ def test_invalid_combination_still_shows_diagnostics(view):
     view.select("ana")
     assert isinstance(view.session.current_combination(), InvalidCombination)
     assert view.tabs["ana"].render() is not None
+
+
+def test_ctrl_s_works_before_cycle_tab_exists(view, tmp_path):
+    assert "cycle" not in view.tabs or view.tabs["cycle"] is not None
+    view.perform_save()  # 冷啟動：沒有先開過冷凍循環頁
+    case = view.tabs["case"]
+    assert case.message.startswith("已儲存") or "無法儲存" in case.message  # 有明確結果，不是無聲
+
+
+def test_stale_result_status_names_the_original_conditions(view):
+    view.select("cycle")
+    view.perform_calculation()
+    view.tabs["cycle"]._on_change("length", "30")
+    text = " ".join(getattr(c, "value", "") or "" for c in view.status_line.controls)
+    assert "舊結果對應" in text and "L 15.00 m" in text
+    view.tabs["cycle"].discard()

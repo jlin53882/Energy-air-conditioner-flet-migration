@@ -285,3 +285,24 @@ def test_chart_renderer_produces_png(solved, tmp_path):
                  comparison.pressure_chart(solved.result, "liquid", fmt)):
         assert piping_charts.render_chart(spec)[:8] == b"\x89PNG\r\n\x1a\n"
     assert piping_charts.render_sections([("a", 6.35, 4.826), ("b", 9.525, None)])[:4] == b"\x89PNG"
+
+
+def test_state_rows_have_entropy_quality_and_defined_margins_only(solved):
+    combo = solved.current_combination()
+    rows = presentation.state_rows(combo.cycle, presentation.Fmt(), solved.result.conditions, combo)
+    by_key = {r[0]: r for r in rows}
+    assert len(rows[0]) == 11 and all(r[5] != presentation.DASH for r in rows)  # 比熵
+    assert by_key["6"][8] != "N/A" and 0 < float(by_key["6"][8]) < 1  # 兩相才有乾度
+    assert by_key["6"][9].startswith("N/A")  # 兩相無過熱／過冷
+    assert by_key["1"][8] == "N/A" and by_key["4"][8] == "N/A"
+    assert by_key["4"][9].startswith("SC 5.00") and by_key["8"][9].startswith("SH 5.00")
+    assert by_key["5"][9].startswith("SC") and by_key["1"][9].startswith("SH")
+    # s2 = s1（ηis = 100%）、h6 = h5
+    states = combo.cycle.states
+    assert states["2"].entropy_j_kg_k == pytest.approx(states["1"].entropy_j_kg_k, rel=1e-7)
+    assert states["6"].enthalpy_j_kg == pytest.approx(states["5"].enthalpy_j_kg, rel=1e-9)
+
+
+def test_conditions_summary_describes_the_result_not_the_form(solved):
+    text = presentation.conditions_summary(solved.result.conditions, "acr_3_8", "acr_1_2", presentation.Fmt())
+    assert "L 15.00 m" in text and "3 分" in text and "4 分" in text

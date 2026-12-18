@@ -246,3 +246,14 @@ def m2_to_in2(value: float) -> float:
 回傳：
     in²。"""
     return value / (M_PER_IN * M_PER_IN)
+
+
+def j_kg_k_to_btu_lb_r(value: float) -> float:
+    """J/(kg·K) → BTU/(lb·°R)。
+
+參數：
+    value: 比熵（J/(kg·K)）。
+
+回傳：
+    BTU/(lb·°R)。"""
+    return value / 4186.8

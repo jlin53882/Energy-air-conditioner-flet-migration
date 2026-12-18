@@ -13,7 +13,7 @@ import logging
 import flet as ft
 
 from application.engineering.piping_design.cases import has_unsaved_changes
-from application.engineering.piping_design.presentation import Fmt, UnitSystem, to_unit_system
+from application.engineering.piping_design.presentation import Fmt, UnitSystem, conditions_summary, to_unit_system
 from application.engineering.piping_design.session import Freshness, JobState, PipingDesignSession
 from domain.engineering.piping_design.common import PipingDesignInputError
 
@@ -200,6 +200,9 @@ class PipingDesignView(ft.Column):
             text(fresh_text, size=TOKENS.caption, color=fresh_color, weight=ft.FontWeight.W_600),
             caption(f"單位：{self.unit_system.value}（純顯示）"),
         ]
+        if self.session.result is not None and (self.session.draft_dirty or self.session.freshness != Freshness.FRESH):
+            parts.append(caption("舊結果對應：" + conditions_summary(
+                self.session.result.conditions, None, None, Fmt(self.unit_system, self.ctx.pressure_unit))))
         if JOB_TEXT[self.session.job_state]:
             parts.append(text(JOB_TEXT[self.session.job_state], size=TOKENS.caption, color=TOKENS.info))
         if has_unsaved_changes(self.session):

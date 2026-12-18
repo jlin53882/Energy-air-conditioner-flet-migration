@@ -241,6 +241,18 @@ class Fmt:
             return DASH
         return f"{eu.j_kg_to_btu_lb(j_kg):.2f} BTU/lb" if self.ip else f"{j_kg / 1000.0:.2f} kJ/kg"
 
+    def entropy(self, j_kg_k: float | None) -> str:
+        """比熵。
+
+參數：
+    j_kg_k: 比熵（J/(kg·K)）。
+
+回傳：
+    帶單位字串。"""
+        if not _finite(j_kg_k):
+            return DASH
+        return f"{eu.j_kg_k_to_btu_lb_r(j_kg_k):.4f} BTU/(lb·°R)" if self.ip else f"{j_kg_k / 1000.0:.4f} kJ/(kg·K)"
+
     def density(self, kg_m3: float | None) -> str:
         """密度。
 
@@ -468,23 +480,69 @@ def _metric_text(combo: ValidCombination, metric: str, fmt: Fmt) -> str:
 
 
 # ----- 狀態點、管路與比較表 -----
-def state_rows(cycle: PipedCycle, fmt: Fmt) -> list[list[str]]:
-    """八狀態點表。
+def _margin_text(key: str, cycle: PipedCycle, fmt: Fmt, conditions, combo) -> str:
+    """過熱度／過冷度（只在有明確定義的狀態顯示；其餘為 N/A，不填數值）。"""
+    point = cycle.states[key]
+    if point.quality is not None:
+        return "N/A（兩相區）"
+    margin = None
+    kind = ""
+    if key == "4":
+        kind, margin = "SC", conditions.subcooling_k
+    elif key == "8":
+        kind, margin = "SH", conditions.superheat_k
+    elif key in ("2", "3"):
+        kind, margin = "SH", point.temperature_k - conditions.condensing_temperature_k  # Tsat(Pc) = Tc
+    elif key == "5" and combo is not None and combo.liquid.profile:
+        kind, margin = "SC", combo.liquid.profile[-1].margin_k
+    elif key == "1" and combo is not None and combo.suction.profile:
+        kind, margin = "SH", combo.suction.profile[-1].margin_k
+    if margin is None:
+        return "N/A"
+    return f"{kind} {fmt.delta_t(margin)}"
+
+
+def state_rows(cycle: PipedCycle, fmt: Fmt, conditions=None, combo=None) -> list[list[str]]:
+    """八狀態點表（P、T、h、s、ρ、相態、乾度、過熱／過冷度）。
+
+乾度只在兩相區顯示；過熱／過冷度只在有定義的點顯示，其餘為 N/A，不用數值填滿。
 
 參數：
     cycle: 循環。
     fmt: 格式化器。
+    conditions: 研究條件（提供 SC₄、SH₈、T_c；省略時不顯示過熱／過冷度）。
+    combo: 有效組合（提供 SC₅、SH₁ 的沿程末點）。
 
 回傳：
-    表格列（編號、名稱、P、T、h、ρ、相態、來源）。"""
+    表格列（編號、名稱、P、T、h、s、ρ、相態、乾度、過熱／過冷、來源）。"""
     rows = []
     for key in ("1", "2", "3", "4", "5", "6", "7", "8"):
         point: StatePoint = cycle.states[key]
+        quality = DASH if point.quality is None else f"{point.quality:.4f}"
+        margin = "N/A" if conditions is None else _margin_text(key, cycle, fmt, conditions, combo)
         rows.append([
             key, point.label, fmt.absolute_pressure(point.pressure_pa), fmt.temperature(point.temperature_k),
-            fmt.enthalpy(point.enthalpy_j_kg), fmt.density(point.density_kg_m3), point.phase or DASH, point.source,
+            fmt.enthalpy(point.enthalpy_j_kg), fmt.entropy(point.entropy_j_kg_k), fmt.density(point.density_kg_m3),
+            point.phase or DASH, quality if point.quality is not None else "N/A", margin, point.source,
         ])
     return rows
+
+
+def conditions_summary(conditions, liquid_id: str | None, suction_id: str | None, fmt: Fmt) -> str:
+    """結果對應工況的一行摘要（狀態列用；與目前表單無關）。
+
+參數：
+    conditions: 結果所屬的研究條件。
+    liquid_id: 液管管徑 ID。
+    suction_id: 吸氣管管徑 ID。
+    fmt: 格式化器。
+
+回傳：
+    摘要文字。"""
+    position = position_label(conditions.indoor_position)
+    pipes = "" if liquid_id is None else f"；液管 {size_label(liquid_id)}／吸氣管 {size_label(suction_id)}"
+    return (f"L {fmt.length(conditions.total_length_m)}、垂直 {fmt.length(conditions.vertical_length_m)}（{position}）、"
+            f"SC {fmt.delta_t(conditions.subcooling_k)}、SH {fmt.delta_t(conditions.superheat_k)}{pipes}")
 
 
 def pressure_budget_rows(line: LineSolution, fmt: Fmt) -> list[list[str]]:
