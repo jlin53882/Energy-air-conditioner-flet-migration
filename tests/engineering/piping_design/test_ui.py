@@ -387,7 +387,8 @@ def test_matrix_labels_say_which_pipe_is_the_row_and_the_column(view):
     assert "↓ 液管（細管）" in shown and "吸氣管（粗管）→" in shown and "吸氣管（粗管）" in shown
     from Flet_ui.ui.views.piping_design.tab_pipe import _pair
 
-    assert _pair("acr_3_8", "acr_5_8").startswith("液管 ") and "（細）／吸氣管" in _pair("acr_3_8", "acr_5_8") and _pair("acr_3_8", "acr_5_8").endswith("（粗）")
+    pair = _pair("acr_3_8", "acr_5_8")
+    assert pair.startswith("液管 ") and "／吸氣管 " in pair and "（細）" not in pair and "（粗）" not in pair  # 逐格不寫細／粗
 
 
 def test_auto_selected_liquid_is_shown_on_cycle_pipe_tabs_and_status_line(view):

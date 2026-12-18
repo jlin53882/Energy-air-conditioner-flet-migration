@@ -27,8 +27,8 @@ BUSY = (JobState.RUNNING, JobState.CANCELLING)
 
 
 def _pair(liquid_id: str, suction_id: str) -> str:
-    """「液管 X（細）／吸氣管 Y（粗）」：矩陣的列是液管、欄是吸氣管，容易看反，所以文字一律標出哪條是細管、哪條是粗管。"""
-    return f"液管 {_name(liquid_id)}（細）／吸氣管 {_name(suction_id)}（粗）"
+    """「液管 X／吸氣管 Y」：逐格文字不加（細）（粗），因為某格的液管可能比吸氣管粗；哪排是哪條管由角落與欄列標題說明。"""
+    return f"液管 {_name(liquid_id)}／吸氣管 {_name(suction_id)}"
 
 
 def _mix(shade: float) -> str:
@@ -209,7 +209,7 @@ class PipeTab(PipingTab):
                                               horizontal_alignment=ft.CrossAxisAlignment.CENTER), height=span, bgcolor=C.ers,
                                     alignment=ft.Alignment.CENTER, border_radius=ft.BorderRadius.all(6),
                                     border=border(C.lo if picked else ft.Colors.TRANSPARENT, 2 if picked else 1),
-                                    tooltip=f"吸氣管 {_name(suction_id)}（粗）整欄物理無效\n{cells[0].detail}",
+                                    tooltip=f"吸氣管 {_name(suction_id)} 整欄物理無效\n{cells[0].detail}",
                                     on_click=lambda _e, a=cells[0].liquid_id, b=suction_id: self._select(a, b))
                 columns.append(ft.Column([head(suction_id), body], spacing=GAP, tight=True, width=INVALID_W))
                 continue
