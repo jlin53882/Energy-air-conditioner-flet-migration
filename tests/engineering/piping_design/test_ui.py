@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from domain.engineering.piping_design.results import InvalidCombination
+
 ROOT = Path(__file__).resolve().parents[3]
 UI = ROOT / "Flet_ui" / "ui" / "views" / "piping_design"
 FORBIDDEN_IMPORTS = (
@@ -166,3 +168,14 @@ def test_pressure_unit_selection_is_display_only(view):
     assert view.ctx.fmt.absolute_pressure(1011500.0).endswith("psia")
     view.ctx.pressure_unit = "auto"
     assert view.session.current_fingerprint == fingerprint
+
+
+def test_invalid_combination_still_shows_diagnostics(view):
+    from application.engineering.piping_design.session import Freshness
+
+    view.select("pipe")
+    view.perform_calculation()
+    view.session.set_selection(type(view.session.selection)("acr_1_4", "acr_1_4"))
+    view.select("ana")
+    assert isinstance(view.session.current_combination(), InvalidCombination)
+    assert view.tabs["ana"].render() is not None

@@ -59,6 +59,21 @@ class AnalysisTab(PipingTab):
             return caption("（沿程圖暫時無法產生）")
         return ft.Image(src=base64.b64encode(png).decode("ascii"), width=640, fit=ft.BoxFit.CONTAIN)
 
+    def _diagnostic(self, combo) -> ft.Control:
+        """無效組合的診斷：失效管別、原因，以及失效前的有效前綴取樣（沒有 COP 與下游狀態）。"""
+        cause = combo.cause
+        prefix = getattr(cause, "partial_profile", ())
+        side = "液管" if combo.side == "liquid" else "吸氣管"
+        if not prefix:
+            return panel(f"{side}診斷", caption("失效前沒有可用的有效前綴（例如缺資料或入口即無效）。"))
+        fmt = self.ctx.fmt
+        rows = [[fmt.length(s.position_m), fmt.absolute_pressure(s.pressure_pa), fmt.temperature(s.temperature_k),
+                 fmt.delta_t(s.margin_k), fmt.velocity(s.velocity_m_s), f"{s.reynolds:.0f}", f"{s.darcy_factor:.4f}"]
+                for s in prefix[:: max(1, len(prefix) // 20)]]
+        return panel(f"{side}診斷（失效前的有效前綴）",
+                     PagedTable(["位置", "壓力", "溫度", "過冷／過熱", "流速", "Re", "f"], rows, [90, 100, 100, 110, 110, 80, 80]),
+                     note="此組合沒有 COP、功與下游狀態；表格只列失效位置之前的有效區段")
+
     def _profile_table(self, line) -> ft.Control:
         fmt = self.ctx.fmt
         step = max(1, len(line.profile) // 20)
@@ -78,7 +93,8 @@ class AnalysisTab(PipingTab):
             return self.no_result()
         banner = self.stale_banner()
         if not isinstance(combo, ValidCombination):
-            return ft.Column([*([banner] if banner else []), panel("目前管徑組合無法計算", caption(failure_message(combo, fmt)))])
+            return ft.Column([*([banner] if banner else []), panel("目前管徑組合無法計算", caption(failure_message(combo, fmt))),
+                              self._diagnostic(combo)], spacing=TOKENS.spacing_md)
 
         def pick(which: str) -> None:
             self.which = which

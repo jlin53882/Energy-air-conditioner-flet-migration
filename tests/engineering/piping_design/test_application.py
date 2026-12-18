@@ -168,3 +168,54 @@ def test_historical_evidence_keeps_categories_separate():
     assert categories == {"textbook", "self_derived", "model", "mixed"}
     printed = [e for e in verification.HISTORICAL if e.case == "ex19-4" and e.category == "textbook"]
     assert {e.value for e in printed} == {1.00, 11.0, 12.0, 7.0}
+
+
+
+
+def test_convergence_request_is_frozen_and_keeps_each_n(provider, solved, tmp_path):
+    from Flet_ui.engineering.piping_design_composition import build_piping_design
+
+    _session, services = build_piping_design(JsonDocumentStore(tmp_path / "docs"), tmp_path / "out")
+    request = services.make_request(solved)
+    assert request is not None
+    rows = services.convergence(request)
+    assert [r.n for r in rows] == [50, 100, 200, 400]
+    assert all(r.status == "可計算" and r.cop for r in rows)
+    solved.set_selection(type(solved.selection)("acr_3_8", "acr_5_8"))  # 目前選擇改變不影響已凍結請求
+    assert services.convergence(request) is rows
+    solved.set_selection(manual_guide.LOCKED_SELECTION)
+    from application.engineering.piping_design.services import convergence_verdict
+
+    verdict = convergence_verdict(rows)
+    assert verdict and all(ok for *_x, ok in verdict)
+
+
+def test_profile_png_cache_key_uses_curve_not_totals(solved, tmp_path):
+    from Flet_ui.engineering.piping_design_composition import build_piping_design
+
+    _session, services = build_piping_design(JsonDocumentStore(tmp_path / "docs"), tmp_path / "out")
+    line = solved.current_combination().liquid
+    first = services.profile_png(line, "t")
+    assert first and services.profile_png(line, "t") is first
+    assert services.profile_png(line, "t", "IP") is not first
+
+
+def test_same_name_save_requires_explicit_overwrite(solved, tmp_path):
+    from application.engineering.piping_design.cases import CaseExistsError, CaseStore
+
+    store = CaseStore(JsonDocumentStore(tmp_path / "cases"))
+    store.save(solved, "base-case")
+    with pytest.raises(CaseExistsError):
+        store.save(solved, "base-case")
+    assert store.save(solved, "base-case", overwrite=True)
+
+
+def test_draft_blocks_save_and_export(provider, tmp_path):
+    from application.engineering.piping_design.cases import CaseFormatError, CaseStore
+
+    session = PipingDesignSession(provider)
+    session.run_blocking()
+    session.mark_draft(True)
+    with pytest.raises(CaseFormatError):
+        CaseStore(JsonDocumentStore(tmp_path / "c")).save(session, "x")
+    assert session.freshness == Freshness.STALE and not session.can_export or session.draft_dirty

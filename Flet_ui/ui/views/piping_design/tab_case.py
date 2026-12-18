@@ -5,7 +5,7 @@ from __future__ import annotations
 import flet as ft
 
 from application.engineering.piping_design.cases import (
-    CaseFormatError, compare_summaries, has_unsaved_changes, snapshot,
+    CaseExistsError, CaseFormatError, compare_summaries, has_unsaved_changes, snapshot,
 )
 from application.engineering.piping_design.services import ExportBlockedError
 from application.engineering.piping_design.session import Freshness
@@ -34,15 +34,33 @@ class CaseTab(PipingTab):
         self.previous: dict | None = None
         self.last_files: list[str] = []
         self.message = ""
+        self.pending_overwrite: str | None = None
 
-    def _save(self, _event=None) -> None:
+    def _save(self, _event=None, overwrite: bool = False) -> None:
+        self.pending_overwrite = None
         try:
-            name = self.ctx.services.cases.save(self.ctx.session, self.name_field.value or "")
+            name = self.ctx.services.cases.save(self.ctx.session, self.name_field.value or "", overwrite=overwrite)
+        except CaseExistsError as error:
+            self.pending_overwrite = error.name
+            self.message = f"已有同名案例 {error.name}：請選擇覆蓋，或改用其他名稱另存。"
         except (CaseFormatError, ValueError) as error:
             self.message = f"無法儲存：{error}"
         else:
             self.message = f"已儲存 {name}"
         self.ctx.refresh()
+
+    def _overwrite_bar(self) -> ft.Control | None:
+        if self.pending_overwrite is None:
+            return None
+
+        def cancel(_e) -> None:
+            self.pending_overwrite = None
+            self.message = "已取消，沒有覆蓋。"
+            self.ctx.refresh()
+
+        return ft.Row([text(f"覆蓋 {self.pending_overwrite}？舊內容將被取代。", color=TOKENS.warning),
+                       button("確認覆蓋", lambda _e: self._save(overwrite=True), icon=ft.Icons.WARNING_AMBER_ROUNDED),
+                       button("取消", cancel)], spacing=TOKENS.spacing_sm, wrap=True)
 
     def _load(self, name: str) -> None:
         try:
@@ -99,6 +117,7 @@ class CaseTab(PipingTab):
         comparison = self._comparison()
         parts = [
             panel("儲存與載入", self.name_field, ft.Row([button("儲存", self._save, icon=ft.Icons.SAVE_OUTLINED, primary=True)]),
+                  *([bar] if (bar := self._overwrite_bar()) is not None else []),
                   caption(status), self._saved_list(),
                   note="案例只存輸入、管徑與結果摘要；載入後需重新計算"),
             panel("匯出", ft.Row([button("匯出 CSV／JSON／PNG", self._export, icon=ft.Icons.DOWNLOAD_OUTLINED, disabled=not can_export)]),
