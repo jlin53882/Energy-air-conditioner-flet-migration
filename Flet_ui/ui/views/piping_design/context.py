@@ -34,6 +34,8 @@ class PipingContext:
     pressure_unit: str = "auto"
     open_sections: set[str] = field(default_factory=set)
     refresh_status: Callable[[], None] = lambda: None
+    calculate: Callable[[], None] = lambda: None
+    """套用草稿並計算（與 Ctrl+Enter 相同）；過期提示的「重新計算」用它，才不會略過未提交的輸入。"""
     content_width: Callable[[], float] = lambda: 1360.0
     """內容區寬（px）；畫布圖需要確定寬度。"""
 
@@ -111,4 +113,4 @@ class PipingTab:
         body = ft.Row([rich("輸入已變更，下列結果是上一次計算的內容，已過期。", 13, "#8F5206", 500),
                        rich("請重新計算；過期結果不能匯出或套用。", 13, "#8F5206")], spacing=0, wrap=True)
         return callout("w", "!", ft.Row([ft.Container(body, expand=True),
-                                         button("重新計算", lambda _e: self.ctx.request_run())], spacing=10))
+                                         button("重新計算", lambda _e: self.ctx.calculate())], spacing=10))

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import flet as ft
 
 from application.engineering.piping_design.chart_scene import convergence_scene
-from application.engineering.piping_design.presentation import sci, size_label
+from application.engineering.piping_design.presentation import relative_error, sci, size_label
 from application.engineering.piping_design.services import ConvergenceRow, VerificationRequest, convergence_verdict
 from application.engineering.piping_design.verification import CATEGORY_LABELS, HISTORICAL
 from application.engineering.piping_design.verify_view import (
@@ -242,7 +242,7 @@ class VerifyTab(PipingTab):
             if verdict:
                 passed = sum(1 for v in verdict if v[3])
                 half = (self.ctx.content_width() - ds.GRID_GAP) / 2
-                points = [(r.n, abs(r.cop - ref.cop) / ref.cop) for r in rows if r.cop is not None and r is not ref and ref is not None]
+                points = [(r.n, relative_error(r.cop, ref.cop)) for r in rows if r.cop is not None and r is not ref and ref is not None]
                 left = ft.Column([
                     ft.Row([txt(f"N = 200 對 N = 400：{passed}／{len(verdict)} 項通過", ds.BODY, C.ok if passed == len(verdict) else C.er, W5),
                             hint("門檻為共識提案，待確認")], spacing=12, wrap=True),

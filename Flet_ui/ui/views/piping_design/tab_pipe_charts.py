@@ -12,7 +12,7 @@ import flet as ft
 from application.engineering.piping_design import comparison
 from application.engineering.piping_design.chart_scene import tube_scene, vbars_scene
 from application.engineering.piping_design.presentation import (
-    OIL_REFERENCES, failure_message, minimum_liquid_size, size_label,
+    OIL_REFERENCES, failure_message, minimum_liquid_size, share_of, size_label,
 )
 from domain.engineering.piping_design.catalog import SIZE_IDS
 from domain.engineering.piping_design.results import LineSolution
@@ -81,7 +81,7 @@ class ChartsSection:
             head = (f"整段不閃蒸的最小液管尺寸：{_name(smallest)}（沿程最低 SC {fmt.delta_t(line.min_margin_k)}，"
                     f"位置 {fmt.length(line.min_margin_position_m)}）")
         values = [x.min_margin_k for x in result.liquid_lines.values() if isinstance(x, LineSolution)]
-        top = (max(values) if values else 1.0) * 1.03
+        top = max(values) if values else 1.0
         rows: list[list] = []
         previous = None
         for sid in SIZE_IDS:
@@ -89,7 +89,7 @@ class ChartsSection:
             name: ft.Control = ft.Row([rich(_name(sid), ds.TABLE, C.ink), *([tag("最小不閃蒸", "ok")] if sid == smallest else [])],
                                       spacing=6, tight=True)
             if isinstance(line, LineSolution):
-                bar = ft.Row([ft.Container(width=max(2.0, line.min_margin_k / top * BAR_LIMIT), height=8, bgcolor=C.pr, opacity=0.75,
+                bar = ft.Row([ft.Container(width=max(2.0, share_of(line.min_margin_k, top) * BAR_LIMIT), height=8, bgcolor=C.pr, opacity=0.75,
                                            border_radius=ft.BorderRadius.all(2)),
                               txt(fmt.delta_t(line.min_margin_k), ds.TABLE, C.ink, mono=True)], spacing=8, tight=True,
                              alignment=ft.MainAxisAlignment.END, vertical_alignment=ft.CrossAxisAlignment.CENTER)

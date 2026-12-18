@@ -58,6 +58,8 @@ def vbars_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[s
         y1 += pad
         if y0 < 0:
             y0 -= pad
+    if y1 - y0 <= 1e-12:  # 全部無效或全部相同：給一個可畫的範圍
+        y1 = y0 + 1.0
     plot_h = height - top - bottom
 
     def y_of(v: float) -> float:
@@ -184,6 +186,7 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
     for j, s in enumerate(spec.series):
         color = colors[j % len(colors)]
         run: list[tuple[float, float]] = []
+        dots: list[tuple[float, float]] = []
         for x, v in zip(xs, s.values, strict=False):
             if v is None:
                 if len(run) > 1:
@@ -192,9 +195,10 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
                 items.append(Label(sx(x), height - m["b"] - 6, "×", 13, "er", mono=False, anchor="middle"))
                 continue
             run.append((sx(x), sy(v)))
+            dots.append((sx(x), sy(v)))
         if len(run) > 1:
             items.append(Poly(tuple(run), color, 2.2))
-        items += [Dot(px, py, dot_r, color, color, 1.5) for px, py in run]
+        items += [Dot(px, py, dot_r, color, color, 1.5) for px, py in dots]
     return Scene(width, height, (m["l"], m["t"], plot_w, plot_h), (), tuple(items))
 
 

@@ -157,7 +157,7 @@ class SweepPanel:
             self.ctx.refresh()
 
         def pick_ref(value: str) -> None:
-            self.oil_ref = float(value)
+            self.oil_ref, self.result = float(value), None  # 回油比例是依該參考流速算的：換參考流速就要重掃
             self.ctx.refresh()
 
         def pick_position(value: str) -> None:

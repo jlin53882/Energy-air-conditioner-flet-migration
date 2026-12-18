@@ -64,6 +64,7 @@ class PipingDesignView(ft.Column):
         self.ctx = PipingContext(session, runner, services, lambda: Fmt(self.unit_system, self.ctx.pressure_unit),
                                  self.refresh, self.notify, self.request_run, self.cancel, self.select)
         self.ctx.refresh_status = self.refresh_status
+        self.ctx.calculate = self.perform_calculation
         self.tabs: dict[str, PipingTab] = {}
         self.current = TAB_KEYS[0]
         self.ctx.content_width = self.content_width
@@ -239,7 +240,8 @@ class PipingDesignView(ft.Column):
             c, sel = result.conditions, self.session.selection
             parts.append(chip(trim_number(f"結果對應：L {fmt.length(c.total_length_m)}・垂直 {fmt.length(c.vertical_length_m)} "
                               f"{POSITION_SHORT[c.indoor_position]}・液管 {compact_size(size_label(sel.liquid_size_id))}／"
-                              f"吸氣管 {compact_size(size_label(sel.suction_size_id))}")))
+                              f"吸氣管 {compact_size(size_label(sel.suction_size_id))}・"
+                              f"SC {fmt.delta_t(c.subcooling_k)}・SH {fmt.delta_t(c.superheat_k)}")))
         if JOB_TEXT[self.session.job_state]:
             parts.append(chip(JOB_TEXT[self.session.job_state], "pr"))
         if has_unsaved_changes(self.session):

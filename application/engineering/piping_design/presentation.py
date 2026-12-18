@@ -353,6 +353,24 @@ def sci(value: float | None, digits: int = 2) -> str:
     return f"{mantissa} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
 
 
+ENERGY_CLOSURE_REL = 1e-9
+
+
+def energy_closed(residual_w: float, scale_w: float) -> bool:
+    """能量平衡是否封閉：殘差不超過 ``1e-9 × 規模``（規模取 Q_e、W 中較大者，至少 1 W）。"""
+    return abs(residual_w) <= ENERGY_CLOSURE_REL * max(1.0, abs(scale_w))
+
+
+def relative_error(value: float, reference: float) -> float:
+    """相對誤差 |value − reference| / |reference|。"""
+    return abs(value - reference) / abs(reference)
+
+
+def share_of(value: float, top: float) -> float:
+    """``value`` 占 ``top`` 的比例（0～1，top 為 0 時回 0）。"""
+    return 0.0 if top == 0 else max(0.0, value / top)
+
+
 def sci_or_zero(value: float | None, tolerance: float, digits: int = 2) -> str:
     """絕對值在容許值內顯示「≈ 0」，否則用 sci。
 

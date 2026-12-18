@@ -7,7 +7,7 @@ import flet as ft
 from application.engineering.piping_design import comparison
 from application.engineering.piping_design.chart_scene import profile_scene
 from application.engineering.piping_design.presentation import (
-    failure_message, oil_rows, pressure_waterfall, sci_or_zero, size_label,
+    energy_closed, failure_message, oil_rows, pressure_waterfall, sci_or_zero, size_label,
 )
 from domain.engineering.piping_design.inputs import IndoorPosition
 from domain.engineering.piping_design.results import ValidCombination
@@ -201,10 +201,10 @@ class AnalysisTab(PipingTab):
                               self._diagnostic(combo)], spacing=ds.VIEW_GAP)
         performance = combo.cycle.performance
         baseline = session.result.baseline.cycle.performance.cop
-        closed = abs(performance.energy_balance_residual_w) < 1e-6
+        closed = energy_closed(performance.energy_balance_residual_w, max(performance.capacity_w, performance.compressor_power_w))
         note_main = ft.Row([txt(f"ΔCOP {fmt.percent(combo.delta_cop_percent)}", 12, C.hi), txt(f"（相對無管路 {baseline:.3f}）", 12, C.mu)],
                            spacing=0, wrap=True)
-        residual = sci_or_zero(performance.energy_balance_residual_w, 1e-6)
+        residual = sci_or_zero(performance.energy_balance_residual_w, 1e-9 * max(1.0, performance.capacity_w, performance.compressor_power_w))
         kpis = kpi_row(
             kpi("COP", fmt.number(performance.cop, 3), note=note_main, main=True),
             kpi("能量平衡殘差 Q<sub>c</sub> − Q<sub>e</sub> − W", residual, "W",

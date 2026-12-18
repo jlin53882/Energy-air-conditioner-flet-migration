@@ -92,7 +92,7 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
     elif ph:
         x0, x1, y0, y1, log = 200.0, 600.0, 700.0, 6000.0, True
     else:
-        x0, x1, y0, y1 = 1.0, 2.3, 0.0, 90.0
+        x0, x1, y0, y1 = 1.0, 2.3, -10.0, 95.0
 
     def sx(v: float) -> float:
         return m["l"] + (v - x0) / (x1 - x0) * pw
