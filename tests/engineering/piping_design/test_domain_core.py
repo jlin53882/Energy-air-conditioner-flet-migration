@@ -28,12 +28,27 @@ def study(service):
     return solve_study(service, StudyConditions())
 
 
-def test_pending_size_is_data_missing_not_a_guess():
-    result = resolve_size("acr_3_4")
-    assert isinstance(result, DataMissing)
-    assert result.missing_fields == ("inner_diameter",)
-    for size_id in SIZE_IDS[:4]:
+def test_six_fen_uses_nominal_b280_soft_coil_dimensions():
+    tube = resolve_size("acr_3_4")
+    assert not isinstance(tube, DataMissing)
+    assert tube.inner_diameter_m == pytest.approx(0.017272, abs=1e-9)  # 0.750−2×0.035 in
+    assert tube.inner_diameter_m == pytest.approx(tube.outer_diameter_m - 2 * 0.035 * 0.0254, abs=1e-9)
+    from domain.engineering.piping_design.catalog import catalog_entry
+
+    assert catalog_entry("acr_3_4").flow_area_m2 * 1e6 == pytest.approx(234.30, abs=0.01)  # mm²
+    for size_id in SIZE_IDS:
         assert not isinstance(resolve_size(size_id), DataMissing)
+
+
+def test_generic_missing_data_path_still_works():
+    from dataclasses import replace as dc_replace
+
+    from domain.engineering.piping_design.catalog import catalog_entry, resolve_tube
+
+    broken = dc_replace(catalog_entry("acr_3_4"), inner_diameter_in=None, verification_status="pending")
+    result = resolve_tube(broken)
+    assert isinstance(result, DataMissing) and result.missing_fields == ("inner_diameter",)
+    assert broken.flow_area_m2 is None
 
 
 def test_b280_inner_diameters_match_table():
@@ -98,13 +113,26 @@ def test_study_has_25_combinations_and_only_ten_marches(study):
     assert len(study.liquid_lines) == len(study.suction_lines) == 5
 
 
-def test_pending_size_makes_nine_combinations_data_missing(study):
-    missing = [
-        k for k, c in study.combinations.items()
-        if not isinstance(c, ValidCombination) and isinstance(c.cause, DataMissing)
-    ]
-    assert len(missing) == 9
-    assert all("acr_3_4" in key for key in missing)
+def test_all_25_combinations_are_evaluated_without_missing_data(study):
+    assert not [k for k, c in study.combinations.items()
+                if not isinstance(c, ValidCombination) and isinstance(c.cause, DataMissing)]
+    valid = [c for c in study.combinations.values() if isinstance(c, ValidCombination)]
+    assert 0 < len(valid) < 25  # 有效性由物理決定，不保證全有效
+
+
+def test_missing_size_in_study_marks_its_nine_cells_data_missing(monkeypatch, service):
+    from dataclasses import replace as dc_replace
+
+    from domain.engineering.piping_design import catalog
+
+    broken = tuple(dc_replace(e, inner_diameter_in=None, verification_status="pending") if e.size_id == "acr_3_4" else e
+                   for e in catalog.TUBE_CATALOG)
+    monkeypatch.setattr(catalog, "TUBE_CATALOG", broken)
+    monkeypatch.setattr(catalog, "_BY_ID", {e.size_id: e for e in broken})
+    result = solve_study(service, StudyConditions())
+    missing = [k for k, c in result.combinations.items()
+               if not isinstance(c, ValidCombination) and isinstance(c.cause, DataMissing)]
+    assert len(missing) == 9 and all("acr_3_4" in key for key in missing)
 
 
 def test_invalid_combination_has_no_cop(study):

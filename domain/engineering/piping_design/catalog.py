@@ -1,17 +1,19 @@
 """ASTM B280 盤管管規（內外徑資料）。
 
 只有「已核對」的列可以交給求解器：``resolve_tube`` 對內徑未核對的列回傳 :class:`DataMissing`，
-不會以候選值替代。6 分（3/4 in）內徑目前待核對；候選值只記在備註，任何程式都不得讀取作為物理輸入。
+不會以候選值替代。內徑採 ASTM B280-23 Table 2 軟質盤管標稱值（D_i = D_o − 2t）；
+這是研究採用的標稱尺寸，不是所有銅管通用內徑，也不是耐壓或施工核准。
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .common import DataMissing
 
 IN_TO_M = 0.0254
-CATALOG_VERSION = "astm-b280-23-table2/1"
+CATALOG_VERSION = "astm-b280-23-table2/2"
 SOURCE_ID = "ASTM-B280-23-TABLE-2"
 
 
@@ -25,9 +27,20 @@ class TubeCatalogEntry:
     nominal_label: str
     outer_diameter_in: float
     inner_diameter_in: float | None
+    wall_in: float | None
     verification_status: str
     source_id: str = SOURCE_ID
     notes: str = ""
+
+    @property
+    def flow_area_m2(self) -> float | None:
+        """流通截面積 A = πD_i²/4（m²）；內徑未核對時為 None。
+
+回傳：
+    截面積，單位 m²。"""
+        if self.inner_diameter_in is None:
+            return None
+        return math.pi * (self.inner_diameter_in * IN_TO_M) ** 2 / 4.0
 
     @property
     def outer_diameter_m(self) -> float:
@@ -61,16 +74,14 @@ class ResolvedTube:
 
 
 TUBE_CATALOG: tuple[TubeCatalogEntry, ...] = (
-    TubeCatalogEntry("acr_1_4", 2, "2 分", "1/4 in", 0.250, 0.190, "verified"),
-    TubeCatalogEntry("acr_3_8", 3, "3 分", "3/8 in", 0.375, 0.311, "verified"),
-    TubeCatalogEntry("acr_1_2", 4, "4 分", "1/2 in", 0.500, 0.436, "verified"),
-    TubeCatalogEntry("acr_5_8", 5, "5 分", "5/8 in", 0.625, 0.555, "verified"),
+    TubeCatalogEntry("acr_1_4", 2, "2 分", "1/4 in", 0.250, 0.190, 0.030, "verified"),
+    TubeCatalogEntry("acr_3_8", 3, "3 分", "3/8 in", 0.375, 0.311, 0.032, "verified"),
+    TubeCatalogEntry("acr_1_2", 4, "4 分", "1/2 in", 0.500, 0.436, 0.032, "verified"),
+    TubeCatalogEntry("acr_5_8", 5, "5 分", "5/8 in", 0.625, 0.555, 0.035, "verified"),
     TubeCatalogEntry(
-        "acr_3_4", 6, "6 分", "3/4 in", 0.750, None, "pending",
-        notes=(
-            "已核對的 ASTM B280-23 Table 2 盤管表只涵蓋 3/16～5/8 in。二手來源列出 3/4 in 的候選值"
-            "（壁厚 0.035 in → 內徑 0.680 in；壁厚 0.042 in → 0.666 in），尚未以原標準核對，不得用於求解。"
-        ),
+        "acr_3_4", 6, "6 分", "3/4 in", 0.750, 0.680, 0.035, "verified",
+        notes="ASTM B280-23 Table 2 軟質盤管：壁厚 0.035 in，內徑 0.750 − 2×0.035 = 0.680 in；"
+              "交叉對照 CDA Copper Tube Handbook Table 14.2e（A 列）。不是硬質直管（壁厚 0.042 in）。",
     ),
 )
 SIZE_IDS: tuple[str, ...] = tuple(entry.size_id for entry in TUBE_CATALOG)

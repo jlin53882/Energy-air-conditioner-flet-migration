@@ -128,9 +128,10 @@ def test_unit_system_is_display_only(solved):
     assert solved.freshness == Freshness.FRESH
 
 
-def test_matrix_marks_stale_and_missing(solved):
+def test_matrix_marks_stale_and_has_no_missing_cells(solved):
     live = presentation.matrix_cells(solved.result, "cop", presentation.Fmt())
-    assert live[4][0].status == "missing" and live[0][0].text != presentation.DASH
+    assert all(cell.status != "missing" for row in live for cell in row)  # 6 分已有標稱內徑
+    assert live[0][0].text != presentation.DASH
     stale = presentation.matrix_cells(solved.result, "cop", presentation.Fmt(), stale=True)
     assert all(cell.status == "stale" for row in stale for cell in row)
 
