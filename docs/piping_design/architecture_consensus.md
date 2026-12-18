@@ -99,10 +99,10 @@ type CaseResult = ValidCombination | LiquidFlash | SaturationLimit | DataMissing
 | 3 | 3/8 in | 0.311 in | 可計算 |
 | 4 | 1/2 in | 0.436 in | 可計算 |
 | 5 | 5/8 in | 0.555 in | 可計算 |
-| 6 | 3/4 in | — | **待核對，禁止計算**（`id_in: null`、`verification_status: pending`） |
+| 6 | 3/4 in | 0.680 | 已核對：ASTM B280-23 Table 2 軟質盤管，壁厚 0.035 in（追加修復 ADD-01；catalog 版本 table2/2） |
 
 候選 0.680 in（壁厚 0.035 in）只記在資料檔備註，不被任何 fallback 讀取。兩個二手來源（Engineering ToolBox、MM Kembla）一致，但**尚未用原標準核對**；另有 0.666 in（壁厚 0.042 in）的候選。
-結果：25 個矩陣位置全保留，涉及 6 分的 9 格固定顯示「資料不足」，16 格可計算。若 2–5 分液管全閃蒸，顯示「已核對的 2–5 分均閃蒸，6 分待核對，無法確認全部不可行」，**不得顯示「五種全部閃蒸」**。
+結果：25 個矩陣位置全保留；6 分補入標稱內徑後 25 格皆進入評估（有效性由物理決定，不保證全有效）；缺資料走通用 DataMissing 防護。若 2–5 分液管全閃蒸，顯示「已核對的 2–5 分均閃蒸，6 分待核對，無法確認全部不可行」，**不得顯示「五種全部閃蒸」**。
 
 **歷史驗證資料**（`examples/piping_design/historical/`，唯讀、`assessment: descriptive_only`、`acceptance_threshold: null`）
 來源為 James 的 `r32-calc/validation.csv`（CoolProp 8.1.0、Python 3.13、roughness 1.5e-6 m、Le/D=30、4 彎頭、200 段）；目前依 James 提供的摘要轉錄，**未讀原檔、不虛構 checksum**。每個 `ReferenceValue` 各自帶 `EvidenceKind`（教材印刷／教材讀圖／自行推算／歷史模型／混搭／新版模型／外部物性）與來源 locator。

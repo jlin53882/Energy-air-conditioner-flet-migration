@@ -158,6 +158,53 @@ class Fmt:
             return DASH
         return f"{eu.m_s_to_ft_min(m_s):.0f} ft/min" if self.ip else f"{m_s:.2f} m/s"
 
+    def pressure_difference_value(self, pascal: float) -> tuple[float, str]:
+        """壓差的數值與單位標籤（繪圖用；顯示單位由壓力單位設定決定）。
+
+參數：
+    pascal: 壓差（Pa）。
+
+回傳：
+    (數值, 單位字串)。"""
+        unit = self._pressure_unit()
+        if unit == "psi":
+            return eu.pa_to_psi(pascal), "psi"
+        if unit == "kgcm2":
+            return eu.pa_to_kgf_cm2(pascal), "kg/cm²"
+        if unit == "bar":
+            return eu.pa_to_bar(pascal), "bar"
+        return pascal / 1000.0, "kPa"
+
+    def velocity_value(self, m_s: float) -> tuple[float, str]:
+        """流速的數值與單位。
+
+參數：
+    m_s: 流速（m/s）。
+
+回傳：
+    (數值, 單位字串)。"""
+        return (eu.m_s_to_ft_min(m_s), "ft/min") if self.ip else (m_s, "m/s")
+
+    def delta_t_value(self, kelvin: float) -> tuple[float, str]:
+        """溫差的數值與單位。
+
+參數：
+    kelvin: 溫差（K）。
+
+回傳：
+    (數值, 單位字串)。"""
+        return (eu.delta_k_to_delta_f(kelvin), "°F(Δ)") if self.ip else (kelvin, "K")
+
+    def mass_flow_value(self, kg_s: float) -> tuple[float, str]:
+        """質量流率的數值與單位。
+
+參數：
+    kg_s: 質量流率（kg/s）。
+
+回傳：
+    (數值, 單位字串)。"""
+        return (eu.kg_s_to_lb_min(kg_s), "lb/min") if self.ip else (kg_s * 1000.0, "g/s")
+
     def mass_flow(self, kg_s: float | None) -> str:
         """質量流率。
 
@@ -233,6 +280,7 @@ class Fmt:
 STATUS_LABELS = {
     "valid": "可計算", "flash": "閃蒸", "saturation": "飽和邊界", "missing": "資料不足",
     "failure": "求解失敗", "invalid": "物理無效", "pending": "尚未計算", "stale": "已過期",
+    "oil_ok": "達到參考值", "oil_below": "未達參考值", "na": "不適用（無吸氣上升段）",
 }
 FAILURE_TEXT = {
     FailureCode.LIQUID_FLASH: "液管閃蒸（已進入兩相）", FailureCode.SATURATION_LIMIT: "入口在飽和邊界",
@@ -301,7 +349,34 @@ def size_label(size_id: str) -> str:
 MATRIX_METRICS = {
     "cop": "COP", "delta_cop": "ΔCOP（相對無管路）", "dp_liquid": "液管總壓降", "dp_suction": "吸氣管總壓降",
     "min_sc": "液管最低過冷度", "velocity": "吸氣管最大流速",
+    "riser_vmin": "吸氣上升段最低流速", "oil_flow": "回油最低質量流率需求", "oil_ratio": "回油需求比例",
 }
+METRIC_GROUPS = (
+    ("效能", ("cop", "delta_cop")),
+    ("壓降與流速", ("dp_liquid", "dp_suction", "min_sc", "velocity")),
+    ("回油", ("riser_vmin", "oil_flow", "oil_ratio")),
+)
+OIL_METRICS = ("riser_vmin", "oil_flow", "oil_ratio")
+OIL_REFERENCES = (
+    (7.62, "7.62 m/s（主要，Kaisai 手冊）"),
+    (6.0, "6.0 m/s（ASHRAE 敏感度對照）"),
+    (8.0, "8.0 m/s（延伸情境，Danfoss 頁碼待核對）"),
+)
+
+
+def oil_assessment_at(combo: ValidCombination, reference_m_s: float):
+    """取出某參考流速的回油評估（只讀既有結果，不重新求解）。
+
+參數：
+    combo: 有效組合。
+    reference_m_s: 參考流速（m/s）。
+
+回傳：
+    (OilReturnAssessment 或 None, ThresholdAssessment 或 None)。"""
+    oil = combo.suction.oil_return
+    if oil is None or not oil.applicable:
+        return oil, None
+    return oil, next((x for x in oil.thresholds if abs(x.threshold_m_s - reference_m_s) < 1e-9), None)
 
 
 @dataclass(frozen=True)
@@ -315,7 +390,8 @@ class MatrixCell:
     detail: str
 
 
-def matrix_cells(result: StudyResult, metric: str, fmt: Fmt, stale: bool = False) -> list[list[MatrixCell]]:
+def matrix_cells(result: StudyResult, metric: str, fmt: Fmt, stale: bool = False,
+                 oil_ref: float = 7.62) -> list[list[MatrixCell]]:
     """25 組矩陣（列＝液管、欄＝吸氣管）。過期時所有格子標為過期，不顯示數值。
 
 參數：
@@ -323,6 +399,7 @@ def matrix_cells(result: StudyResult, metric: str, fmt: Fmt, stale: bool = False
     metric: MATRIX_METRICS 的鍵。
     fmt: 格式化器。
     stale: 結果是否已過期。
+    oil_ref: 回油指標使用的參考流速（m/s）。
 
 回傳：
     5×5 的格子。"""
@@ -334,12 +411,46 @@ def matrix_cells(result: StudyResult, metric: str, fmt: Fmt, stale: bool = False
             status = status_of(combo)
             if stale:
                 row.append(MatrixCell(liquid_id, suction_id, "stale", DASH, "輸入已變更，請重新計算。"))
+            elif isinstance(combo, ValidCombination) and metric in OIL_METRICS:
+                row.append(_oil_cell(liquid_id, suction_id, combo, metric, oil_ref, fmt))
             elif isinstance(combo, ValidCombination):
                 row.append(MatrixCell(liquid_id, suction_id, status, _metric_text(combo, metric, fmt), ""))
             else:
                 row.append(MatrixCell(liquid_id, suction_id, status, STATUS_LABELS[status], failure_message(combo, fmt)))
         rows.append(row)
     return rows
+
+
+def oil_ratio_text(combo: ValidCombination, ref: float) -> str:
+    """回油需求比例的顯示文字；不適用時為「不適用」。
+
+參數：
+    combo: 有效組合。
+    ref: 參考流速（m/s）。
+
+回傳：
+    例如 ``85.0%`` 或 ``不適用``。"""
+    oil, item = oil_assessment_at(combo, ref)
+    if oil is None or not oil.applicable or item is None:
+        return "不適用"
+    return f"{item.demand_ratio * 100.0:.1f}%"
+
+
+def _oil_cell(liquid_id: str, suction_id: str, combo: ValidCombination, metric: str, ref: float, fmt: Fmt) -> MatrixCell:
+    oil, item = oil_assessment_at(combo, ref)
+    if oil is None or not oil.applicable or item is None:
+        reason = oil.reason if oil is not None else "沒有回油評估"
+        return MatrixCell(liquid_id, suction_id, "na", "不適用", f"{reason}；不是 0，也不是回油失敗。")
+    status = "oil_ok" if item.met else "oil_below"
+    if metric == "riser_vmin":
+        text = fmt.velocity(oil.min_riser_velocity_m_s)
+    elif metric == "oil_flow":
+        text = fmt.mass_flow(item.minimum_mass_flow_kg_s)
+    else:
+        text = f"{item.demand_ratio * 100.0:.1f}%"
+    detail = (f"參考 {fmt.velocity(ref)}：最低流量需求 {fmt.mass_flow(item.minimum_mass_flow_kg_s)}，"
+              f"需求比例 {item.demand_ratio * 100.0:.1f}%（{STATUS_LABELS[status]}）。僅為流速篩查，非實機回油保證。")
+    return MatrixCell(liquid_id, suction_id, status, text, detail)
 
 
 def _metric_text(combo: ValidCombination, metric: str, fmt: Fmt) -> str:

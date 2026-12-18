@@ -220,3 +220,68 @@ def test_draft_blocks_save_and_export(provider, tmp_path):
     with pytest.raises(CaseFormatError):
         CaseStore(JsonDocumentStore(tmp_path / "c")).save(session, "x")
     assert session.freshness == Freshness.STALE and not session.can_export or session.draft_dirty
+
+
+def test_oil_matrix_metrics_switch_reference_without_resolving(provider):
+    from domain.engineering.piping_design.common import IndoorPosition
+    from domain.engineering.piping_design.inputs import StudyConditions
+
+    below = PipingDesignSession(provider)
+    below.set_conditions(StudyConditions(indoor_position=IndoorPosition.BELOW))
+    below.run_blocking()
+    fmt = presentation.Fmt()
+    ratios = {}
+    for ref in (6.0, 7.62, 8.0):
+        grid = presentation.matrix_cells(below.result, "oil_ratio", fmt, oil_ref=ref)
+        ratios[ref] = [c for row in grid for c in row if c.status in ("oil_ok", "oil_below")]
+    queries = below.result.state_queries
+    assert ratios[7.62], "室內機在下方時應有上升段回油評估"
+    assert below.result.state_queries == queries  # 切換參考值不重算
+    for a, b in zip(ratios[6.0], ratios[8.0]):
+        assert float(a.text[:-1]) <= float(b.text[:-1]) + 1e-9  # 參考值越高需求越高
+    vmin = presentation.matrix_cells(below.result, "riser_vmin", fmt, oil_ref=6.0)
+    vmin8 = presentation.matrix_cells(below.result, "riser_vmin", fmt, oil_ref=8.0)
+    assert [c.text for r in vmin for c in r if c.status != "na"] == [c.text for r in vmin8 for c in r if c.status != "na"]
+
+
+def test_oil_metrics_not_applicable_when_indoor_unit_above(solved):
+    grid = presentation.matrix_cells(solved.result, "oil_ratio", presentation.Fmt())
+    cells = [c for row in grid for c in row if c.status not in ("invalid", "flash", "saturation", "failure", "missing")]
+    assert cells and all(c.status == "na" and c.text == "不適用" for c in cells)  # 不是 0%
+
+
+def test_chart_specs_use_real_results_and_never_draw_missing_as_zero(solved):
+    from application.engineering.piping_design import comparison
+
+    fmt = presentation.Fmt()
+    specs = comparison.suction_charts(solved.result, "acr_3_8", fmt, "abcd1234")
+    assert [s.key for s in specs] == ["suction_cop", "suction_delta_cop", "suction_dp", "suction_velocity"]
+    cop = specs[0].series[0].values
+    assert cop[0] is None and specs[0].gaps[0] == "物理無效"  # 1/4 吸氣管無效 → 無值，不是 0
+    assert all(v is not None and v > 0 for v in cop[1:])
+    assert specs[0].ref_lines[0][1] == pytest.approx(solved.result.baseline.cycle.performance.cop)
+    dp = specs[2].series
+    for total, fric, elev in zip(dp[2].values[1:], dp[0].values[1:], dp[1].values[1:]):
+        assert total == pytest.approx(fric + elev, abs=1e-6)  # 總壓差＝摩擦含彎頭＋靜壓（帶號）
+    ip = comparison.suction_charts(solved.result, "acr_3_8", presentation.Fmt(presentation.UnitSystem.IP, "psi"), "x")
+    assert ip[2].ylabel.endswith("psi）") and ip[3].ylabel.endswith("ft/min）")
+
+
+def test_marginal_rows_name_the_actual_baseline_when_skipping_invalid(solved):
+    from application.engineering.piping_design import comparison
+
+    rows = comparison.marginal_rows(solved.result, "acr_3_8", presentation.Fmt())
+    assert rows[0][1] == "物理無效" and "第一個有效" in rows[1][1]
+    assert rows[2][1].startswith("相對 3 分") and rows[2][3].startswith("+")
+    assert "最高 COP" in rows[-1][0]
+
+
+def test_chart_renderer_produces_png(solved, tmp_path):
+    from application.engineering.piping_design import comparison
+    from infrastructure.engineering_reports import piping_charts
+
+    fmt = presentation.Fmt()
+    for spec in (*comparison.suction_charts(solved.result, "acr_3_8", fmt), comparison.liquid_chart(solved.result, fmt),
+                 comparison.pressure_chart(solved.result, "liquid", fmt)):
+        assert piping_charts.render_chart(spec)[:8] == b"\x89PNG\r\n\x1a\n"
+    assert piping_charts.render_sections([("a", 6.35, 4.826), ("b", 9.525, None)])[:4] == b"\x89PNG"

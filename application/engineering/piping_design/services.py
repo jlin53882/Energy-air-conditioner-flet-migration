@@ -20,6 +20,8 @@ from domain.engineering.piping_design.study import StudyResult, combine, solve_l
 
 from . import manual_guide, verification
 from .cases import CaseStore
+from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
+
 from .presentation import status_of
 from .session import Freshness, JobState, PipingDesignSession
 
@@ -36,6 +38,8 @@ class Writers:
     profile_csv: Callable[[Any, Path], Path]
     result_json: Callable[[StudyResult, str, str, Path], Path]
     profile_png: Callable[[Any, Path, str], Path]
+    chart_png: Callable[[Any], bytes | None] | None = None
+    sections_png: Callable[[list[tuple[str, float, float | None]]], bytes | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -267,6 +271,44 @@ class PipingServices:
         while len(self._png_cache) > PNG_CACHE_SIZE:
             self._png_cache.popitem(last=False)
         return data
+
+    def chart_png(self, spec: Any) -> bytes | None:
+        """比較圖 PNG（依規格內容快取；規格已含單位、數值與結果指紋，容量有限）。
+
+參數：
+    spec: ChartSpec。
+
+回傳：
+    PNG bytes；沒有繪圖器或失敗時為 None。"""
+        if self.writers.chart_png is None:
+            return None
+        key = ("chart", spec, PLOT_VERSION)
+        cached = self._png_cache.get(key)
+        if cached is not None:
+            self._png_cache.move_to_end(key)
+            return cached
+        try:
+            data = self.writers.chart_png(spec)
+        except Exception:  # noqa: BLE001 — 圖表失敗不應讓整頁無法使用；不快取失敗
+            return None
+        if data is not None:
+            self._png_cache[key] = data
+            while len(self._png_cache) > PNG_CACHE_SIZE:
+                self._png_cache.popitem(last=False)
+        return data
+
+    def sections_png(self) -> bytes | None:
+        """2～6 分同比例銅管剖面（資料來自管規表，只畫一次）。
+
+回傳：
+    PNG bytes；沒有繪圖器時為 None。"""
+        if self.writers.sections_png is None:
+            return None
+        if "sections" not in self._cache:
+            entries = [(e.label, e.outer_diameter_in * 25.4, None if e.inner_diameter_in is None else e.inner_diameter_in * 25.4)
+                       for e in (catalog_entry(s) for s in SIZE_IDS)]
+            self._cache["sections"] = self.writers.sections_png(entries)
+        return self._cache["sections"]
 
     def export(self, session: PipingDesignSession, label: str = "") -> list[Path]:
         """匯出目前結果（矩陣 CSV、兩管剖面 CSV、結果 JSON、兩張 PNG）。

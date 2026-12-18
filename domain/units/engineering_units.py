@@ -235,3 +235,14 @@ def pa_to_bar(value: float) -> float:
 回傳：
     bar。"""
     return value / PA_PER_BAR
+
+
+def m2_to_in2(value: float) -> float:
+    """m² → in²。
+
+參數：
+    value: 面積（m²）。
+
+回傳：
+    in²。"""
+    return value / (M_PER_IN * M_PER_IN)
