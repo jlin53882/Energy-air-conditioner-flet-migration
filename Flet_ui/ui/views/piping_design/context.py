@@ -32,6 +32,7 @@ class PipingContext:
     form_dirty: set[str] = field(default_factory=set)
     selected_metric: str = "cop"
     pressure_unit: str = "auto"
+    open_sections: set[str] = field(default_factory=set)
     refresh_status: Callable[[], None] = lambda: None
 
     @property

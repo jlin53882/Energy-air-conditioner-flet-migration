@@ -437,3 +437,13 @@ def test_matrix_cells_carry_relative_shade_and_symbols(solved):
     assert all(c.shade is None for row in stale for c in row)
     oil = presentation.matrix_cells(solved.result, "oil_ratio", fmt)
     assert all(c.status in ("na", "invalid") for row in oil for c in row)  # 室內機在上：回油不適用
+
+
+def test_pressure_waterfall_is_cumulative_and_total_matches(solved):
+    fmt = presentation.Fmt()
+    line = solved.current_combination().suction
+    bars = presentation.pressure_waterfall(line, fmt)
+    assert [b.kind for b in bars] == ["friction", "elbow", "static", "total"]
+    assert all(0.0 <= b.start <= b.end <= 1.0 for b in bars)
+    assert bars[1].start == bars[0].end  # 彎頭接在直管摩擦之後
+    assert bars[3].value_text == fmt.pressure_difference(line.dp_total_pa, 2)

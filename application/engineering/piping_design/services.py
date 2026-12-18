@@ -28,7 +28,7 @@ from .presentation import status_of
 from .session import Freshness, JobState, PipingDesignSession
 
 CONVERGENCE_COUNTS = (50, 100, 200, 400)
-PLOT_VERSION = 3
+PLOT_VERSION = 4
 PNG_CACHE_SIZE = 24
 
 
@@ -39,7 +39,7 @@ class Writers:
     matrix_csv: Callable[[StudyResult, Path], Path]
     profile_csv: Callable[[Any, Path], Path]
     result_json: Callable[[StudyResult, str, str, Path], Path]
-    profile_png: Callable[[Any, Path, str], Path]
+    profile_png: Callable[..., Path]
     chart_png: Callable[[Any], bytes | None] | None = None
     sections_png: Callable[[list[tuple[str, float, float | None]]], bytes | None] | None = None
     sweep_csv: Callable[[Any, Path], Path] | None = None
@@ -250,18 +250,19 @@ class PipingServices:
         return rows
 
     # ----- 匯出 -----
-    def profile_png(self, line: Any, title: str, unit_label: str = "SI") -> bytes | None:
+    def profile_png(self, line: Any, title: str, unit_label: str = "SI", metric: str = "") -> bytes | None:
         """沿程圖 PNG（快取；鍵含曲線資料本身、管別、內徑、標題、單位與繪圖版本，容量有限）。
 
 參數：
     line: 管路結果。
     title: 圖標題。
     unit_label: 顯示單位標記（圖軸單位不同時不共用）。
+    metric: 單一指標（空字串＝壓力與流速兩軸圖）。
 
 回傳：
     PNG bytes；產生失敗時為 None（下次會重試）。"""
         key = (line.role, line.tube.size_id, line.tube.inner_diameter_m, hash(line.profile), title, unit_label,
-               PLOT_VERSION)
+               metric, PLOT_VERSION)
         cached = self._png_cache.get(key)
         if cached is not None:
             self._png_cache.move_to_end(key)
@@ -270,7 +271,7 @@ class PipingServices:
 
         try:
             with tempfile.TemporaryDirectory() as folder:
-                path = self.writers.profile_png(line, Path(folder) / "p.png", title)
+                path = self.writers.profile_png(line, Path(folder) / "p.png", title, metric)
                 data = path.read_bytes()
         except Exception:  # noqa: BLE001 — 圖表失敗不應讓整頁無法使用；不快取失敗，之後可重試
             return None

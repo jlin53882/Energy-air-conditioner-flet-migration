@@ -140,16 +140,64 @@ def write_result_json(study: StudyResult, liquid_id: str, suction_id: str, path:
     return path
 
 
-def write_profile_png(line: LineSolution, path: Path, title: str) -> Path:
-    """沿程壓力與流速圖（兩軸）。
+PROFILE_METRICS = {
+    "pressure": ("壓力（kPa abs）", lambda s: s.pressure_pa / 1000.0),
+    "margin": ("過冷／過熱度（K）", lambda s: s.margin_k),
+    "velocity": ("流速（m/s）", lambda s: s.velocity_m_s),
+    "temperature": ("溫度（°C）", lambda s: s.temperature_k - 273.15),
+}
+
+
+def _write_profile_metric(line: LineSolution, path: Path, title: str, metric: str) -> Path:
+    """沿程單一指標圖：區段底色與交接虛線；液管過冷度圖標出最低點與 0 K 閃蒸線。"""
+    import matplotlib.pyplot as plt
+
+    configure_fonts()
+    label, getter = PROFILE_METRICS[metric]
+    if metric == "margin":
+        label = "過冷度 SC（K）" if line.role == "liquid" else "過熱度 SH（K）"
+    fig, ax = plt.subplots(figsize=(8, 4.2), dpi=140)
+    x = [s.position_m for s in line.profile]
+    y = [getter(s) for s in line.profile]
+    ax.plot(x, y, color=SERIES[0], linewidth=2.0, marker="o", markersize=3)
+    first = line.profile[0].section if line.profile else ""
+    names = {"horizontal": "水平段", "vertical": "垂直段"}
+    start = 0
+    for index in range(1, len(line.profile) + 1):
+        if index == len(line.profile) or line.profile[index].section != line.profile[start].section:
+            left, right = x[start], x[min(index, len(x) - 1)]
+            if line.profile[start].section != first:
+                ax.axvspan(left, right, color="#EEF2F0", zorder=0)
+            ax.text((left + right) / 2, 1.0, names.get(line.profile[start].section, line.profile[start].section),
+                    transform=ax.get_xaxis_transform(), ha="center", va="top", fontsize=9, color=TEXT2)
+            if start:
+                ax.axvline(left, color=TEXT2, linestyle="--", linewidth=1.0)
+            start = index
+    if metric == "margin" and line.role == "liquid" and y:
+        low = min(range(len(y)), key=y.__getitem__)
+        ax.scatter([x[low]], [y[low]], s=60, color="#D6336C", zorder=5)
+        ax.annotate(f"最低 {y[low]:.2f} K", (x[low], y[low]), textcoords="offset points", xytext=(-8, 10), ha="right",
+                    color="#D6336C", fontsize=9)
+        ax.axhline(0.0, color="#C92A2A", linestyle="--", linewidth=1.0)
+        ax.text(x[0], 0.0, "0 K＝閃蒸", color="#C92A2A", fontsize=9, va="bottom")
+    _style(ax, title, "沿程位置（m）", label)
+    ax.tick_params(colors=TEXT)
+    return _save(fig, path)
+
+
+def write_profile_png(line: LineSolution, path: Path, title: str, metric: str = "") -> Path:
+    """沿程圖：``metric`` 為空時畫壓力與流速（兩軸，供匯出）；否則畫單一指標（供畫面切換）。
 
 參數：
     line: 管路結果。
     title: 圖標題。
     path: 輸出檔。
+    metric: ``pressure`` / ``margin`` / ``velocity`` / ``temperature``，空字串＝兩軸圖。
 
 回傳：
     輸出檔路徑。"""
+    if metric:
+        return _write_profile_metric(line, path, title, metric)
     import matplotlib.pyplot as plt
 
     configure_fonts()

@@ -767,3 +767,43 @@ def position_label(position: IndoorPosition) -> str:
 回傳：
     中文名稱。"""
     return "室內機在上（液管上升、吸氣管下降）" if position == IndoorPosition.ABOVE else "室內機在下（吸氣管上升）"
+
+
+@dataclass(frozen=True)
+class WaterfallBar:
+    """壓降瀑布的一條：``start``／``end`` 為 0～1 的相對位置（同一張圖共用刻度）。"""
+
+    label: str
+    note: str
+    start: float
+    end: float
+    value_text: str
+    kind: str  # friction / elbow / static / total
+
+
+def pressure_waterfall(line: LineSolution, fmt: Fmt) -> list[WaterfallBar]:
+    """壓降組成的累計瀑布（直管摩擦→彎頭→靜壓→總壓降；靜壓回升時往左退）。
+
+參數：
+    line: 管路結果。
+    fmt: 格式化器。
+
+回傳：
+    四條 WaterfallBar；位置已依整體最小與最大值換算成 0～1。"""
+    parts = [("直管摩擦", "", "friction", line.dp_friction_pa), ("彎頭等效長度", "", "elbow", line.dp_elbows_pa),
+             ("靜壓", "正＝壓力下降；負＝回升", "static", line.dp_elevation_pa)]
+    spans, running = [], 0.0
+    for _label, _note, _kind, value in parts:
+        spans.append((running, running + value))
+        running += value
+    spans.append((0.0, running))
+    low = min(0.0, *(min(a, b) for a, b in spans))
+    high = max(max(a, b) for a, b in spans)
+    scale = (high - low) or 1.0
+    bars = []
+    for (label, note, kind, value), (a, b) in zip(parts, spans):
+        bars.append(WaterfallBar(label, note, (min(a, b) - low) / scale, (max(a, b) - low) / scale,
+                                 fmt.pressure_difference(value, 2), kind))
+    bars.append(WaterfallBar("總壓降", "", (spans[3][0] - low) / scale, (spans[3][1] - low) / scale,
+                             fmt.pressure_difference(line.dp_total_pa, 2), "total"))
+    return bars

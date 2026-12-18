@@ -13,12 +13,12 @@ import flet as ft
 from application.engineering.piping_design import comparison, sweep
 from application.engineering.piping_design.presentation import OIL_REFERENCES, conditions_summary
 from application.engineering.piping_design.services import ExportBlockedError
-from domain.engineering.piping_design.common import SUCTION_ROLE, PipingDesignInputError, StudyCancelled
+from domain.engineering.piping_design.common import SUCTION_ROLE, IndoorPosition, PipingDesignInputError, StudyCancelled
 
 from ...theme import TOKENS
 from ..engineering.widgets import PagedTable, button, caption, chips, panel, text
 
-CHART_WIDTH, CHART_HEIGHT = 470, 294
+CHART_WIDTH, CHART_HEIGHT = 370, 231
 
 
 class SweepPanel:
@@ -163,7 +163,10 @@ class SweepPanel:
 
 回傳：
     控制項。"""
-        parts: list[ft.Control] = [self._fixed_summary(), self._inputs()]
+        position = self.ctx.session.conditions.indoor_position
+        hint = ("室內機在上時吸氣管往下流、沒有上升段，回油各欄都是「不適用」；到「冷凍循環模型」改成室內機在下才會評估回油。"
+                if position == IndoorPosition.ABOVE else "室內機在下：吸氣管第一段為上升段，回油欄依參考流速判定。")
+        parts: list[ft.Control] = [self._fixed_summary(), self._inputs(), caption(hint)]
         done, total = self.progress
         parts.append(ft.Row([
             button("執行掃描", self._start, icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True, disabled=self.running),
@@ -176,15 +179,22 @@ class SweepPanel:
             parts.append(text(self.error, color=TOKENS.error))
         if self.message:
             parts.append(caption(self.message))
-        if self.result is not None:
-            parts.extend(self._results())
-        return panel("敏感度掃描", *parts,
+        config = ft.Column(parts, spacing=TOKENS.spacing_sm)
+        if self.result is None:
+            body: ft.Control = ft.Column([config, panel("尚未掃描", caption(
+                "選好變因與範圍後按「執行掃描」。每點各自求解；單點無效只標示該點與原因。"))], spacing=TOKENS.spacing_md)
+        else:
+            body = ft.Row([ft.Container(config, expand=4), ft.Container(ft.Column(self._results(), spacing=TOKENS.spacing_sm), expand=8)],
+                          vertical_alignment=ft.CrossAxisAlignment.START, spacing=TOKENS.spacing_md)
+        return panel("敏感度掃描", body,
                      note="每點各自求解；單點無效只標示該點與原因、不連線、不當零值。理論模型結果，非實機驗證")
 
     def _results(self) -> list[ft.Control]:
         result, fmt = self.result, self.ctx.fmt
         images = []
-        for spec in comparison.sweep_charts(result, fmt):
+        has_riser = any(p.status == "valid" and p.oil_applicable for p in result.points)
+        specs = [s for s in comparison.sweep_charts(result, fmt) if has_riser or not s.key.startswith(("sw_vmin", "sw_oil", "sw_flow"))]
+        for spec in specs:
             png = self.ctx.services.chart_png(spec)
             images.append(caption("（圖表暫時無法產生）") if png is None else ft.Image(
                 src=base64.b64encode(png).decode("ascii"), width=CHART_WIDTH, height=CHART_HEIGHT, fit=ft.BoxFit.CONTAIN))
@@ -193,5 +203,10 @@ class SweepPanel:
                 else f"共 {len(result.points)} 點，全部可計算。")
         table = PagedTable(["點", "狀態", "原因", "COP", "ΔCOP（同熱力基準）", "液管總壓差", "吸氣管總壓差", "最低 SC @ 位置",
                             "回油（上升段）"], sweep.sweep_rows(result, fmt), [90, 90, 220, 80, 120, 110, 110, 170, 230])
-        return [caption(note + f"｜請求指紋 {result.fingerprint[:8]}"),
-                ft.Row(images, wrap=True, spacing=TOKENS.spacing_md, run_spacing=TOKENS.spacing_md), table]
+        out: list[ft.Control] = [caption(note + f"｜請求指紋 {result.fingerprint[:8]}"),
+                                 ft.Row(images, wrap=True, spacing=TOKENS.spacing_md, run_spacing=TOKENS.spacing_md)]
+        if not has_riser:
+            out.append(ft.Container(caption("回油三項全部「無上升段」（室內機在上，吸氣管往下流），不評估回油，也不畫空白座標圖。",
+                                            color=TOKENS.info), padding=TOKENS.spacing_sm, bgcolor=TOKENS.info_soft,
+                                    border_radius=ft.BorderRadius.all(TOKENS.radius_sm)))
+        return [*out, table]
