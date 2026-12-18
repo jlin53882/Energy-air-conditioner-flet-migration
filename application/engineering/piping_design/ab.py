@@ -274,3 +274,92 @@ def compare_chart_specs(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_re
                   tuple(g or ("不適用" if m and m.get("oil_ratio") is None else "") for g, m in zip(gaps, (ma, mb))),
                   (("100%", 100.0),), tag + "｜僅流速篩查"),
     ]
+
+
+# ----- 畫面用的分組比較表與長條資料（純排版資料；數值與上面的 compare_rows 同源）-----
+ROW_GROUPS = {
+    "cop": "性能", "capacity": "性能", "power": "性能", "flow": "性能",
+    "dp_liquid_friction": "液管", "dp_liquid_elev": "液管", "dp_liquid": "液管", "min_sc": "液管",
+    "dp_suction_friction": "吸氣管", "dp_suction_elev": "吸氣管", "dp_suction": "吸氣管", "velocity": "吸氣管",
+    "riser_vmin": "回油", "oil_flow": "回油", "oil_ratio": "回油",
+}
+GROUP_ORDER = ("性能", "液管", "吸氣管", "回油")
+
+
+@dataclass(frozen=True)
+class CompareRow:
+    """分組比較表的一列；``rel_share`` 是相對改變的 ±100% 置中差異條（-1～1，沒有時為 None）。"""
+
+    group: str
+    label: str
+    a: str
+    b: str
+    delta: str
+    rel: str
+    rel_share: float | None
+
+
+def compare_table(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: float = 7.62) -> list[CompareRow]:
+    """依「性能／液管／吸氣管／回油」分組的比較表；差異條不分好壞。"""
+    ma = _metrics(a, oil_ref) if a is not None else {}
+    mb = _metrics(b, oil_ref) if b is not None else {}
+    out = []
+    for (key, label, _fn, kind), row in zip(ROWS, compare_rows(a, b, fmt, oil_ref)):
+        va, vb = ma.get(key), mb.get(key)
+        share = None
+        if va is not None and vb is not None and va != 0 and kind != "pp":
+            share = max(-1.0, min(1.0, (vb - va) / abs(va)))
+        out.append(CompareRow(ROW_GROUPS[key], label, row[1], row[2], row[3], row[4], share))
+    return sorted(out, key=lambda r: GROUP_ORDER.index(r.group))  # 穩定排序：同組項目維持原順序
+
+
+def differing_pipes(a: CaseSlot | None, b: CaseSlot | None) -> tuple[bool, bool]:
+    """(液管管徑不同, 吸氣管管徑不同)；任一案是無管路基準或尚未保存時為 (False, False)。"""
+    if a is None or b is None or a.kind != "current" or b.kind != "current":
+        return False, False
+    return (a.selection.liquid_size_id != b.selection.liquid_size_id,
+            a.selection.suction_size_id != b.selection.suction_size_id)
+
+
+@dataclass(frozen=True)
+class BarEntry:
+    """比較長條的一條：``share`` 為 0～1（相對同一組最大絕對值）。"""
+
+    label: str
+    value_text: str
+    share: float
+
+
+@dataclass(frozen=True)
+class BarGroup:
+    """一組並排長條（A、B 兩案）；沒有可畫的值時 ``empty`` 為說明文字。"""
+
+    title: str
+    entries: tuple[BarEntry, ...]
+    empty: str = ""
+
+
+def compare_bars(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: float = 7.62) -> list[BarGroup]:
+    """四組簡單長條（COP、總壓差、液管最低過冷度、回油需求比例）；免算圖、深淺色模式一致。"""
+    if a is None or b is None:
+        return []
+    ma, mb = _metrics(a, oil_ref), _metrics(b, oil_ref)
+
+    def group(title: str, key: str, fn: str, empty: str) -> BarGroup:
+        pairs = [(name, m.get(key)) for name, m in (("A", ma), ("B", mb))]
+        if any(v is None for _n, v in pairs):
+            return BarGroup(title, (), empty)
+        top = max(abs(v) for _n, v in pairs) or 1.0
+        return BarGroup(title, tuple(BarEntry(n, _show(v, fn, fmt), abs(v) / top) for n, v in pairs))
+
+    oil_note = "兩案都不適用（沒有上升段），沒有可繪製的有效值。" if "dp_liquid" in ma and "dp_liquid" in mb else "其中一案沒有這一項。"
+    dp = []
+    if "dp_liquid" in ma and "dp_liquid" in mb:
+        top = max(abs(m[k]) for m in (ma, mb) for k in ("dp_liquid", "dp_suction")) or 1.0
+        for name, m in (("A", ma), ("B", mb)):
+            dp.append(BarEntry(f"{name} 液管", _show(m["dp_liquid"], "pressure_difference", fmt), abs(m["dp_liquid"]) / top))
+            dp.append(BarEntry(f"{name} 吸氣管", _show(m["dp_suction"], "pressure_difference", fmt), abs(m["dp_suction"]) / top))
+    return [group("COP", "cop", "number", "其中一案沒有 COP。"),
+            BarGroup("總壓差（帶號）", tuple(dp), "" if dp else "無管路基準沒有管路壓降。"),
+            group("液管最低過冷度", "min_sc", "delta_t", "無管路基準沒有液管。"),
+            group("回油需求比例", "oil_ratio", "percent_points", oil_note)]

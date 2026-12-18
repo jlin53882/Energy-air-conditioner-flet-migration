@@ -59,6 +59,31 @@ def document_name(name: str) -> str:
     return PREFIX + cleaned
 
 
+EXPORT_FILES = (("矩陣 CSV", "25 組管徑"), ("液管沿程 CSV", ""), ("吸氣管沿程 CSV", ""), ("結果 JSON", "輸入、管徑、摘要"),
+                ("液管沿程圖 PNG", ""), ("吸氣管沿程圖 PNG", ""))
+"""匯出會產生的檔案（名稱、說明），與 ``PipingServices.export`` 的輸出一致。"""
+
+
+def name_problem(name: str) -> str:
+    """案例名稱的即時檢查（供輸入欄顯示錯誤）；空字串表示可用。
+
+參數：
+    name: 使用者輸入。
+
+回傳：
+    錯誤說明或空字串。"""
+    text = name.strip()
+    if not text:
+        return "請輸入案例名稱"
+    if any(not (ch.isascii() and (ch.isalnum() or ch in "-_")) for ch in text):
+        return "案例名稱只能使用英數、底線與連字號"
+    if not any(ch.isalnum() for ch in text):
+        return "請至少輸入一個英文字母或數字"
+    if len(text) > MAX_NAME:
+        return f"案例名稱最多 {MAX_NAME} 個字元"
+    return ""
+
+
 def snapshot(session: PipingDesignSession, title: str) -> dict[str, Any]:
     """建立案例文件。
 

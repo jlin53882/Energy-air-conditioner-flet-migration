@@ -477,3 +477,22 @@ def test_verify_view_log_scale_history_matrix_and_summary():
     assert sum(1 for r in rows for c in r.cells if c is not None) + sum(len(r.extras) for r in rows) == len(HISTORICAL)
     total_row = next(r for r in rows if r.item == "總壓降")
     assert all(c is not None for c in total_row.cells)  # 教材／自行推算／純模型／混搭四欄齊全
+
+
+def test_case_name_check_and_ab_view_data(solved):
+    from application.engineering.piping_design import ab, cases
+
+    assert cases.name_problem("base-case_1") == ""
+    assert cases.name_problem("") and cases.name_problem("案例") and cases.name_problem("--") and cases.name_problem("a b")
+    assert len(cases.EXPORT_FILES) == 6
+    fmt = presentation.Fmt()
+    slot_a = ab.make_slot(solved, "A", "baseline")
+    slot_b = ab.make_slot(solved, "B")
+    table = ab.compare_table(slot_a, slot_b, fmt)
+    groups = [r.group for r in table]
+    assert groups == sorted(groups, key=ab.GROUP_ORDER.index) and len(set(groups)) == len(ab.GROUP_ORDER)
+    assert all(r.rel_share is None or -1.0 <= r.rel_share <= 1.0 for r in table)
+    assert ab.differing_pipes(slot_a, slot_b) == (False, False)  # 基準不算管徑差異
+    bars = {g.title: g for g in ab.compare_bars(slot_a, slot_b, fmt)}
+    assert bars["COP"].entries and bars["回油需求比例"].empty and bars["總壓差（帶號）"].empty
+    assert ab.compare_bars(None, slot_b, fmt) == []

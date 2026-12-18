@@ -5,15 +5,21 @@ from __future__ import annotations
 import flet as ft
 
 from application.engineering.piping_design.cases import (
-    CaseExistsError, CaseFormatError, compare_summaries, has_unsaved_changes, snapshot,
+    EXPORT_FILES, CaseExistsError, CaseFormatError, compare_summaries, document_name, has_unsaved_changes, name_problem, snapshot,
 )
 from application.engineering.piping_design.services import ExportBlockedError
 from application.engineering.piping_design.session import Freshness
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, button, caption, panel, text
+from ..engineering.widgets import PagedTable, button, caption, panel, safe_update, text
 from .context import PipingTab
 from .tab_ab import AbPanel
+
+
+def _tag(label: str, color: str) -> ft.Control:
+    return ft.Container(text(label, size=TOKENS.caption, color=color, weight=ft.FontWeight.W_600, selectable=False),
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=2), border=ft.Border.all(1, color),
+                        border_radius=ft.BorderRadius.all(10))
 
 
 class CaseTab(PipingTab):
@@ -31,20 +37,33 @@ class CaseTab(PipingTab):
 回傳：
     無。"""
         super().__init__(ctx)
-        self.name_field = ft.TextField(label="案例名稱（英數、底線、連字號）", dense=True, width=300, value="base-case")
+        self.name_field = ft.TextField(label="案例名稱（英數、底線、連字號）", dense=True, width=300, value="base-case",
+                                       on_change=self._on_name, on_submit=self._save)
+        self.save_button = button("儲存", self._save, icon=ft.Icons.SAVE_OUTLINED, primary=True)
+        self.loaded: str | None = None
         self.previous: dict | None = None
         self.last_files: list[str] = []
         self.message = ""
         self.pending_overwrite: str | None = None
         self.ab = AbPanel(ctx)
 
+    def _on_name(self, _event=None) -> None:
+        """即時檢查名稱：錯誤顯示在欄位下方，儲存鈕同步停用（不重建整頁）。"""
+        problem = name_problem(self.name_field.value or "")
+        self.name_field.error_text = problem or None
+        self.save_button.disabled = bool(problem)
+        safe_update(self.name_field)
+        safe_update(self.save_button)
+
     def _save(self, _event=None, overwrite: bool = False) -> None:
+        if name_problem(self.name_field.value or ""):
+            return
         self.pending_overwrite = None
         try:
             name = self.ctx.services.cases.save(self.ctx.session, self.name_field.value or "", overwrite=overwrite)
         except CaseExistsError as error:
             self.pending_overwrite = error.name
-            self.message = f"已有同名案例 {error.name}：請選擇覆蓋，或改用其他名稱另存。"
+            self.message = ""  # 覆蓋確認列已說明
         except (CaseFormatError, ValueError) as error:
             self.message = f"無法儲存：{error}"
         else:
@@ -60,13 +79,16 @@ class CaseTab(PipingTab):
             self.message = "已取消，沒有覆蓋。"
             self.ctx.refresh()
 
-        return ft.Row([text(f"覆蓋 {self.pending_overwrite}？舊內容將被取代。", color=TOKENS.warning),
-                       button("確認覆蓋", lambda _e: self._save(overwrite=True), icon=ft.Icons.WARNING_AMBER_ROUNDED),
-                       button("取消", cancel)], spacing=TOKENS.spacing_sm, wrap=True)
+        return ft.Container(ft.Column([
+            text(f"已有同名案例 {self.pending_overwrite}。覆蓋後舊內容會被取代。", size=TOKENS.caption, color=TOKENS.warning),
+            ft.Row([button("確認覆蓋", lambda _e: self._save(overwrite=True), icon=ft.Icons.WARNING_AMBER_ROUNDED),
+                    button("取消", cancel)], spacing=TOKENS.spacing_sm)], spacing=TOKENS.spacing_xs),
+            padding=TOKENS.spacing_sm, bgcolor=TOKENS.warning_soft, border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
 
     def _load(self, name: str) -> None:
         try:
             self.previous = self.ctx.services.cases.load(name, self.ctx.session)
+            self.loaded = name
         except (CaseFormatError, ValueError) as error:
             self.message = f"無法載入：{error}"
         else:
@@ -86,12 +108,40 @@ class CaseTab(PipingTab):
             self.message = f"已匯出 {len(files)} 個檔案（SI 單位，與畫面顯示單位無關）"
         self.ctx.refresh()
 
+    # ----- 儲存與載入、匯出（左右兩張卡）-----
     def _saved_list(self) -> ft.Control:
         names = self.ctx.services.cases.names()
         if not names:
-            return caption("（尚無已儲存案例）")
-        return ft.Column([ft.Row([text(n, size=TOKENS.caption), button("載入", lambda _e, x=n: self._load(x))])
-                          for n in names], spacing=TOKENS.spacing_xs)
+            return caption("還沒有儲存的案例。")
+        return ft.Column([ft.Row([text(n, size=TOKENS.caption),
+                                  *([_tag("已載入", TOKENS.primary)] if self.loaded == n else []),
+                                  button("載入", lambda _e, x=n: self._load(x))], spacing=TOKENS.spacing_sm,
+                                 vertical_alignment=ft.CrossAxisAlignment.CENTER) for n in names], spacing=TOKENS.spacing_xs)
+
+    def _save_card(self, status: str, status_color: str) -> ft.Control:
+        problem = name_problem(self.name_field.value or "")
+        self.name_field.error_text = problem or None
+        self.save_button.disabled = bool(problem)
+        hint = ("" if problem else f"文件名稱 {document_name(self.name_field.value or '')}；只存輸入、管徑與結果摘要，載入後需要重新計算。")
+        overwrite = self._overwrite_bar()
+        return panel("儲存與載入", ft.Row([_tag(status, status_color)]),
+                     ft.Row([self.name_field, self.save_button], wrap=True, spacing=TOKENS.spacing_sm,
+                            vertical_alignment=ft.CrossAxisAlignment.START),
+                     *([caption(hint)] if hint else []), *([overwrite] if overwrite is not None else []),
+                     *([text(self.message, size=TOKENS.caption, color=TOKENS.primary)] if self.message else []),
+                     caption("已儲存案例"), self._saved_list())
+
+    def _export_card(self, can_export: bool) -> ft.Control:
+        done = bool(self.last_files) and can_export
+        items = [ft.Row([text("✓" if done else "○", size=TOKENS.caption, color=TOKENS.success if done else TOKENS.text_muted,
+                              selectable=False), text(name, size=TOKENS.caption), *([caption(sub)] if sub else [])], spacing=6)
+                 for name, sub in EXPORT_FILES]
+        why = "只有最新結果可匯出。" if can_export else "結果過期、尚未計算或目前組合無效，已停用匯出。"
+        return panel("匯出", caption("一律 SI 單位，和畫面顯示單位無關"), *items,
+                     ft.Row([button(f"匯出 {len(EXPORT_FILES)} 個檔案", self._export, icon=ft.Icons.DOWNLOAD_OUTLINED,
+                                    primary=can_export, disabled=not can_export), caption(why if not done else "已匯出")],
+                            spacing=TOKENS.spacing_sm, wrap=True),
+                     *[caption(f) for f in self.last_files])
 
     def _comparison(self) -> ft.Control | None:
         session = self.ctx.session
@@ -114,21 +164,15 @@ class CaseTab(PipingTab):
         session = self.ctx.session
         can_export = session.freshness == Freshness.FRESH
         unsaved = has_unsaved_changes(session)
-        status = ("有未儲存的變更" if unsaved else "已與儲存內容一致") if session.saved_snapshot is not None else "尚未儲存"
-        files = [caption(f) for f in self.last_files]
+        if session.saved_snapshot is None:
+            status, color = "尚未儲存", TOKENS.text_muted
+        else:
+            status, color = ("有未儲存的變更", TOKENS.warning) if unsaved else ("已與儲存內容一致", TOKENS.success)
+        banner = self.stale_banner()
         comparison = self._comparison()
-        parts = [
-            panel("儲存與載入", self.name_field, ft.Row([button("儲存", self._save, icon=ft.Icons.SAVE_OUTLINED, primary=True)]),
-                  *([bar] if (bar := self._overwrite_bar()) is not None else []),
-                  caption(status), self._saved_list(),
-                  note="案例只存輸入、管徑與結果摘要；載入後需重新計算"),
-            panel("匯出", ft.Row([button("匯出 CSV／JSON／PNG", self._export, icon=ft.Icons.DOWNLOAD_OUTLINED, disabled=not can_export)]),
-                  caption("只有最新結果可匯出。" if can_export else "結果過期或尚未計算，已停用匯出。"), *files,
-                  note="矩陣 CSV、兩管沿程 CSV、結果 JSON 與兩張沿程圖；一律 SI 單位"),
-        ]
-        if comparison is not None:
-            parts.append(comparison)
-        parts.append(self.ab.render())
-        if self.message:
-            parts.insert(0, text(self.message, size=TOKENS.caption, color=TOKENS.primary))
+        parts: list[ft.Control] = [
+            *([banner] if banner else []),
+            ft.Row([ft.Container(self._save_card(status, color), expand=1), ft.Container(self._export_card(can_export), expand=1)],
+                   vertical_alignment=ft.CrossAxisAlignment.START, spacing=TOKENS.spacing_md),
+            *([comparison] if comparison is not None else []), self.ab.render()]
         return ft.Column(parts, spacing=TOKENS.spacing_md, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
