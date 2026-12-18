@@ -460,3 +460,20 @@ def test_manual_sections_cover_all_steps_and_textbook_diffs():
     assert low < 0.5 < high and point == 0.5 and not out
     assert guide.diff_marker(25.0)[3] is True  # 超出 ±10% 容差
     assert all(abs(r.model_diff) < guide.TEXTBOOK_TOLERANCE_PERCENT for r in guide.EX194_ROWS)
+
+
+def test_verify_view_log_scale_history_matrix_and_summary():
+    from application.engineering.piping_design import verify_view as vv
+    from application.engineering.piping_design.verification import HISTORICAL, Check
+
+    tol_at, err_at, ok = vv.log_marker(1e-10, 1e-5)
+    assert ok and err_at < tol_at and 0.0 <= err_at <= 1.0
+    assert vv.log_marker(1e-3, 1e-5)[2] is False and vv.log_marker(0.0, 1e-5)[1] == 0.0
+    checks = [Check("a", 1.0, 1.0 + 1e-12, 1e-9, "—"), Check("液管總壓降", 100.0, 100.0 + 1e-7, 2e-3, "Pa")]
+    passed, total, worst, orders = vv.check_summary(checks)
+    assert (passed, total) == (2, 2) and worst > 0 and orders >= 2
+    assert [vv.check_group(c) for c in checks] == ["循環", "管路"]
+    rows = vv.history_matrix()
+    assert sum(1 for r in rows for c in r.cells if c is not None) + sum(len(r.extras) for r in rows) == len(HISTORICAL)
+    total_row = next(r for r in rows if r.item == "總壓降")
+    assert all(c is not None for c in total_row.cells)  # 教材／自行推算／純模型／混搭四欄齊全
