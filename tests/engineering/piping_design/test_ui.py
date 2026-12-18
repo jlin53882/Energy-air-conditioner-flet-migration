@@ -215,3 +215,18 @@ def test_sweep_panel_runs_in_background_blocks_drafts_and_exports(view, tmp_path
     panel.texts = {"start": "abc", "stop": "20", "step": "10"}
     panel._start()
     assert "起點" in panel.error
+
+
+def test_manual_answers_are_kept_per_case_and_do_not_touch_the_study(view):
+    from application.engineering.piping_design.manual_guide import evaluate_answer, textbook_checks
+
+    manual = view.tabs.get("manual") or view._tab("manual")
+    manual.case = "ex194"
+    manual.answers.setdefault("ex194", {})[2] = "12.0"
+    check = textbook_checks("ex194")[2]
+    assert evaluate_answer(check, manual.answers["ex194"][2]).status == "pass"
+    before = view.session.conditions
+    manual.case = "ex192"
+    assert manual.answers.get("ex192", {}) == {}  # 另一案例沒有沿用答案
+    assert view.session.conditions is before
+    assert manual._checks() is not None

@@ -108,3 +108,104 @@ def textbook_steps(case: str) -> list[ManualStep]:
             ("物性核對", "P_sat、ρ", "", "131.6 vs 131.62 psia；78.8 vs 78.85 lb/ft³"),
         ]
     return [ManualStep(i + 1, t, f, sub, res, "教材與歷史驗算（頁碼待核對）") for i, (t, f, sub, res) in enumerate(rows)]
+
+
+# ----- 互動核對：使用者自己手算的答案 vs 領域層參考值（參考值不四捨五入、不被答案覆蓋）-----
+@dataclass(frozen=True)
+class ManualCheck:
+    """一個可填答案的核對項（答案一律用此處標明的單位；參考值為未四捨五入的 SI 換算值）。"""
+
+    step: int
+    label: str
+    unit: str
+    reference: float
+    tolerance_rel: float
+    """通過的相對容差（R32 鎖定案例為 1%，屬提案值；教材案例 ±10%，沿用既有推導規則）。"""
+    source: str
+
+
+@dataclass(frozen=True)
+class AnswerCheck:
+    """核對結果。``status``：empty／invalid／pass／fail。"""
+
+    status: str
+    message: str
+    absolute_error: float | None = None
+    relative_error: float | None = None
+
+
+def evaluate_answer(check: ManualCheck, text: str) -> AnswerCheck:
+    """比較使用者答案與參考值。
+
+零參考值不做相對誤差（不除以零）；非數值、非有限值不算通過；空白不算通過也不算失敗。
+
+參數：
+    check: 核對項。
+    text: 使用者輸入。
+
+回傳：
+    AnswerCheck。"""
+    import math
+
+    if not text.strip():
+        return AnswerCheck("empty", "尚未填寫")
+    try:
+        value = float(text)
+    except ValueError:
+        return AnswerCheck("invalid", "請輸入數值（不要含單位）")
+    if not math.isfinite(value):
+        return AnswerCheck("invalid", "請輸入有限數值")
+    absolute = abs(value - check.reference)
+    relative = None if check.reference == 0 else absolute / abs(check.reference)
+    allowed = check.tolerance_rel * abs(check.reference)
+    passed = absolute <= allowed if check.reference != 0 else absolute == 0
+    rel_text = "—（參考值為 0，不計相對誤差）" if relative is None else f"{relative * 100.0:.3f}%"
+    return AnswerCheck("pass" if passed else "fail",
+                       f"絕對誤差 {absolute:.4g} {check.unit}；相對誤差 {rel_text}；容差 ±{check.tolerance_rel * 100:.1f}%",
+                       absolute, relative)
+
+
+def r32_checks(study: StudyResult) -> list[ManualCheck]:
+    """R32 鎖定案例的可填核對項（參考值取自求解結果）。
+
+參數：
+    study: 以鎖定條件計算的結果。
+
+回傳：
+    核對項；鎖定組合無效時為空清單。"""
+    combo = study.combination(LOCKED_SELECTION.liquid_size_id, LOCKED_SELECTION.suction_size_id)
+    if not isinstance(combo, ValidCombination):
+        return []
+    b, s, perf = study.boundary, combo.cycle.states, combo.cycle.performance
+    liq, suc = combo.liquid, combo.suction
+    tol = 0.01
+    return [
+        ManualCheck(1, "蒸發壓力 P_e（絕對）", "kPa", b.evaporating_pressure_pa / 1000.0, tol, "CoolProp R32"),
+        ManualCheck(1, "冷凝壓力 P_c（絕對）", "kPa", b.condensing_pressure_pa / 1000.0, tol, "CoolProp R32"),
+        ManualCheck(2, "狀態 4 比焓 h₄", "kJ/kg", b.state4.enthalpy_j_kg / 1000.0, tol, "CoolProp R32"),
+        ManualCheck(3, "狀態 8 比焓 h₈", "kJ/kg", b.state8.enthalpy_j_kg / 1000.0, tol, "CoolProp R32"),
+        ManualCheck(5, "狀態 5 比焓 h₅", "kJ/kg", b.h5_j_kg / 1000.0, tol, "能量平衡"),
+        ManualCheck(7, "質量流率 ṁ", "g/s", perf.mass_flow_kg_s * 1000.0, tol, "能量平衡"),
+        ManualCheck(9, "液管總壓差（P_in − P_out）", "kPa", liq.dp_total_pa / 1000.0, 0.05, "Darcy–Weisbach 逐段累加"),
+        ManualCheck(10, "液管最低過冷度", "K", liq.min_margin_k, 0.05, "CoolProp R32"),
+        ManualCheck(12, "吸氣管總壓差（P_in − P_out）", "kPa", suc.dp_total_pa / 1000.0, 0.05, "Darcy–Weisbach 逐段累加"),
+        ManualCheck(14, "狀態 2 比焓 h₂", "kJ/kg", s["2"].enthalpy_j_kg / 1000.0, tol, "s₂ = s₁"),
+        ManualCheck(15, "COP", "—", perf.cop, tol, "能量平衡"),
+    ]
+
+
+def textbook_checks(case: str) -> list[ManualCheck]:
+    """教材範例的可填核對項（參考值為教材印刷值，容差沿用既有 ±10% 推導；頁碼待核對）。
+
+參數：
+    case: ``ex192`` 或 ``ex194``。
+
+回傳：
+    核對項。"""
+    source = "教材印刷值（頁碼待核對）"
+    if case == "ex192":
+        return [ManualCheck(1, "單位壓降", "psi/100 ft", 0.9, 0.10, source),
+                ManualCheck(2, "流速", "ft/min", 1850.0, 0.10, source),
+                ManualCheck(3, "質量流率", "lb/min/RT", 3.3, 0.10, source)]
+    return [ManualCheck(1, "摩擦壓降", "psi", 1.00, 0.10, source), ManualCheck(2, "靜壓", "psi", 11.0, 0.10, source),
+            ManualCheck(3, "總壓降", "psi", 12.0, 0.10, source), ManualCheck(4, "最低過冷度", "°F", 7.0, 0.10, source)]

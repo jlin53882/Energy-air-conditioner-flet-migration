@@ -306,3 +306,22 @@ def test_state_rows_have_entropy_quality_and_defined_margins_only(solved):
 def test_conditions_summary_describes_the_result_not_the_form(solved):
     text = presentation.conditions_summary(solved.result.conditions, "acr_3_8", "acr_1_2", presentation.Fmt())
     assert "L 15.00 m" in text and "3 分" in text and "4 分" in text
+
+
+def test_manual_answer_check_rules(solved):
+    from application.engineering.piping_design import manual_guide
+
+    checks = manual_guide.r32_checks(solved.result)  # solved 即鎖定案例
+    assert checks
+    ref = checks[0]
+    assert manual_guide.evaluate_answer(ref, "").status == "empty"
+    assert manual_guide.evaluate_answer(ref, "abc").status == "invalid"
+    assert manual_guide.evaluate_answer(ref, "nan").status == "invalid"
+    assert manual_guide.evaluate_answer(ref, str(ref.reference)).status == "pass"
+    assert manual_guide.evaluate_answer(ref, str(ref.reference * 1.05)).status == "fail"
+    zero = manual_guide.ManualCheck(1, "x", "u", 0.0, 0.01, "s")
+    result = manual_guide.evaluate_answer(zero, "0.0001")
+    assert result.status == "fail" and result.relative_error is None  # 不除以零
+    assert manual_guide.evaluate_answer(zero, "0").status == "pass"
+    assert {c.step for c in manual_guide.textbook_checks("ex194")} == {1, 2, 3, 4}
+

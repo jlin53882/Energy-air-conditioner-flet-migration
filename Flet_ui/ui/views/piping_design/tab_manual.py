@@ -5,7 +5,7 @@ from __future__ import annotations
 import flet as ft
 
 from application.engineering.piping_design.manual_guide import (
-    CASE_LABELS, LOCKED_SELECTION, r32_steps, textbook_steps,
+    CASE_LABELS, LOCKED_SELECTION, evaluate_answer, r32_checks, r32_steps, textbook_checks, textbook_steps,
 )
 from application.engineering.piping_design.presentation import size_label
 
@@ -32,6 +32,9 @@ class ManualTab(PipingTab):
         self.case = "r32"
         self.loading = False
         self.failed: str | None = None
+        self.answers: dict[str, dict[int, str]] = {}
+        """每個案例各自保存使用者答案（切換案例不會把 A 的答案拿去核對 B）。"""
+        self.revealed: set[tuple[str, int]] = set()
 
     def _pick(self, case: str) -> None:
         self.case = case
@@ -66,6 +69,43 @@ class ManualTab(PipingTab):
         return panel(CASE_LABELS[self.case], caption(note), PagedTable(
             ["步", "項目", "公式", "代入", "結果", "依據"], rows, [34, 150, 250, 190, 380, 170], page_size=20))
 
+    def _checks(self) -> ft.Control | None:
+        if self.case == "r32":
+            if self.ctx.services._locked is None:
+                return None
+            checks = r32_checks(self.ctx.services.locked_study())
+        else:
+            checks = textbook_checks(self.case)
+        if not checks:
+            return None
+        answers = self.answers.setdefault(self.case, {})
+        rows: list[ft.Control] = []
+        for index, check in enumerate(checks):
+            reveal_key = (self.case, index)
+            shown = reveal_key in self.revealed
+            result = evaluate_answer(check, answers.get(index, ""))
+            color = {"pass": TOKENS.success, "fail": TOKENS.error, "invalid": TOKENS.warning}.get(result.status, TOKENS.text_muted)
+            label = {"pass": "接近參考值", "fail": "超出容差", "invalid": "輸入無效", "empty": "尚未填寫"}[result.status]
+
+            def reveal(_e, k=reveal_key) -> None:
+                self.revealed.symmetric_difference_update({k})
+                self.ctx.refresh()
+
+            rows.append(ft.Row([
+                text(f"步驟 {check.step}", size=TOKENS.caption),
+                ft.TextField(label=f"{check.label}（{check.unit}）", value=answers.get(index, ""), dense=True, width=260,
+                             on_change=lambda e, i=index: self.answers[self.case].__setitem__(i, e.control.value),
+                             on_submit=lambda _e: self.ctx.refresh()),
+                text(label, size=TOKENS.caption, color=color, weight=ft.FontWeight.W_600),
+                caption(result.message if result.status in ("pass", "fail") else ""),
+                ft.TextButton("隱藏答案" if shown else "揭示答案", on_click=reveal),
+                caption(f"參考值 {check.reference:.6g} {check.unit}（{check.source}）" if shown else ""),
+            ], wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=TOKENS.spacing_sm))
+        rows.append(ft.Row([ft.TextButton("核對全部答案", on_click=lambda _e: self.ctx.refresh())]))
+        return panel("我的手算核對", *rows,
+                     note="填入自己手算的答案（單位如欄位所示），按 Enter 或「核對全部答案」比較。參考值不隨答案改變、不覆蓋目前工況；"
+                          "上方「代入」欄只是軟體計算追溯，不等於獨立手算驗證。「接近參考值」不代表實機正確。")
+
     def render(self) -> ft.Control:
         """建立內容。
 
@@ -73,5 +113,6 @@ class ManualTab(PipingTab):
     控制項。"""
         selector = chips(tuple(CASE_LABELS.items()), self.case, self._pick)
         failure = [text(f"鎖定案例計算失敗：{self.failed}", color=TOKENS.error)] if self.failed else []
-        return ft.Column([selector, *failure, self._steps()], spacing=TOKENS.spacing_md,
+        checks = self._checks()
+        return ft.Column([selector, *failure, self._steps(), *([checks] if checks is not None else [])], spacing=TOKENS.spacing_md,
                          horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
