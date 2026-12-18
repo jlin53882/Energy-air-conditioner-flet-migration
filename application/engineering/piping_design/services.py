@@ -18,6 +18,8 @@ from domain.engineering.piping_design.properties import FluidModel, PipingProper
 from domain.engineering.piping_design.results import LineSolution, ValidCombination
 from domain.engineering.piping_design.study import StudyResult, combine, solve_line, solve_study
 
+from application.engineering.formula_image import FormulaImageService
+
 from . import manual_guide, verification
 from .cases import CaseStore
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
@@ -145,7 +147,7 @@ class PipingServices:
     """管路設計應用服務。"""
 
     def __init__(self, provider: PipingPropertyProvider, props: verification.Props, cases: CaseStore,
-                 writers: Writers, output_root: Path) -> None:
+                 writers: Writers, output_root: Path, formulas: FormulaImageService | None = None) -> None:
         """建立。
 
 參數：
@@ -154,9 +156,11 @@ class PipingServices:
     cases: 案例儲存。
     writers: 匯出函式。
     output_root: 匯出根目錄。
+    formulas: 公式圖服務（None 時公式一律顯示文字）。
 
 回傳：
     無。"""
+        self.formulas = formulas or FormulaImageService(None)
         self.provider = provider
         self.props = props
         self.cases = cases

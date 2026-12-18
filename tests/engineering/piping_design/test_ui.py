@@ -264,3 +264,19 @@ def test_ab_panel_saves_frozen_slots_and_exports(view):
     case.ab._export()
     assert case.ab.message.startswith("已匯出")
     assert case.render() is not None
+
+
+def test_manual_tab_shows_formula_images_or_text_fallback(view):
+    from Flet_ui.ui.views.engineering.formula_view import formula_view
+    from application.engineering.formula_image import FormulaImageService, FormulaItem
+    import flet as ft
+
+    item = FormulaItem("t", r"x = y", "x = y")
+    ok = formula_view(item, FormulaImageService(type("P", (), {"image": lambda s, l, st: b"\x89PNG\r\n\x1a\n" + b"\0" * 8
+                                                              + (10).to_bytes(4, "big") + (20).to_bytes(4, "big") + b"\0" * 20})()))
+    image = ok.controls[0]
+    assert isinstance(image, ft.Image) and (image.width, image.height) == (6, 13)  # 原尺寸：像素 × 96/dpi，不依欄寬縮放
+    assert isinstance(formula_view(item, FormulaImageService(None)), ft.Text)  # 畫不出來 → 文字
+    view.select("manual")
+    table = view._tab("manual")._steps()
+    assert table is not None

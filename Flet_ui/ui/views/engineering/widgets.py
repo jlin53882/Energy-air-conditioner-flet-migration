@@ -106,7 +106,7 @@ def button(label: str, on_click: Callable[[Any], None], *, icon: ft.IconData | N
 class PagedTable(ft.Column):
     """分頁表格：一次只建立一頁的列（大型表格按需載入）。"""
 
-    def __init__(self, headers: Sequence[str], rows: Sequence[Sequence[str]], widths: Sequence[int] | None = None, *,
+    def __init__(self, headers: Sequence[str], rows: Sequence[Sequence[str | ft.Control]], widths: Sequence[int] | None = None, *,
                  page_size: int = PAGE_SIZE, on_select: Callable[[int], None] | None = None,
                  row_colors: Sequence[str | None] | None = None) -> None:
         """建立。
@@ -137,9 +137,10 @@ class PagedTable(ft.Column):
             整數。"""
         return max(1, -(-len(self.rows) // self.page_size))
 
-    def _line(self, cells: Sequence[str], *, bold: bool = False, color: str | None = None) -> ft.Row:
+    def _line(self, cells: Sequence[str | ft.Control], *, bold: bool = False, color: str | None = None) -> ft.Row:
         """一列。"""
-        return ft.Row([ft.Container(text(c, size=TOKENS.caption, weight=ft.FontWeight.W_600 if bold else None, color=color,
+        return ft.Row([ft.Container(c if isinstance(c, ft.Control) else
+                                    text(c, size=TOKENS.caption, weight=ft.FontWeight.W_600 if bold else None, color=color,
                                          selectable=self.on_select is None), width=w)
                        for c, w in zip(cells, self.widths)], spacing=6, vertical_alignment=ft.CrossAxisAlignment.START)
 

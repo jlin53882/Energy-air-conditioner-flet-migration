@@ -7,9 +7,11 @@ import flet as ft
 from application.engineering.piping_design.manual_guide import (
     CASE_LABELS, LOCKED_SELECTION, evaluate_answer, r32_checks, r32_steps, textbook_checks, textbook_steps,
 )
+from application.engineering.piping_design.manual_formulas import formula_for
 from application.engineering.piping_design.presentation import size_label
 
 from ...theme import TOKENS
+from ..engineering.formula_view import formula_view
 from ..engineering.widgets import PagedTable, caption, chips, panel, text
 from .context import PipingTab
 
@@ -65,9 +67,11 @@ class ManualTab(PipingTab):
         else:
             steps = textbook_steps(self.case)
             note = "教材範例的數值為歷史驗算記錄，不是以目前輸入重算；頁碼待核對。"
-        rows = [[str(s.number), s.title, s.formula, s.substitution, s.result, s.source] for s in steps]
+        formulas, case = self.ctx.services.formulas, self.case
+        rows = [[str(s.number), s.title, formula_view(formula_for(case, s.number, s.formula), formulas), s.substitution,
+                 s.result, s.source] for s in steps]
         return panel(CASE_LABELS[self.case], caption(note), PagedTable(
-            ["步", "項目", "公式", "代入", "結果", "依據"], rows, [34, 150, 250, 190, 380, 170], page_size=20))
+            ["步", "項目", "公式", "代入", "結果", "依據"], rows, [34, 150, 420, 190, 380, 170], page_size=20))
 
     def _checks(self) -> ft.Control | None:
         if self.case == "r32":

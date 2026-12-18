@@ -19,6 +19,8 @@ def build_piping_design(store: Any, output_root: Path | None = None) -> tuple[An
     (PipingDesignSession, PipingServices)。"""
     from CoolProp.CoolProp import PropsSI
 
+    from .formula_service import formula_service
+
     from application.engineering.piping_design.cases import CaseStore
     from application.engineering.piping_design.services import PipingServices, Writers
     from application.engineering.piping_design.session import PipingDesignSession
@@ -31,5 +33,6 @@ def build_piping_design(store: Any, output_root: Path | None = None) -> tuple[An
     writers = Writers(exports.write_matrix_csv, exports.write_profile_csv, exports.write_result_json, exports.write_profile_png,
                       charts.render_chart, charts.render_sections, exports.write_sweep_csv,
                       charts.render_diagram, exports.write_table_csv)
-    services = PipingServices(provider, PropsSI, CaseStore(store), writers, output_root or REPO_ROOT / "outputs" / "piping_design")
+    services = PipingServices(provider, PropsSI, CaseStore(store), writers, output_root or REPO_ROOT / "outputs" / "piping_design",
+                             formula_service())
     return PipingDesignSession(provider), services
