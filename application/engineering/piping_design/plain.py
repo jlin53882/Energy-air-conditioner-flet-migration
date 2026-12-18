@@ -14,9 +14,11 @@ def plain_number(value: float, sig: int = 4) -> str:
     if value == 0 or not math.isfinite(value):
         return "0" if value == 0 else str(value)
     magnitude = math.floor(math.log10(abs(value)))
-    text = f"{value:.{min(40, max(0, sig - 1 - magnitude))}f}"
-    if float(text) == 0:  # 小於 1e-40 這類極小值：改用十進位展開，不要顯示成 0／-0
+    decimals = max(0, sig - 1 - magnitude)
+    if decimals > 40:  # 極小值（< 1e-37 左右）：改用十進位展開，保留有效位數，不要顯示成 0／-0 或失真
         text = format(Decimal(f"{value:.{sig - 1}e}"), "f")
+    else:
+        text = f"{value:.{decimals}f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 

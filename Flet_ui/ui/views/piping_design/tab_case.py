@@ -95,6 +95,7 @@ class CaseTab(PipingTab):
         else:
             self.message = f"已載入 {name}；輸入已還原，結果需要重新計算。"
             self.ctx.form_dirty.clear()
+            self.ctx.notify(self.message)  # 同步全域狀態列（否則舊的「計算中」會一直留著）
         self.ctx.refresh()
 
     def _export(self, _event=None) -> None:
