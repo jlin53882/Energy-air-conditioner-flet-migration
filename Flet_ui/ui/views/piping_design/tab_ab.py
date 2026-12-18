@@ -8,6 +8,7 @@ from application.engineering.piping_design import ab
 from application.engineering.piping_design.presentation import OIL_REFERENCES, size_label
 from application.engineering.piping_design.services import ExportBlockedError
 
+from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .kit import W5, box, button, callout, card, hint, rich, seg, txt
 from .kit_table import Col, table
@@ -172,7 +173,7 @@ class AbPanel:
             ft.Row([self._slot_card("A"), txt("vs", ds.TABLE, C.mu), self._slot_card("B")], spacing=12,
                    vertical_alignment=ft.CrossAxisAlignment.START),
             ft.Container(ft.Row([hint("回油參考流速（兩案共用）"),
-                                 seg(tuple((f"{v:g}", OIL_LABELS.get(v, label)) for v, label in OIL_REFERENCES), f"{self.oil_ref:g}", pick_ref, small=True)],
+                                 seg(tuple((plain_number(v, 6), OIL_LABELS.get(v, label)) for v, label in OIL_REFERENCES), plain_number(self.oil_ref, 6), pick_ref, small=True)],
                                 spacing=10, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER), margin=ft.Margin.only(top=10))]
         bar = self._hint_bar(a, b)
         if bar is not None:

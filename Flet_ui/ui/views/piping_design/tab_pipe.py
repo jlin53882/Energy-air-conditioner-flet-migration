@@ -12,6 +12,7 @@ from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
 from domain.engineering.piping_design.inputs import IndoorPosition, PipeSelection
 from domain.engineering.piping_design.results import ValidCombination
 
+from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .context import PipingTab
 from .kit import W5, border, box, button, callout, card, hint, seg, tag, txt
@@ -19,8 +20,13 @@ from .spec import C
 from .tab_pipe_charts import ChartsSection
 from .units import compact_size, split_unit
 
-CELL_H, LABEL_W, INVALID_W, HEAD_H, GAP = 48, 76, 30, 34, 4
+CELL_H, LABEL_W, INVALID_W, HEAD_H, GAP, SIDE_W = 48, 112, 30, 34, 4, 22
 GOOD, BAD = "oil_ok", "oil_below"
+
+
+def _pair(liquid_id: str, suction_id: str) -> str:
+    """「液管 X（細）／吸氣管 Y（粗）」：矩陣的列是液管、欄是吸氣管，容易看反，所以文字一律標出哪條是細管、哪條是粗管。"""
+    return f"液管 {_name(liquid_id)}（細）／吸氣管 {_name(suction_id)}（粗）"
 
 
 def _mix(shade: float) -> str:
@@ -88,7 +94,7 @@ class PipeTab(PipingTab):
         combo = session.current_combination()
         c = session.conditions
         above = c.indoor_position == IndoorPosition.ABOVE
-        title = f"目前組合：液管 {_name(session.selection.liquid_size_id)}／吸氣管 {_name(session.selection.suction_size_id)}"
+        title = "目前組合：" + _pair(session.selection.liquid_size_id, session.selection.suction_size_id)
         items: list[ft.Control] = [txt(title, ds.BODY, C.ink, W5)]
 
         def item(label: str, value: str, tail: str = "") -> ft.Control:
@@ -128,8 +134,8 @@ class PipeTab(PipingTab):
                 self.charts.oil_ref = float(value)
                 self.ctx.refresh()
 
-            out.append(ft.Row([group("回油參考流速", seg(tuple((f"{v:g}", label) for v, label in OIL_REFERENCES),
-                                                          f"{self.charts.oil_ref:g}", pick_ref, small=True))]))
+            out.append(ft.Row([group("回油參考流速", seg(tuple((plain_number(v, 6), label) for v, label in OIL_REFERENCES),
+                                                          plain_number(self.charts.oil_ref, 6), pick_ref, small=True))]))
         return ft.Column(out, spacing=8, tight=True)
 
     @staticmethod
@@ -158,8 +164,18 @@ class PipeTab(PipingTab):
             layers.append(ft.Container(txt(cell.symbol, 11, C.ok if cell.symbol == "✓" else C.wa, selectable=False), right=4, top=2))
         edge = C.lo if previewed else C.ink if current else ft.Colors.TRANSPARENT
         return ft.Container(ft.Stack(layers, expand=True), height=CELL_H, bgcolor=bg, border_radius=ft.BorderRadius.all(6),
-                            border=border(edge, 2 if previewed or current else 1), tooltip=cell.detail or None,
+                            border=border(edge, 2 if previewed or current else 1), tooltip=_pair(cell.liquid_id, cell.suction_id) + (f"\n{cell.detail}" if cell.detail else ""),
                             on_click=lambda _e, a=cell.liquid_id, b=cell.suction_id: self._select(a, b))
+
+    @staticmethod
+    def _side_label() -> ft.Control:
+        """列標題左側的「液管（細管）」直排字（與列對齊：跳過欄標題那一列）。"""
+        chars = [txt(ch, 12, C.ink2, W5, selectable=False) for ch in "液管（細管）"]
+        span = CELL_H * len(SIZE_IDS) + GAP * (len(SIZE_IDS) - 1)
+        return ft.Column([ft.Container(height=HEAD_H + GAP),
+                          ft.Container(ft.Column(chars, spacing=1, tight=True, alignment=ft.MainAxisAlignment.CENTER,
+                                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER), height=span, width=SIDE_W,
+                                       alignment=ft.Alignment.CENTER)], spacing=0, tight=True)
 
     def _matrix(self) -> ft.Control:
         session, fmt = self.ctx.session, self.ctx.fmt
@@ -173,7 +189,8 @@ class PipeTab(PipingTab):
                                           horizontal_alignment=ft.CrossAxisAlignment.CENTER), height=HEAD_H, alignment=ft.Alignment.CENTER)
 
         columns: list[ft.Control] = [ft.Column([
-            ft.Container(hint("液管＼吸氣管"), height=HEAD_H, alignment=ft.Alignment.CENTER_LEFT),
+            ft.Container(ft.Column([txt("↓ 液管（細管）", 11, C.mu, no_wrap=True), txt("吸氣管（粗管）→", 11, C.mu, no_wrap=True)], spacing=0, tight=True), height=HEAD_H,
+                         alignment=ft.Alignment.CENTER_LEFT),
             *[ft.Container(ft.Column([txt(catalog_entry(sid).label, 12, C.ink2), txt(catalog_entry(sid).nominal_label, 12, C.mu)],
                                      spacing=0, tight=True, alignment=ft.MainAxisAlignment.CENTER), height=CELL_H)
               for sid in SIZE_IDS]], spacing=GAP, tight=True, width=LABEL_W)]
@@ -188,7 +205,7 @@ class PipeTab(PipingTab):
                                               horizontal_alignment=ft.CrossAxisAlignment.CENTER), height=span, bgcolor=C.ers,
                                     alignment=ft.Alignment.CENTER, border_radius=ft.BorderRadius.all(6),
                                     border=border(C.lo if picked else ft.Colors.TRANSPARENT, 2 if picked else 1),
-                                    tooltip=cells[0].detail,
+                                    tooltip=f"吸氣管 {_name(suction_id)}（粗）整欄物理無效\n{cells[0].detail}",
                                     on_click=lambda _e, a=cells[0].liquid_id, b=suction_id: self._select(a, b))
                 columns.append(ft.Column([head(suction_id), body], spacing=GAP, tight=True, width=INVALID_W))
                 continue
@@ -207,7 +224,10 @@ class PipeTab(PipingTab):
                                                               else "回油三項只看吸氣上升段；不適用的格子不是 0，也不是回油失敗。", 13, C.lo)),
                                       margin=ft.Margin.only(bottom=10)))
         return card("25 組管徑矩陣", ft.Container(self._metric_groups(), margin=ft.Margin.only(bottom=10)), *extra,
-                    ft.Row(columns, spacing=GAP, vertical_alignment=ft.CrossAxisAlignment.START),
+                    ft.Row([ft.Container(width=SIDE_W + LABEL_W + GAP),
+                            ft.Container(txt("吸氣管（粗管）", 12, C.ink2, W5), expand=True, alignment=ft.Alignment.CENTER)], spacing=0),
+                    ft.Row([self._side_label(), ft.Row(columns, spacing=GAP, vertical_alignment=ft.CrossAxisAlignment.START, expand=True)],
+                           spacing=GAP, vertical_alignment=ft.CrossAxisAlignment.START),
                     ft.Container(ft.Row(legend_items, spacing=6, run_spacing=6, wrap=True), margin=ft.Margin.only(top=10)),
                     sub="列＝液管、欄＝吸氣管。同一吸氣管欄的 COP 相同（液管不影響 COP，是模型特性）。")
 
@@ -219,7 +239,7 @@ class PipeTab(PipingTab):
                 ("液管壓差", fmt.pressure_difference(combo.liquid.dp_total_pa, 2), True),
                 ("吸氣管壓差", fmt.pressure_difference(combo.suction.dp_total_pa, 2), True),
                 ("液管最低 SC", f"{fmt.delta_t(combo.liquid.min_margin_k)} @ {fmt.length(combo.liquid.min_margin_position_m)}", True),
-                (f"回油需求比例（{ref:g} m/s）", ratio, ratio != "不適用")]
+                (f"回油需求比例（{plain_number(ref, 6)} m/s）", ratio, ratio != "不適用")]
         return ft.Column([ft.Row([txt(k, ds.TABLE, C.mu), ft.Container(txt(v, ds.TABLE, C.ink, mono=mono), expand=True,
                                                                         alignment=ft.Alignment.CENTER_RIGHT)], spacing=12)
                           for k, v, mono in rows], spacing=4, tight=True)
@@ -229,14 +249,14 @@ class PipeTab(PipingTab):
         current, preview = session.current_combination(), self._valid_preview()
         heading = lambda text: ft.Container(txt(text, 14, C.ink, W5), margin=ft.Margin.only(bottom=6))  # noqa: E731
         if preview is None:
-            body: list[ft.Control] = [heading(f"液管 {_name(session.selection.liquid_size_id)}／吸氣管 {_name(session.selection.suction_size_id)}")]
+            body: list[ft.Control] = [heading(_pair(session.selection.liquid_size_id, session.selection.suction_size_id))]
             body.append(ft.Container(self._facts(current), margin=ft.Margin.symmetric(vertical=8)) if isinstance(current, ValidCombination)
                         else hint("目前組合無效，沒有 COP、功與下游狀態。"))
             body.append(hint("點矩陣任一格先預覽，按「套用此組合」才會改變目前組合，其他分頁跟著更新。"))
             return card("目前組合", *body, right=tag("已套用", "pr"))
         liquid_id, suction_id = preview
         combo = session.result.combination(liquid_id, suction_id)
-        title = heading(f"液管 {_name(liquid_id)}／吸氣管 {_name(suction_id)}")
+        title = heading(_pair(liquid_id, suction_id))
         if not isinstance(combo, ValidCombination):
             return card("候選預覽", title,
                         ft.Container(callout("er", "×", txt(failure_message(combo, self.ctx.fmt), 13, C.er)), margin=ft.Margin.symmetric(vertical=8)),

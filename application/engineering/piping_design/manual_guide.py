@@ -13,6 +13,7 @@ from domain.engineering.piping_design.inputs import PipeSelection, StudyConditio
 from domain.engineering.piping_design.results import ValidCombination
 from domain.engineering.piping_design.study import StudyResult
 
+from .plain import plain_number
 from .presentation import Fmt
 
 LOCKED_CONDITIONS = StudyConditions(total_length_m=15.0, vertical_length_m=5.0)
@@ -166,7 +167,7 @@ def evaluate_answer(check: ManualCheck, text: str) -> AnswerCheck:
     passed = absolute <= allowed if check.reference != 0 else absolute == 0
     rel_text = "—（參考值為 0，不計相對誤差）" if relative is None else f"{relative * 100.0:.3f}%"
     return AnswerCheck("pass" if passed else "fail",
-                       f"絕對誤差 {absolute:.4g} {check.unit}；相對誤差 {rel_text}；容差 ±{check.tolerance_rel * 100:.1f}%",
+                       f"絕對誤差 {plain_number(absolute, 4)} {check.unit}；相對誤差 {rel_text}；容差 ±{check.tolerance_rel * 100:.1f}%",
                        absolute, relative)
 
 

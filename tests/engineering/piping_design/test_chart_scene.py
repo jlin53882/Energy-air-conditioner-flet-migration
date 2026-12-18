@@ -54,3 +54,12 @@ def test_line_chart_thins_x_labels_when_even_wrapped_labels_do_not_fit():
     scene = line_scene(spec, 200, 220, ("pr",), x_range=(-0.4, 4.4), x_ticks=spec.xs, x_text=lambda v: names[round(v)])
     xs = sorted(item.x for item in scene.overlay if hasattr(item, "text") and item.text in {"2 分", "3 分", "4 分", "5 分", "6 分"})
     assert len(xs) >= 2 and all(b - a >= 6.6 * 6 for a, b in zip(xs, xs[1:], strict=False)), "相鄰 X 標籤必須留得下文字寬度"
+
+
+def test_plain_number_never_uses_exponent_notation():
+    from application.engineering.piping_design.plain import grouped, plain_number
+
+    assert plain_number(17055.3) == "17055" and plain_number(0.000123) == "0.000123" and plain_number(7.62, 6) == "7.62"
+    assert plain_number(6.0, 6) == "6" and plain_number(-1234.5678) == "-1235" and plain_number(-12.345678) == "-12.35" and plain_number(0) == "0"
+    assert "e" not in plain_number(1.5e9) and "e" not in plain_number(2.5e-7, 3)
+    assert grouped("17060") == "17,060" and grouped("-1234.5") == "-1,234.5" and grouped("15") == "15"

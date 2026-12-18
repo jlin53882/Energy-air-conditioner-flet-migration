@@ -16,6 +16,7 @@ from application.engineering.piping_design.presentation import OIL_REFERENCES, c
 from application.engineering.piping_design.services import ExportBlockedError
 from domain.engineering.piping_design.common import SUCTION_ROLE, IndoorPosition, PipingDesignInputError, StudyCancelled
 
+from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .kit import W5, button, card, field, hint, rich, seg, tag, txt
 from .kit_table import Col, table
@@ -177,7 +178,7 @@ class SweepPanel:
         position = (self.position or self.ctx.session.conditions.indoor_position).value
         parts.append(self._labelled("室內機位置（決定吸氣管有沒有上升段）", seg(POSITIONS, position, pick_position, small=True)))
         above = position == IndoorPosition.ABOVE.value
-        reference: list[ft.Control] = [seg(tuple((f"{v:g}", f"{v:g} m/s") for v, _l in OIL_REFERENCES), f"{self.oil_ref:g}", pick_ref,
+        reference: list[ft.Control] = [seg(tuple((plain_number(v, 6), f"{plain_number(v, 6)} m/s") for v, _l in OIL_REFERENCES), plain_number(self.oil_ref, 6), pick_ref,
                                            small=True)]
         if above:
             reference.append(hint("室內機在上時吸氣管往下流、沒有上升段，切換參考流速不會改變結果；改成「室內機在下」才會評估回油。"))
@@ -216,7 +217,7 @@ class SweepPanel:
 
     def _oil_mini(self, spec, width: float) -> ft.Control:
         position = self.result.request.base.indoor_position
-        title = f"回油 ṁ_min／ṁ（上升段，{self.oil_ref:g} m/s）"
+        title = f"回油 ṁ_min／ṁ（上升段，{plain_number(self.oil_ref, 6)} m/s）"
         riser = any(p.status == "valid" and p.oil_applicable for p in self.result.points)
         if not riser:
             msg = ("全部「無上升段」：室內機在上，吸氣管往下流，不評估回油。" if position == IndoorPosition.ABOVE

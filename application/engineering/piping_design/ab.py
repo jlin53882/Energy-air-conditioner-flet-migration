@@ -15,6 +15,7 @@ from domain.engineering.piping_design.catalog import CATALOG_VERSION
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.results import Baseline, ValidCombination
 
+from .plain import plain_number
 from .presentation import DASH, Fmt, conditions_summary, failure_message, oil_assessment_at, size_label
 from .session import Freshness, PipingDesignSession
 
@@ -255,7 +256,7 @@ def compare_chart_specs(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_re
     mb = _metrics(b, oil_ref) if b is not None else {}
     cats = ("A", "B")
     gaps = tuple("" if m else "未保存／無效" for m in (ma, mb))
-    tag = f"A/B 比較｜回油參考 {oil_ref:g} m/s"
+    tag = f"A/B 比較｜回油參考 {plain_number(oil_ref, 6)} m/s"
 
     def pair(key, conv=lambda v: v):
         return tuple(None if m.get(key) is None else conv(m[key]) for m in (ma, mb))

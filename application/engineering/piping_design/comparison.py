@@ -13,6 +13,7 @@ from domain.engineering.piping_design.results import LineSolution, ValidCombinat
 from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
 
+from .plain import plain_number
 from .presentation import DASH, STATUS_LABELS, Fmt, oil_assessment_at, size_label, status_of
 
 
@@ -57,7 +58,7 @@ def _categories() -> tuple[str, ...]:
 
 def _context(result: StudyResult, liquid_id: str, tag: str) -> str:
     c = result.conditions
-    return (f"液管 {size_label(liquid_id)}｜L={c.total_length_m:g} m、垂直 {c.vertical_ratio:.0%}、"
+    return (f"液管 {size_label(liquid_id)}｜L={plain_number(c.total_length_m, 6)} m、垂直 {c.vertical_ratio:.0%}、"
             f"室內機在{'上' if c.net_height_m > 0 else ('下' if c.net_height_m < 0 else '同高')}｜{tag[:8]}")
 
 

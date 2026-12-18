@@ -12,6 +12,7 @@ from application.engineering.piping_design.manual_formulas import formula_for
 from application.engineering.piping_design.presentation import size_label
 
 from ..engineering.formula_view import formula_view
+from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .context import PipingTab
 from .kit import W5, box, button, callout, card, field, hint, kpi, kpi_row, rich, seg, tag, txt
@@ -43,7 +44,7 @@ def _diff_bar(percent: float) -> ft.Control:
 def _value(number: float | None, unit: str, digits: int | None = None, bold: bool = False) -> ft.Control:
     if number is None:
         return txt("—", ds.TABLE, C.mu)
-    shown = f"{number:.{digits}f}" if digits is not None else f"{number:g}"
+    shown = f"{number:.{digits}f}" if digits is not None else plain_number(number, 6)
     row: list[ft.Control] = [txt(shown, ds.TABLE, C.ink, W5 if bold else 400, mono=True)]
     if unit:
         row.append(ft.Container(txt(unit, 11, C.mu), margin=ft.Margin.only(left=3)))
@@ -117,7 +118,7 @@ class ManualTab(PipingTab):
         if not reading:
             info.append(button("隱藏答案" if shown else "揭示答案", reveal, "ghost", small=True))
         if shown:
-            info.append(hint(f"參考值 {check.reference:.6g} {check.unit}（{check.source}，容差 ±{check.tolerance_percent:.1f}%）"))
+            info.append(hint(f"參考值 {plain_number(check.reference, 6)} {check.unit}（{check.source}，容差 ±{check.tolerance_percent:.1f}%）"))
         return ft.Row([field(check.label, answers.get(index, ""), check.unit, lambda v, i=index: self.answers[self.case].__setitem__(i, v),
                              width=260, on_submit=self.ctx.refresh),
                        ft.Container(ft.Row(info, spacing=8, run_spacing=4, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),

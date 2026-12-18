@@ -338,3 +338,48 @@ def test_manual_display_mode_switch_changes_what_is_shown(view):
     assert "（CoolProp R32，容差" in read or "，容差 ±" in read
     assert "，容差 ±" not in practice
     assert "答案已隱藏" in practice and "答案已隱藏" not in read
+
+
+def test_ui_and_application_never_format_numbers_with_exponent_notation():
+    """``f"{x:.4g}"`` 在 ≥ 10⁴ 的數（英制 BTU/h 很常見）會變成 ``1.706e+04``。要用 ``plain.plain_number``。"""
+    bad = re.compile(r"\{[^{}]*:[+\-]?\d*\.?\d*[geGE]\}")
+    app = ROOT / "application" / "engineering" / "piping_design"
+    for path in [*sorted(UI.rglob("*.py")), *sorted(app.glob("*.py"))]:
+        if path.name == "plain.py":
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            assert not bad.search(line.split("#")[0]), f"{path.name}:{number} 請改用 plain_number（不要 e 記號）：{line.strip()}"
+
+
+def test_imperial_display_has_no_exponent_notation_anywhere(view):
+    from domain.engineering.piping_design.inputs import PipeSelection
+
+    view.select("cycle")
+    if view.session.result is None or view.session.draft_dirty:
+        view.perform_calculation()
+    view.session.set_selection(PipeSelection("acr_1_4", "acr_1_2"))
+    view.set_output_unit_system("Imperial")
+    exponent = re.compile(r"\d[eE][+-]?\d")
+    try:
+        for key in ("cycle", "pipe", "analysis", "manual", "verify", "case"):
+            view.select(key)
+            shown = " ".join(_texts(view.body))
+            assert not exponent.search(shown), (key, exponent.search(shown).group(), shown[max(0, exponent.search(shown).start() - 30):][:80])
+        summary = "".join(_texts(view.tabs["cycle"]._summary())).replace(" ", "")
+        assert "17,061BTU/h" in summary, summary  # 5 kW ＝ 17,061 BTU/h：一般數字加千分位
+    finally:
+        view.set_output_unit_system("SI")
+
+
+def test_matrix_labels_say_which_pipe_is_the_row_and_the_column(view):
+    """列＝液管（細）、欄＝吸氣管（粗）很容易看反：角落、欄上方、列左側與每格 hover 都要寫明。"""
+    view.select("cycle")
+    if view.session.result is None or view.session.draft_dirty:
+        view.perform_calculation()
+    view.select("pipe")
+    pipe = view.tabs["pipe"]
+    shown = " ".join(_texts(pipe.render()))
+    assert "↓ 液管（細管）" in shown and "吸氣管（粗管）→" in shown and "吸氣管（粗管）" in shown
+    from Flet_ui.ui.views.piping_design.tab_pipe import _pair
+
+    assert _pair("acr_3_8", "acr_5_8").startswith("液管 ") and "（細）／吸氣管" in _pair("acr_3_8", "acr_5_8") and _pair("acr_3_8", "acr_5_8").endswith("（粗）")

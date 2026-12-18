@@ -21,6 +21,7 @@ from application.engineering.piping_design.verify_view import (
 )
 from domain.engineering.piping_design.common import StudyCancelled
 
+from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .context import PipingTab
 from .kit import W5, box, button, callout, card, hint, rich, seg, tag, txt
@@ -248,7 +249,7 @@ class VerifyTab(PipingTab):
                             hint("門檻為共識提案，待確認")], spacing=12, wrap=True),
                     render_scene(convergence_scene(points, half, 200)),
                     hint("COP 對 N = 400 的相對誤差（對數軸）；虛線是 COP 收斂門檻 10⁻⁴。")], spacing=6, tight=True)
-                data = [[label, sci(diff, 3), sci(tol, 3) if tol < 1 else f"{tol:.3g}", _log_bar(diff, tol)] for label, diff, tol, _ok in verdict]
+                data = [[label, sci(diff, 3), sci(tol, 3) if tol < 1 else plain_number(tol, 3), _log_bar(diff, tol)] for label, diff, tol, _ok in verdict]
                 right = ft.Column([table((Col("項目", 2.2, True), Col("差值", 1), Col("容許", 1), Col("差值 vs 容許（對數）", 1.8, True)), data),
                                    ft.Container(_axis(), margin=ft.Margin.only(left=4)),
                                    hint("壓降容許 = max(1 Pa, 0.05%)；最低過冷度 0.005 K；COP 相對 10⁻⁴；最大流速相對 5 × 10⁻⁴。吸氣管沒有上升段，所以沒有回油比例這一項。")],
@@ -292,7 +293,7 @@ class VerifyTab(PipingTab):
             body = table((Col("範例", 1.4, True), Col("項目", 2, True), *[Col(n, 1.2) for n in names]), rows)
             note = ("滑過數值可看來源檔案。本工具模型與混搭的來源是 r32-calc/validation.csv（CoolProp 8.1.0）；混搭＝教材摩擦表值＋CoolProp 靜壓。")
         else:
-            rows = [[e.case, e.item, f"{e.value:g} {e.unit}", tag(CATEGORY_LABELS[e.category], KIND[e.category]), e.source, tag("待核對", "w")]
+            rows = [[e.case, e.item, f"{plain_number(e.value, 6)} {e.unit}", tag(CATEGORY_LABELS[e.category], KIND[e.category]), e.source, tag("待核對", "w")]
                     for e in HISTORICAL]
             dim = {i for i, e in enumerate(HISTORICAL) if e.category != "textbook"}
             body = table((Col("範例", 0.8, True), Col("項目", 2, True), Col("數值", 1.2), Col("類別", 1.2, True), Col("來源", 3.4, True),

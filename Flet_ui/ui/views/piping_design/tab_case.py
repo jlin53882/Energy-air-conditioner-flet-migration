@@ -11,6 +11,7 @@ from application.engineering.piping_design.services import ExportBlockedError
 from application.engineering.piping_design.session import Freshness
 
 from ..engineering.widgets import safe_update
+from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .context import PipingTab
 from .kit import W5, button, callout, card, hint, rich, tag, txt
@@ -156,8 +157,8 @@ class CaseTab(PipingTab):
         if self.previous is None or session.result is None:
             return None
         current = snapshot(session, "")["summary"]
-        rows = [[d.label, "—" if d.old is None else f"{d.old:.5g}", "—" if d.new is None else f"{d.new:.5g}",
-                 "—" if d.delta is None else f"{d.delta:+.5g}"] for d in compare_summaries(self.previous, current)]
+        rows = [[d.label, "—" if d.old is None else plain_number(d.old, 5), "—" if d.new is None else plain_number(d.new, 5),
+                 "—" if d.delta is None else ("+" if d.delta >= 0 else "") + plain_number(d.delta, 5)] for d in compare_summaries(self.previous, current)]
         cols = (Col("項目", 2, True), Col("載入的案例", 1), Col("目前結果", 1), Col("差", 1))
         body = ft.Row([ft.Container(table(cols, rows), width=640)])
         return card("與載入前結果比較", body, sub=f"載入的案例 {self.loaded or ''} 對上一次計算的結果；目前結果需為最新才會顯示摘要")

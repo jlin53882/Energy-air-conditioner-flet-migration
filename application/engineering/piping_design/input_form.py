@@ -12,6 +12,7 @@ from domain.engineering.piping_design.common import IndoorPosition, PipingDesign
 from domain.engineering.piping_design.inputs import StudyConditions
 from domain.units import engineering_units as eu
 
+from .plain import plain_number
 from .presentation import UnitSystem
 
 
@@ -85,7 +86,7 @@ def to_form(conditions: StudyConditions, system: UnitSystem) -> dict[str, str]:
 回傳：
     欄位鍵 → 文字。"""
     ip = system == UnitSystem.IP
-    return {spec.key: f"{_to_display(spec.key, conditions, ip):.4g}" for spec in FIELDS}
+    return {spec.key: plain_number(_to_display(spec.key, conditions, ip)) for spec in FIELDS}
 
 
 def _base_si(key: str, c: StudyConditions) -> float:
@@ -164,7 +165,7 @@ def convert_value(key: str, text: str, old: UnitSystem, new: UnitSystem) -> str 
     if not math.isfinite(number):
         return None
     si = _from_display(key, number, old == UnitSystem.IP)
-    return f"{_display_of_si(key, si, new == UnitSystem.IP):.6g}"
+    return plain_number(_display_of_si(key, si, new == UnitSystem.IP), 6)
 
 
 def _display_of_si(key: str, si_value: float, ip: bool) -> float:
@@ -215,7 +216,7 @@ def vertical_text_from_ratio(values: dict[str, str], system: UnitSystem, percent
         return None
     if not math.isfinite(length) or length <= 0:
         return None
-    return f"{length * percent / 100.0:.6g}"
+    return plain_number(length * percent / 100.0, 6)
 
 
 def slider_percent(ratio: float, step: int = 5) -> int:

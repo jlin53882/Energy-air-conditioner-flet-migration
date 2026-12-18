@@ -17,6 +17,7 @@ from application.engineering.piping_design.presentation import (
 from domain.engineering.piping_design.catalog import SIZE_IDS
 from domain.engineering.piping_design.results import LineSolution
 
+from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .kit import W5, button, callout, card, hint, num, rich, seg, tag, txt
 from .kit_table import Col, legend_item, table
@@ -176,7 +177,7 @@ class ChartsSection:
                                       label_fmt=lambda v: f"{v:.1f}%", ref_colors=("wa",))], spacing=4, tight=True)
         body += [self._pair(left, right),
                  ft.Container(hint("理論 COP 與上方「吸氣管並列比較」是同一組數字，這裡不再重畫。"), margin=ft.Margin.only(top=8))]
-        selector = seg(tuple((f"{v:g}", f"{v:g} m/s") for v, _label in OIL_REFERENCES), f"{self.oil_ref:g}", pick, small=True)
+        selector = seg(tuple((plain_number(v, 6), f"{plain_number(v, 6)} m/s") for v, _label in OIL_REFERENCES), plain_number(self.oil_ref, 6), pick, small=True)
         return card("回油專項：吸氣上升段流速篩查", *body, right=selector,
                     sub="需求比例＝上升管最低參考質量流率 ÷ 目前研究質量流率；只是流速篩查，不代表實際最低壓縮機負載，也不是回油保證。")
 

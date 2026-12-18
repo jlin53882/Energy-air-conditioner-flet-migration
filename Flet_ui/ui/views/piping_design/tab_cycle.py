@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from application.engineering.piping_design.plain import grouped
 from application.engineering.piping_design.input_form import (
     FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
 )
@@ -249,7 +250,7 @@ class CycleTab(PipingTab):
         def size(size_id: str) -> str:
             return compact_size(size_label(size_id))
         values = to_form(c, fmt.system)
-        number = {spec.key: f"{values[spec.key]} {unit_of(spec, fmt.system)}" for spec in FIELDS}
+        number = {spec.key: f"{grouped(values[spec.key])} {unit_of(spec, fmt.system)}" for spec in FIELDS}
 
         items = [item("Q<sub>e</sub>", number["capacity"]), item("T<sub>e</sub>", number["te"]),
                  item("T<sub>c</sub>", number["tc"]),

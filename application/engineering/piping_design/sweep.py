@@ -23,6 +23,7 @@ from domain.engineering.piping_design.properties import FluidModel, PipingProper
 from domain.engineering.piping_design.results import ValidCombination
 from domain.engineering.piping_design.study import combine, solve_line
 
+from .plain import plain_number
 from .presentation import STATUS_LABELS, Fmt, failure_message, oil_assessment_at, size_label, status_of
 
 MODES = {
@@ -212,7 +213,7 @@ def run_sweep(provider: PipingPropertyProvider, request: SweepRequest,
                  selection.liquid_size_id if request.role == SUCTION_ROLE else sid,
                  sid if request.role == SUCTION_ROLE else selection.suction_size_id) for sid in SIZE_IDS]
     elif request.mode in ("length", "vertical", "subcooling"):
-        jobs = [(v, f"{v:g}", _point_conditions(request, v), selection.liquid_size_id, selection.suction_size_id)
+        jobs = [(v, plain_number(v, 6), _point_conditions(request, v), selection.liquid_size_id, selection.suction_size_id)
                 for v in request.axis_values()]
     else:
         raise PipingDesignInputError(f"未知的掃描模式：{request.mode}")
@@ -251,12 +252,12 @@ def default_range(mode: str, base: StudyConditions, ip: bool) -> dict[str, str]:
 
     if mode == "length":
         lo, hi, step = 5.0, 40.0, 5.0
-        return {k: f"{(eu.m_to_ft(v) if ip else v):.4g}" for k, v in (("start", lo), ("stop", hi), ("step", step))}
+        return {k: plain_number(eu.m_to_ft(v) if ip else v) for k, v in (("start", lo), ("stop", hi), ("step", step))}
     if mode == "vertical":
         return {"start": "0", "stop": "100", "step": "10"}
     if mode == "subcooling":
         lo, hi, step = 0.0, 10.0, 1.0
-        return {k: f"{(eu.delta_k_to_delta_f(v) if ip else v):.4g}" for k, v in (("start", lo), ("stop", hi), ("step", step))}
+        return {k: plain_number(eu.delta_k_to_delta_f(v) if ip else v) for k, v in (("start", lo), ("stop", hi), ("step", step))}
     return {"start": "", "stop": "", "step": ""}
 
 

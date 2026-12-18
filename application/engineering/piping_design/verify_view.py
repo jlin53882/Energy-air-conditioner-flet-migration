@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from .plain import plain_number
 from .presentation import Fmt
 from .verification import HISTORICAL, Check
 
@@ -39,7 +40,7 @@ def check_values(check: Check, fmt: Fmt) -> tuple[str, str]:
             return fmt.pressure_difference(value, 6)
         if check.unit == "kg/s":
             return fmt.mass_flow(value)
-        return f"{value:.7g}"
+        return plain_number(value, 7)
 
     return one(check.actual), one(check.expected)
 
@@ -70,9 +71,9 @@ def history_matrix() -> list[HistoryRow]:
             order.append(key)
         units[key] = e.unit
         if e.category == "model" and tail not in ("模型", "純模型"):  # 粗糙度敏感度等附帶值
-            extras.setdefault(key, []).append(f"{tail} {e.value:g}")
+            extras.setdefault(key, []).append(f"{tail} {plain_number(e.value, 6)}")
             continue
-        values.setdefault(key, {})[e.category] = (f"{e.value:g}", e.source)
+        values.setdefault(key, {})[e.category] = (f"{plain_number(e.value, 6)}", e.source)
     rows = []
     for key in order:
         got = values.get(key, {})

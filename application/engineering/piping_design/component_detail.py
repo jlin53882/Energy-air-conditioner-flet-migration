@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from domain.engineering.piping_design.results import ValidCombination
 
+from .plain import plain_number
 from .presentation import DASH, Fmt, oil_assessment_at, sci_or_zero
 
 # 元件鍵 → (顯示名稱, 入口狀態點, 出口狀態點, 出口狀態點標示)
@@ -146,7 +147,7 @@ def component_detail(key: str, result, combo, fmt: Fmt, oil_ref: float = 7.62) -
             oil, item = oil_assessment_at(combo, oil_ref)
             text = ("不適用（無吸氣上升段）" if item is None else
                     f"上升段最低流速 {fmt.velocity(oil.min_riser_velocity_m_s)}；需求比例 {item.demand_ratio * 100:.0f}%（僅流速篩查）")
-            d.append(Derived(f"回油（{oil_ref:g} m/s）", text, tag="neutral", wide=True))
+            d.append(Derived(f"回油（{plain_number(oil_ref, 6)} m/s）", text, tag="neutral", wide=True))
     return ComponentDetail(key, name, inlet, outlet, tuple(d), bar)
 
 
