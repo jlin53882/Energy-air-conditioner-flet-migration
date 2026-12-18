@@ -292,3 +292,33 @@ def test_manual_tab_shows_formula_images_or_text_fallback(view):
     view.select("manual")
     table = view._tab("manual").render()
     assert table is not None
+
+
+def test_ui_has_no_inline_numeric_tolerances():
+    """容許值、封閉判定、相對誤差公式要由 application 層提供（見 presentation.energy_tolerance_w／relative_error），
+    UI 若各寫各的，畫面上的判定與圖表、表格會悄悄不一致。"""
+    literal = re.compile(r"\b\d(?:\.\d+)?e-\d+\b")
+    for path in sorted(UI.rglob("*.py")):
+        code = "\n".join(line.split("#")[0] for line in path.read_text(encoding="utf-8").splitlines())
+        assert not literal.search(code), f"{path.name}: {literal.search(code).group()} — 容許值請放到 application 層"
+
+
+def test_stale_banner_recalculates_through_the_draft_committing_path(view):
+    """過期提示的「重新計算」必須和 Ctrl+Enter 同一條路（先套用草稿），否則按了仍算舊輸入。"""
+    assert view.ctx.calculate == view.perform_calculation
+
+
+def test_state_table_headers_follow_the_display_unit_system(view):
+    from domain.engineering.piping_design.inputs import PipeSelection
+
+    view.select("cycle")
+    if view.session.result is None or view.session.draft_dirty:
+        view.perform_calculation()
+    view.session.set_selection(PipeSelection("acr_1_4", "acr_1_2"))  # 已知有效的組合（前面的測試可能選了無效組合）
+    view.set_output_unit_system("Imperial")
+    try:
+        shown = " ".join(_texts(view.tabs["cycle"].diagram._states_card(view.session.current_combination())))
+        assert "比焓（" in shown, "狀態點表沒有畫出來，這條檢查就沒有意義"
+        assert "kJ/kg" not in shown and "kg/m³" not in shown, "Imperial 下狀態點表頭不得仍標 SI 單位"
+    finally:
+        view.set_output_unit_system("SI")
