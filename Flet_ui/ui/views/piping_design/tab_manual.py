@@ -102,7 +102,8 @@ class ManualTab(PipingTab):
         return [guide.evaluate_answer(c, answers.get(i, "")) for i, c in enumerate(checks)]
 
     def _check_box(self, index: int, check: guide.ManualCheck, result: guide.AnswerCheck) -> ft.Control:
-        shown = (self.case, index) in self.revealed
+        reading = self.case == "r32" and self.mode == "read"  # 「看解答」＝每一題的參考值都直接列出
+        shown = reading or (self.case, index) in self.revealed
         answers = self.answers.setdefault(self.case, {})
         label, kind = STATUS[result.status]
 
@@ -113,7 +114,8 @@ class ManualTab(PipingTab):
         info: list[ft.Control] = [tag(label, kind)]
         if result.status in ("pass", "fail"):
             info.append(hint(result.message))
-        info.append(button("隱藏答案" if shown else "揭示答案", reveal, "ghost", small=True))
+        if not reading:
+            info.append(button("隱藏答案" if shown else "揭示答案", reveal, "ghost", small=True))
         if shown:
             info.append(hint(f"參考值 {check.reference:.6g} {check.unit}（{check.source}，容差 ±{check.tolerance_percent:.1f}%）"))
         return ft.Row([field(check.label, answers.get(index, ""), check.unit, lambda v, i=index: self.answers[self.case].__setitem__(i, v),

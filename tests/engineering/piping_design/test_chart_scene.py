@@ -30,3 +30,19 @@ def test_energy_balance_closure_scales_with_the_cycle_size():
 def test_relative_error_and_share_helpers():
     assert relative_error(5.0, 4.0) == 0.25
     assert share_of(1.0, 0.0) == 0.0 and share_of(1.0, 4.0) == 0.25
+
+
+def test_line_chart_leaves_room_between_axis_title_and_long_tick_labels():
+    """Y 軸標題（轉 90°、在 x=13）不得壓到刻度數字：左邊距要放得下最長的刻度文字。"""
+    spec = _spec([1000.0, 1005.0, 1010.0], "line")
+    scene = line_scene(spec, 600, 300, ("pr",), y_text=lambda v: f"{v:.1f}")
+    assert scene.plot[0] >= 13 + 9 + 6 + 6.6 * len("1010.0")
+
+
+def test_line_chart_wraps_crowded_x_labels_instead_of_overlapping():
+    names = ["2 分 1/4 in", "3 分 3/8 in", "4 分 1/2 in", "5 分 5/8 in", "6 分 3/4 in"]
+    spec = _spec([1.0, 2.0, 3.0, 4.0, 5.0], "line")
+    scene = line_scene(spec, 330, 220, ("pr",), x_range=(-0.4, 4.4), x_ticks=spec.xs, x_text=lambda v: names[round(v)])
+    texts = [item.text for item in scene.overlay if hasattr(item, "text")]
+    assert not any(name in texts for name in names), "太擠時要換行（第一個空格），不能整串擠在一行"
+    assert "1/4 in" in texts and "2 分" in texts

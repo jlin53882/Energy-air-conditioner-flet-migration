@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Sequence
 
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
@@ -15,6 +16,7 @@ from .comparison import ChartSeries, ChartSpec
 from .scene import Dot, Label, Poly, Scene, nice_ticks
 
 REF_COLORS = ("wa", "hi", "lo")
+CHAR_W = 6.6  # 11px 字級的等寬數字／字母約略寬度（px）
 NA_PREFIX = "不適用"
 
 
@@ -157,7 +159,24 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
         y0, y1 = lo - pad, hi + pad
     if x1 == x0:
         x1 = x0 + 1
+    yt, xt = (list(y_ticks) if y_ticks else nice_ticks(y0, y1, 5)), list(x_ticks) if x_ticks else nice_ticks(x0, x1, 6)
+    ytext = y_text or _fmt(abs(yt[1] - yt[0]) if len(yt) > 1 else 1)
+    xtext = x_text or _fmt(abs(xt[1] - xt[0]) if len(xt) > 1 else 1)
+    # 軸標題在 x=13（轉 90°），刻度文字靠右貼著繪圖區：左邊距要放得下最長的刻度文字，否則兩者疊在一起
+    m["l"] = max(m["l"], 13 + 9 + 6 + CHAR_W * max((len(ytext(v)) for v in yt), default=0))
     plot_w, plot_h = width - m["l"] - m["r"], height - m["t"] - m["b"]
+    # X 刻度文字比刻度間距寬時，在第一個空格換行（與樣稿直立長條圖的兩行標籤同做法），並多留一行高度
+    gap = plot_w * min((abs(b - a) for a, b in zip(xt, xt[1:], strict=False)), default=x1 - x0) / (x1 - x0)
+    split = any(len(xtext(v)) * CHAR_W > gap - 4 for v in xt)
+    if split:
+        m["b"] += 13
+        plot_h -= 13
+
+    def lines_of(text: str) -> list[str]:
+        if not split:
+            return [text]
+        size = re.match(r"^(\d+\s*分)\s+(.+)$", text)  # 管徑「2分 1/4 in」→「2分」＋「1/4 in」
+        return list(size.groups()) if size else text.replace(" ", "\n", 1).split("\n")
 
     def sx(v: float) -> float:
         return m["l"] + (v - x0) / (x1 - x0) * plot_w
@@ -165,15 +184,12 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
     def sy(v: float) -> float:
         return height - m["b"] - (v - y0) / (y1 - y0) * plot_h
 
-    yt, xt = (list(y_ticks) if y_ticks else nice_ticks(y0, y1, 5)), list(x_ticks) if x_ticks else nice_ticks(x0, x1, 6)
     items: list = []
-    ytext = y_text or _fmt(abs(yt[1] - yt[0]) if len(yt) > 1 else 1)
-    xtext = x_text or _fmt(abs(xt[1] - xt[0]) if len(xt) > 1 else 1)
     for v in yt:
         items += [Poly(((m["l"], sy(v)), (width - m["r"], sy(v))), "bd"), Label(m["l"] - 6, sy(v) + 4, ytext(v), 11, anchor="end")]
     for v in xt:
-        items += [Poly(((sx(v), m["t"]), (sx(v), height - m["b"])), "bd", 1, (2, 3)),
-                  Label(sx(v), height - m["b"] + 15, xtext(v), 11, anchor="middle")]
+        items.append(Poly(((sx(v), m["t"]), (sx(v), height - m["b"])), "bd", 1, (2, 3)))
+        items += [Label(sx(v), height - m["b"] + 15 + 13 * row, part, 10 if split else 11, anchor="middle") for row, part in enumerate(lines_of(xtext(v)))]
     if y0 < 0 < y1:
         items.append(Poly(((m["l"], sy(0)), (width - m["r"], sy(0))), "bd2"))
     for index, (_label, value) in enumerate(refs):
@@ -225,15 +241,16 @@ def profile_scene(spec: ChartSpec, width: float, height: float, *, shade: tuple[
     ref_colors = ("er",)
     base = line_scene(spec, width, height, ("pr",), x_range=(0.0, total), dot_r=2.4, ref_colors=ref_colors,
                       x_ticks=nice_ticks(0.0, total, 6), y_text=lambda v: f"{v:.{y_decimals}f}", margins={"t": 14, "b": 40})
-    left, right = 56.0, 14.0
+    left, right = base.plot[0], 14.0
+    bottom = height - base.plot[1] - base.plot[3]  # 下邊距（含換行後多出的一行）
     span = width - left - right
 
     def sx(v: float) -> float:
         return left + v / total * span
 
-    head = Poly(((sx(shade[0]), 14), (sx(shade[1]), 14), (sx(shade[1]), height - 40), (sx(shade[0]), height - 40)), "sf2", fill=True,
+    head = Poly(((sx(shade[0]), 14), (sx(shade[1]), 14), (sx(shade[1]), height - bottom), (sx(shade[0]), height - bottom)), "sf2", fill=True,
                 closed=True, stroke=False)
-    tail: list = [Poly(((sx(joint), 14), (sx(joint), height - 40)), "ink2", 1, (4, 3))]
+    tail: list = [Poly(((sx(joint), 14), (sx(joint), height - bottom)), "ink2", 1, (4, 3))]
     tail += [Label(sx(x), 28, text, 11, "ink2", mono=False, anchor="middle") for text, x in labels]
     values = spec.series[0].values
     if show_min:

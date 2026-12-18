@@ -322,3 +322,19 @@ def test_state_table_headers_follow_the_display_unit_system(view):
         assert "kJ/kg" not in shown and "kg/m³" not in shown, "Imperial 下狀態點表頭不得仍標 SI 單位"
     finally:
         view.set_output_unit_system("SI")
+
+
+def test_manual_display_mode_switch_changes_what_is_shown(view):
+    """「顯示方式」切換要看得出反應：看解答＝每題參考值直接列出；自己算＝結果遮住、參考值要按「揭示答案」。"""
+    view.select("manual")
+    manual = view.tabs["manual"]
+    manual.ctx.services.locked_study()
+    manual.case = "r32"
+    manual.mode = "read"
+    read = " ".join(_texts(manual.render()))
+    manual.mode = "practice"
+    practice = " ".join(_texts(manual.render()))
+    manual.mode = "read"
+    assert "（CoolProp R32，容差" in read or "，容差 ±" in read
+    assert "，容差 ±" not in practice
+    assert "答案已隱藏" in practice and "答案已隱藏" not in read

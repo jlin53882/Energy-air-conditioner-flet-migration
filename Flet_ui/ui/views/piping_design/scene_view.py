@@ -56,7 +56,8 @@ def _label(item: Label) -> list[cv.Shape]:
                              weight=ft.FontWeight.W_500 if item.weight >= 500 else ft.FontWeight.W_400,
                              foreground=ft.Paint(color=_color(color), style=ft.PaintingStyle.STROKE, stroke_width=3,
                                                  stroke_join=ft.StrokeJoin.ROUND) if halo else None)
-        return cv.Text(item.x, item.y - item.size * 0.88, item.text, style, alignment=_ALIGN[item.anchor],
+        lift = item.size * 0.88  # 文字基線補償；轉 90° 的軸標題這個位移會變成橫向，所以要從 x 扣回來，否則壓到刻度數字
+        return cv.Text(item.x - (lift if item.rotate else 0.0), item.y - lift, item.text, style, alignment=_ALIGN[item.anchor],
                        rotate=item.rotate or None)
 
     return ([text(item.halo, True)] if item.halo else []) + [text(item.color)]
