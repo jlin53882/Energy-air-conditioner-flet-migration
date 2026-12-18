@@ -120,6 +120,20 @@ class Fmt:
     帶單位字串。"""
         return DASH if not _finite(pascal) else self._pressure_text(pascal, digits, False)
 
+    def pressure_axis(self) -> tuple[float, str]:
+        """圖表壓力軸：kPa 換算到目前顯示單位的倍率與單位文字。
+
+回傳：
+    (倍率, 單位文字)。"""
+        unit = self._pressure_unit()
+        if unit == "psi":
+            return eu.pa_to_psi(1000.0), "psia"
+        if unit == "kgcm2":
+            return eu.pa_to_kgf_cm2(1000.0), "kg/cm²(abs)"
+        if unit == "bar":
+            return eu.pa_to_bar(1000.0), "bar(abs)"
+        return 1.0, "kPa(abs)"
+
     pressure = pressure_difference  # 舊名稱＝壓差；絕對壓力請用 absolute_pressure
 
     def length(self, meter: float | None) -> str:
@@ -342,6 +356,10 @@ def sci_or_zero(value: float | None, tolerance: float, digits: int = 2) -> str:
     if not _finite(value):
         return DASH
     return "≈ 0" if abs(value) <= tolerance else sci(value, digits)
+
+PHASE_TEXT = {"liquid": "過冷液", "gas": "過熱蒸氣", "twophase": "兩相", "supercritical": "超臨界",
+              "supercritical_gas": "過熱蒸氣", "supercritical_liquid": "超臨界液體"}
+
 
 # ----- 狀態與原因 -----
 STATUS_LABELS = {
@@ -578,7 +596,7 @@ def state_rows(cycle: PipedCycle, fmt: Fmt, conditions=None, combo=None) -> list
         rows.append([
             key, point.label, fmt.absolute_pressure(point.pressure_pa), fmt.temperature(point.temperature_k),
             fmt.enthalpy(point.enthalpy_j_kg), fmt.entropy(point.entropy_j_kg_k), fmt.density(point.density_kg_m3),
-            point.phase or DASH, quality if point.quality is not None else "N/A", margin, point.source,
+            PHASE_TEXT.get(point.phase, point.phase) or DASH, quality if point.quality is not None else "N/A", margin, point.source,
         ])
     return rows
 

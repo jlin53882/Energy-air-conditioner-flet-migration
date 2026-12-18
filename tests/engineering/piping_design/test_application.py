@@ -388,3 +388,38 @@ def test_ab_slots_are_frozen_and_differences_follow_the_rules(provider):
     assert "不能歸因於單一管徑" in ab.attribution_hint(baseline, ab.make_slot(session2, "B"))
     cop_row = {r[0]: r for r in ab.compare_rows(baseline, ab.make_slot(session2, "B"), fmt)}["COP"]
     assert cop_row[1] != presentation.DASH and cop_row[2] != presentation.DASH
+
+
+def test_no_e_notation_and_near_zero_text():
+    sci, near = presentation.sci, presentation.sci_or_zero
+    assert near(-2.2e-4, 1e-3) == "≈ 0" and near(0.0, 1e-3) == "≈ 0"
+    assert sci(1.5e-16, 2) == "1.5 × 10⁻¹⁶" and sci(2.3e7, 2) == "2.3 × 10⁷"
+    assert sci(0.0123, 2) == "0.012" and presentation.DASH == sci(float("nan"))
+    for value in (1e-16, 3.2e-9, 4.5e11, -7.7e-5):
+        assert "e" not in sci(value) and "E" not in sci(value)
+
+
+def test_dome_reaches_the_critical_point_without_a_gap(solved, provider):
+    from application.engineering.piping_design import diagrams
+    from domain.engineering.piping_design.properties import FluidModel
+
+    dome = diagrams.build_dome(FluidModel(provider, "R32"), 233.15, 343.15)
+    assert dome.critical is not None and dome.liquid[-1] == dome.vapor[-1] == dome.critical
+    assert len(dome.liquid) > 150 and abs(dome.critical.t - 351.25) < 0.5
+    assert 5.7e6 < dome.critical.p < 5.9e6
+
+
+def test_component_detail_has_inlet_outlet_and_no_baseline_substitute(solved):
+    from application.engineering.piping_design.component_detail import COMPONENT_IO, ORDER, component_detail
+
+    fmt = presentation.Fmt()
+    combo = solved.current_combination()
+    for key in ORDER:
+        detail = component_detail(key, solved.result, combo, fmt)
+        assert detail.message == "" and detail.inlet.number == COMPONENT_IO[key][1] and len(detail.inlet.rows) == 4
+        assert detail.outlet.rows[0][0] == "P" and detail.derived
+    liquid = component_detail("liquid", solved.result, combo, fmt)
+    assert [n for n, _v in liquid.pressure_bar] == ["直管摩擦", "彎頭", "靜壓"]
+    assert abs(sum(v for _n, v in liquid.pressure_bar) - combo.liquid.dp_total_pa) < 1e-6
+    valve = component_detail("valve", solved.result, combo, fmt)
+    assert next(d for d in valve.derived if d.label.startswith("等焓")).value == "≈ 0"

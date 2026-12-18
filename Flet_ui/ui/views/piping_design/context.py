@@ -42,20 +42,21 @@ class PipingContext:
     Fmt。"""
         return self.fmt_getter()
 
-    def kpi(self, label: str, value: str, note: str = "") -> ft.Control:
+    def kpi(self, label: str, value: str, note: str = "", fill: bool = False) -> ft.Control:
         """固定尺寸的數值卡（同一列高度一致）。
 
 參數：
     label: 名稱。
     value: 數值字串。
     note: 附註。
+    fill: True 時填滿一列的等分寬度（同列多張卡）；否則固定寬度。
 
 回傳：
     控制項。"""
         return ft.Container(
             ft.Column([caption(label), text(value, size=TOKENS.metric, weight=ft.FontWeight.W_600), caption(note or " ")],
                       spacing=2, alignment=ft.MainAxisAlignment.START),
-            width=210, height=96, padding=TOKENS.spacing_sm, bgcolor=TOKENS.surface,
+            width=None if fill else 210, expand=1 if fill else None, height=96, padding=TOKENS.spacing_sm, bgcolor=TOKENS.surface,
             border=ft.Border.all(1, TOKENS.border), border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
 
 

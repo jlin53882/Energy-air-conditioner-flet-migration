@@ -16,7 +16,9 @@ from domain.engineering.piping_design.results import PipedCycle, ValidCombinatio
 
 from .presentation import DASH, Fmt, sci_or_zero
 
-DOME_POINTS = 48
+DOME_POINTS = 150
+NEAR_CRITICAL_OFFSETS_K = (6.0, 3.0, 1.5, 0.8, 0.4, 0.2, 0.1, 0.05)
+"""從臨界溫度往下的偏移：靠近臨界點加密，讓飽和線平滑接到臨界點。"""
 PATH_POINTS = 14
 
 
@@ -48,14 +50,19 @@ class CycleDiagram:
     labelled: tuple[tuple[str, DiagramPoint], ...]
     """(狀態編號, 座標)；2≡3、6≡7 合併成「2,3」「6,7」。"""
     note: str = ""
+    evaporating: tuple[float, float] = (0.0, 0.0)
+    """(蒸發飽和溫度 K, 蒸發壓力 Pa)。"""
+    condensing: tuple[float, float] = (0.0, 0.0)
+    """(冷凝飽和溫度 K, 冷凝壓力 Pa)。"""
 
 
 @dataclass(frozen=True)
 class Dome:
-    """飽和液線與飽和氣線（共用於兩張圖）。"""
+    """飽和液線與飽和氣線（共用於兩張圖）；兩條線在臨界點接起來（最後一點相同）。"""
 
     liquid: tuple[DiagramPoint, ...]
     vapor: tuple[DiagramPoint, ...]
+    critical: DiagramPoint | None = None
 
 
 def _pt(state) -> DiagramPoint:
@@ -77,7 +84,47 @@ def build_dome(model: FluidModel, t_min_k: float, t_max_k: float) -> Dome:
         t = t_min_k + (t_max_k - t_min_k) * i / (DOME_POINTS - 1)
         liquid.append(_pt(model.state([("T", t), ("Q", 0.0)], "飽和液線")))
         vapor.append(_pt(model.state([("T", t), ("Q", 1.0)], "飽和氣線")))
-    return Dome(tuple(liquid), tuple(vapor))
+    critical = None
+    t_crit = _critical_temperature(model, t_max_k)
+    if t_crit is not None:
+        for offset in NEAR_CRITICAL_OFFSETS_K:
+            t = t_crit - offset
+            if t > t_max_k:
+                try:
+                    liquid.append(_pt(model.state([("T", t), ("Q", 0.0)], "飽和液線")))
+                    vapor.append(_pt(model.state([("T", t), ("Q", 1.0)], "飽和氣線")))
+                except Exception:  # noqa: BLE001 - 靠近臨界點時個別點可能查不到，略過即可
+                    continue
+        try:
+            liquid.append(_pt(model.state([("T", t_crit), ("Q", 0.0)], "飽和液線")))
+            vapor.append(_pt(model.state([("T", t_crit), ("Q", 1.0)], "飽和氣線")))
+        except Exception:  # noqa: BLE001
+            pass
+        if liquid and vapor:
+            a, b = liquid[-1], vapor[-1]
+            critical = DiagramPoint((a.h + b.h) / 2, (a.p + b.p) / 2, (a.t + b.t) / 2, (a.s + b.s) / 2)
+            liquid.append(critical)
+            vapor.append(critical)
+    return Dome(tuple(liquid), tuple(vapor), critical)
+
+
+def _critical_temperature(model: FluidModel, above_k: float) -> float | None:
+    """能查到飽和狀態的最高溫度（二分法逼近臨界溫度，誤差約 1 mK；查不到時 None）。"""
+    def ok(t: float) -> bool:
+        try:
+            model.state([("T", t), ("Q", 0.0)], "臨界溫度搜尋")
+            model.state([("T", t), ("Q", 1.0)], "臨界溫度搜尋")
+            return True
+        except Exception:  # noqa: BLE001 - 超過臨界溫度時物性查詢失敗是預期行為
+            return False
+
+    lo, hi = above_k, above_k + 80.0
+    if not ok(lo) or ok(hi):
+        return None
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+    return lo
 
 
 def _isobar(model: FluidModel, p: float, h_from: float, h_to: float, name: str) -> DiagramPath:
@@ -132,8 +179,11 @@ def build_cycle_diagram(model: FluidModel, cycle: PipedCycle, title: str, combo:
     paths.append(_isobar(model, p_e, st["7"].enthalpy_j_kg, st["8"].enthalpy_j_kg, "蒸發器 7→8（定壓）"))
     labelled = (("1", p1), ("2,3", p2), ("4", _pt_of(st["4"])), ("5", _pt_of(st["5"])), ("6,7", _pt_of(st["6"])),
                 ("8", _pt_of(st["8"])))
+    evap_t = float(model.state([("P", p_e), ("Q", 0.5)], "蒸發飽和")["T"])
+    cond_t = float(model.state([("P", p_c), ("Q", 0.5)], "冷凝飽和")["T"])
     return CycleDiagram(title, tuple(paths), labelled,
-                        "實線＝由模型算出的過程；虛線＝只掌握端點的示意。2≡3、6≡7 為簡化重合點。")
+                        "實線＝由模型算出的過程；虛線＝只掌握端點的示意。2≡3、6≡7 為簡化重合點。",
+                        (evap_t, p_e), (cond_t, p_c))
 
 
 def _pt_of(point) -> DiagramPoint:

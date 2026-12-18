@@ -28,11 +28,12 @@ def build_piping_design(store: Any, output_root: Path | None = None) -> tuple[An
     from domain.units.converter import CanonicalUnitConverter
     from infrastructure.engineering_reports import piping_charts as charts
     from infrastructure.engineering_reports import piping_design as exports
+    from infrastructure.engineering_reports.piping_thermo_chart import render_thermo_diagram
 
     provider = ThermodynamicStateService(CanonicalUnitConverter())
     writers = Writers(exports.write_matrix_csv, exports.write_profile_csv, exports.write_result_json, exports.write_profile_png,
                       charts.render_chart, charts.render_sections, exports.write_sweep_csv,
-                      charts.render_diagram, exports.write_table_csv)
+                      render_thermo_diagram, exports.write_table_csv)
     services = PipingServices(provider, PropsSI, CaseStore(store), writers, output_root or REPO_ROOT / "outputs" / "piping_design",
                              formula_service())
     return PipingDesignSession(provider), services

@@ -7,13 +7,15 @@ import flet as ft
 from application.engineering.piping_design.input_form import (
     FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
 )
-from application.engineering.piping_design.presentation import DASH, PRESSURE_UNITS, failure_message, position_label, state_rows
-from application.engineering.piping_design.session import JobState
+from application.engineering.piping_design.presentation import (
+    DASH, PRESSURE_UNITS, failure_message, position_label, size_label,
+)
+from application.engineering.piping_design.session import Freshness, JobState
 from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
 from domain.engineering.piping_design.results import ValidCombination
 
 from ...theme import TOKENS
-from ..engineering.widgets import PagedTable, button, caption, chips, panel, text
+from ..engineering.widgets import button, caption, chips, panel, text
 from .context import PipingTab
 from .tab_cycle_diagram import DiagramPanel
 
@@ -41,6 +43,7 @@ class CycleTab(PipingTab):
         self.system = ctx.fmt.system
         self._seen = None
         self.diagram = DiagramPanel(ctx)
+        self.editing = False
 
     # ----- 草稿 -----
     def _reset_draft(self) -> None:
@@ -171,7 +174,7 @@ class CycleTab(PipingTab):
         return ft.Row([caption("壓力單位"), chips(PRESSURE_UNITS, self.ctx.pressure_unit, pick)],
                       vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True)
 
-    def _form(self) -> ft.Control:
+    def _form(self, closable: bool = False) -> ft.Control:
         session = self.ctx.session
         busy = session.job_state in (JobState.RUNNING, JobState.CANCELLING)
         running = session.job_state == JobState.RUNNING
@@ -179,6 +182,7 @@ class CycleTab(PipingTab):
             button("計算", self.calculate, icon=ft.Icons.PLAY_ARROW_ROUNDED, primary=True, disabled=busy),
             button("放棄修改", self.discard, icon=ft.Icons.UNDO, disabled=not session.draft_dirty),
             button("取消計算", lambda _e: self.ctx.request_cancel(), icon=ft.Icons.STOP_CIRCLE_OUTLINED, disabled=not running),
+            *([button("收起", self._close_editor)] if closable else []),
         ], spacing=TOKENS.spacing_sm, wrap=True)
         draft_note = (text("有未提交的修改：按「計算」提交；提交前所有結果視為過期，不能匯出或儲存。",
                            size=TOKENS.caption, color=TOKENS.warning) if session.draft_dirty else caption(" "))
@@ -190,6 +194,32 @@ class CycleTab(PipingTab):
             draft_note, actions, note="單位跟隨頁首的 SI／Imperial 切換")
 
     # ----- 結果 -----
+    def _summary(self) -> ft.Control:
+        """已計算的條件收成一行摘要（真下標）。"""
+        c, fmt = self.ctx.session.conditions, self.ctx.fmt
+        sel = self.ctx.session.selection
+
+        def item(label: str, value: str) -> ft.TextSpan:
+            return ft.TextSpan(f"{label}{value}　　", style=ft.TextStyle(size=TOKENS.body, weight=ft.FontWeight.W_600))
+
+        items = [item("Qₑ：", fmt.power(c.capacity_w)), item("Tₑ：", fmt.temperature(c.evaporating_temperature_k)),
+                 item("T_c：", fmt.temperature(c.condensing_temperature_k)), item("SH₈：", fmt.delta_t(c.superheat_k)),
+                 item("SC₄：", fmt.delta_t(c.subcooling_k)),
+                 item("管長：", f"{fmt.length(c.total_length_m)}（垂直 {fmt.length(c.vertical_length_m)}）"),
+                 item("位置：", position_label(c.indoor_position)),
+                 item("液管：", size_label(sel.liquid_size_id)), item("吸氣管：", size_label(sel.suction_size_id))]
+        return panel("研究條件", ft.Text(spans=items, selectable=True),
+                     ft.Row([button("編輯條件", self._open_editor, icon=ft.Icons.EDIT_OUTLINED)]),
+                     note="已計算的條件；單位跟隨頁首的 SI／Imperial 切換")
+
+    def _open_editor(self, _event=None) -> None:
+        self.editing = True
+        self.ctx.refresh()
+
+    def _close_editor(self, _event=None) -> None:
+        self.editing = False
+        self.ctx.refresh()
+
     def _results(self) -> ft.Control:
         session, fmt = self.ctx.session, self.ctx.fmt
         result = session.result
@@ -197,27 +227,26 @@ class CycleTab(PipingTab):
             return self.no_result()
         base = result.baseline.cycle
         combo = session.current_combination()
-        cards = [self.ctx.kpi("無管路基準 COP", fmt.number(base.performance.cop, 3), "管長、彎頭、高差皆為 0"),
-                 self.ctx.kpi("研究質量流率 ṁ", fmt.mass_flow(result.boundary.mass_flow_study_kg_s)),
-                 self.ctx.kpi("蒸發壓力 Pe", fmt.absolute_pressure(result.boundary.evaporating_pressure_pa)),
-                 self.ctx.kpi("冷凝壓力 Pc", fmt.absolute_pressure(result.boundary.condensing_pressure_pa))]
+        cards: list[ft.Control] = []
         if isinstance(combo, ValidCombination):
             perf = combo.cycle.performance
-            cards += [self.ctx.kpi("目前組合 COP", fmt.number(perf.cop, 3), f"ΔCOP {fmt.percent(combo.delta_cop_percent)}"),
-                      self.ctx.kpi("壓縮機功率", fmt.power(perf.compressor_power_w)),
-                      self.ctx.kpi("排熱量", fmt.power(perf.heat_rejection_w))]
-        parts: list[ft.Control] = [self._pressure_unit_selector(), ft.Row(cards, wrap=True, spacing=TOKENS.spacing_sm,
-                                                                          run_spacing=TOKENS.spacing_sm)]
+            cards += [self.ctx.kpi("目前組合 COP", fmt.number(perf.cop, 3),
+                                   f"無管路基準 {fmt.number(base.performance.cop, 3)}，ΔCOP {fmt.percent(combo.delta_cop_percent)}", fill=True),
+                      self.ctx.kpi("壓縮機功率 W", fmt.power(perf.compressor_power_w), fill=True),
+                      self.ctx.kpi("排熱量 Q_c", fmt.power(perf.heat_rejection_w), fill=True)]
+        else:
+            cards.append(self.ctx.kpi("無管路基準 COP", fmt.number(base.performance.cop, 3), "管長、彎頭、高差皆為 0", fill=True))
+        cards += [self.ctx.kpi("研究質量流率 ṁ", fmt.mass_flow(result.boundary.mass_flow_study_kg_s), fill=True),
+                  self.ctx.kpi("蒸發壓力 Pₑ", fmt.absolute_pressure(result.boundary.evaporating_pressure_pa), fill=True),
+                  self.ctx.kpi("冷凝壓力 P_c", fmt.absolute_pressure(result.boundary.condensing_pressure_pa), fill=True)]
+        parts: list[ft.Control] = [self._pressure_unit_selector(),
+                                   ft.Row(cards, spacing=TOKENS.spacing_sm)]
         if isinstance(combo, ValidCombination):
-            parts.append(panel("八個狀態點", PagedTable(
-                ["點", "位置", "壓力", "溫度", "比焓", "比熵", "密度", "相態", "乾度 x", "過熱／過冷", "來源"],
-                state_rows(combo.cycle, fmt, result.conditions, combo),
-                [30, 170, 110, 90, 100, 120, 100, 120, 80, 110, 240]), note="2≡3、6≡7；2、3 為等熵壓縮出口"))
+            parts.append(self.diagram.render())
         else:
             parts.append(panel("目前管徑組合無法計算", caption(
                 failure_message(combo, fmt) if combo is not None else DASH),
-                note="沒有 COP、功與下游狀態；請到「管路配置與選型」換管徑"))
-        parts += [self.diagram.components(), self.diagram.diagrams()]
+                note="沒有 COP、功與下游狀態，也不拿無管路基準的數值補上；請到「管路配置與選型」換管徑"))
         return ft.Column(parts, spacing=TOKENS.spacing_md)
 
     def render(self) -> ft.Control:
@@ -227,5 +256,9 @@ class CycleTab(PipingTab):
     控制項。"""
         self._sync()
         banner = self.stale_banner()
-        return ft.Column([*([banner] if banner else []), self._form(), self._results()], spacing=TOKENS.spacing_md,
+        session = self.ctx.session
+        collapsed = (session.result is not None and not self.editing and not session.draft_dirty
+                     and session.freshness == Freshness.FRESH)
+        return ft.Column([*([banner] if banner else []), self._summary() if collapsed else self._form(self.editing),
+                          self._results()], spacing=TOKENS.spacing_md,
                          horizontal_alignment=ft.CrossAxisAlignment.STRETCH)

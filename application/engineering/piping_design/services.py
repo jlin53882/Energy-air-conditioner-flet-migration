@@ -28,7 +28,7 @@ from .presentation import status_of
 from .session import Freshness, JobState, PipingDesignSession
 
 CONVERGENCE_COUNTS = (50, 100, 200, 400)
-PLOT_VERSION = 2
+PLOT_VERSION = 3
 PNG_CACHE_SIZE = 24
 
 
@@ -43,7 +43,7 @@ class Writers:
     chart_png: Callable[[Any], bytes | None] | None = None
     sections_png: Callable[[list[tuple[str, float, float | None]]], bytes | None] | None = None
     sweep_csv: Callable[[Any, Path], Path] | None = None
-    diagram_png: Callable[[Any, list[Any], str, str], bytes | None] | None = None
+    diagram_png: Callable[..., bytes | None] | None = None
     table_csv: Callable[[list[str], list[list[str]], Path], Path] | None = None
 
 
@@ -318,7 +318,8 @@ class PipingServices:
         return self._cache["sections"]
 
     def diagram_png(self, result: StudyResult, liquid_id: str, suction_id: str, kind: str, *,
-                    with_baseline: bool = True, selected: str = "") -> bytes | None:
+                    with_baseline: bool = True, selected: str = "", zoom: str = "",
+                    p_axis: tuple[float, str] = (1.0, "kPa(abs)")) -> bytes | None:
         """P-h／T-s 圖（路徑資料與飽和線各快取一次；頁籤切換與換選取點不重算物性）。
 
 參數：
@@ -328,6 +329,8 @@ class PipingServices:
     kind: ``ph`` 或 ``ts``。
     with_baseline: 是否疊上無管路基準。
     selected: 強調的狀態編號。
+    zoom: 放大的元件鍵（空字串為整個循環）。
+    p_axis: (kPa 換算倍率, 壓力單位文字)，只影響刻度文字。
 
 回傳：
     PNG bytes；組合無效或沒有繪圖器時為 None（無效循環不封閉成正常循環）。"""
@@ -350,9 +353,10 @@ class PipingServices:
                 diagrams.build_cycle_diagram(model, result.baseline.cycle, "無管路基準", None, eff),
             )
         dome, current, baseline = self._cache[data_key]
-        key = ("diagram", conditions, liquid_id, suction_id, kind, with_baseline, selected, PLOT_VERSION)
+        key = ("diagram", conditions, liquid_id, suction_id, kind, with_baseline, selected, zoom, p_axis, PLOT_VERSION)
         if key not in self._png_cache:
-            data = self.writers.diagram_png(dome, [current, baseline] if with_baseline else [current], kind, selected)
+            data = self.writers.diagram_png(dome, [current, baseline] if with_baseline else [current], kind, selected,
+                                               zoom, p_axis[0], p_axis[1])
             if data is None:
                 return None
             self._png_cache[key] = data
