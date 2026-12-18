@@ -178,6 +178,9 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
         size = re.match(r"^(\d+\s*分)\s+(.+)$", text)  # 管徑「2分 1/4 in」→「2分」＋「1/4 in」
         return list(size.groups()) if size else text.replace(" ", "\n", 1).split("\n")
 
+    widest = max((len(part) for v in xt for part in lines_of(xtext(v))), default=0) if split else 0
+    stride = max(1, math.ceil((widest * CHAR_W * 0.91 + 2) / gap)) if split else 1  # 連換行後都放不下時，隔幾個刻度才標一個
+
     def sx(v: float) -> float:
         return m["l"] + (v - x0) / (x1 - x0) * plot_w
 
@@ -187,8 +190,10 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
     items: list = []
     for v in yt:
         items += [Poly(((m["l"], sy(v)), (width - m["r"], sy(v))), "bd"), Label(m["l"] - 6, sy(v) + 4, ytext(v), 11, anchor="end")]
-    for v in xt:
+    for index, v in enumerate(xt):
         items.append(Poly(((sx(v), m["t"]), (sx(v), height - m["b"])), "bd", 1, (2, 3)))
+        if index % stride:
+            continue
         items += [Label(sx(v), height - m["b"] + 15 + 13 * row, part, 10 if split else 11, anchor="middle") for row, part in enumerate(lines_of(xtext(v)))]
     if y0 < 0 < y1:
         items.append(Poly(((m["l"], sy(0)), (width - m["r"], sy(0))), "bd2"))

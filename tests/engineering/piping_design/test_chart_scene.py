@@ -46,3 +46,11 @@ def test_line_chart_wraps_crowded_x_labels_instead_of_overlapping():
     texts = [item.text for item in scene.overlay if hasattr(item, "text")]
     assert not any(name in texts for name in names), "太擠時要換行（第一個空格），不能整串擠在一行"
     assert "1/4 in" in texts and "2 分" in texts
+
+
+def test_line_chart_thins_x_labels_when_even_wrapped_labels_do_not_fit():
+    names = ["2 分 1/4 in", "3 分 3/8 in", "4 分 1/2 in", "5 分 5/8 in", "6 分 3/4 in"]
+    spec = _spec([1.0, 2.0, 3.0, 4.0, 5.0], "line")
+    scene = line_scene(spec, 200, 220, ("pr",), x_range=(-0.4, 4.4), x_ticks=spec.xs, x_text=lambda v: names[round(v)])
+    xs = sorted(item.x for item in scene.overlay if hasattr(item, "text") and item.text in {"2 分", "3 分", "4 分", "5 分", "6 分"})
+    assert len(xs) >= 2 and all(b - a >= 6.6 * 6 for a, b in zip(xs, xs[1:], strict=False)), "相鄰 X 標籤必須留得下文字寬度"

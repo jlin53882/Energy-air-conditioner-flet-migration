@@ -246,7 +246,7 @@ class SweepPanel:
                 rows.append([row[0], ft.Row([tag(row[1], "er"), hint(row[2])], spacing=6, tight=True), "—", "—", "—", "—", "—", "—"])
             else:
                 rows.append([row[0], tag("可計算", "ok"), row[3], row[4], row[5], row[6], row[7], row[8]])
-        cols = (Col("點", 1.5, True), Col("狀態", 1.6, True), Col("COP", 0.9), Col("ΔCOP", 0.9), Col("液管總壓差", 1.2),
+        cols = (Col("點", 1.2, True), Col("狀態", 1.6, True), Col("COP", 0.9), Col("ΔCOP", 0.9), Col("液管總壓差", 1.2),
                 Col("吸氣管總壓差", 1.2), Col("最低 SC @ 位置", 1.7), Col("回油（上升段）", 2.2, True))
         return ft.Column([ft.Container(head, margin=ft.Margin.only(bottom=6)), grid,
                           ft.Container(txt(f"逐點表（{len(result.points)} 點）", 13, C.ink, W5), margin=ft.Margin.only(top=12, bottom=4)),
