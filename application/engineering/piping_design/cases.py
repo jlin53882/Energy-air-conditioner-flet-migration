@@ -190,6 +190,7 @@ class CaseStore:
         session.set_conditions(conditions)
         session.set_selection(selection)
         session.result = None
+        session.auto_liquid = None
         session.result_fingerprint = None
         session.draft_dirty = False
         session.saved_snapshot = fingerprint_of_inputs(session)

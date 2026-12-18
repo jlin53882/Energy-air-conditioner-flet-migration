@@ -12,6 +12,7 @@ from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
 from domain.engineering.piping_design.inputs import IndoorPosition, PipeSelection
 from domain.engineering.piping_design.results import ValidCombination
 
+from application.engineering.piping_design.auto_liquid import auto_liquid_notice
 from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .context import PipingTab
@@ -283,7 +284,12 @@ class PipeTab(PipingTab):
         stale = self.ctx.session.freshness == Freshness.STALE
         top = ft.Row([ft.Container(self._matrix(), expand=8), ft.Container(self._side_card(), expand=4)], spacing=ds.GRID_GAP,
                      vertical_alignment=ft.CrossAxisAlignment.START)
-        sections: list[ft.Control] = [self._current_bar(), top]
+        notice = auto_liquid_notice(self.ctx.session, self.ctx.fmt)
+        sections: list[ft.Control] = [self._current_bar()]
+        if notice is not None:
+            sections.append(callout("er" if notice[0] == "er" else "w" if notice[0] == "w" else "info",
+                                    "×" if notice[0] == "er" else "!" if notice[0] == "w" else "i", txt(notice[1], 13, C.er if notice[0] == "er" else C.lo)))
+        sections.append(top)
         if not stale:
             sections += [self.charts.liquid(), self.charts.suction(), self.charts.oil()]
         sections.append(self.charts.specs())

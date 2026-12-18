@@ -18,11 +18,11 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from domain.engineering.piping_design import MODEL_VERSION
-from domain.engineering.piping_design.catalog import CATALOG_VERSION
+from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
 from domain.engineering.piping_design.common import PipingDesignInputError, StudyCancelled
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import PipingPropertyProvider
-from domain.engineering.piping_design.results import ValidCombination
+from domain.engineering.piping_design.results import LineSolution, ValidCombination
 from domain.engineering.piping_design.study import StudyResult, solve_study
 
 
@@ -73,6 +73,29 @@ class SelectionSummary:
     reason: str
 
 
+@dataclass(frozen=True)
+class AutoLiquid:
+    """每次計算後液管自動選為「最小不閃蒸尺寸」的紀錄（James 決定：一律用最小不閃蒸，不論原本選什麼）。
+
+    ``chosen_id`` 為 None 表示 2～6 分液管都會閃蒸（沒有可選尺寸）；此時沿用原選擇、顯示物理無效。
+    ``previous_event`` 是原選擇的液管若會閃蒸時的失敗事件（含位置），不閃蒸則為 None。
+    """
+
+    chosen_id: str | None
+    previous_id: str
+    previous_event: object | None
+
+    @property
+    def changed(self) -> bool:
+        """是否和計算前的選擇不同。"""
+        return self.chosen_id is not None and self.chosen_id != self.previous_id
+
+
+def smallest_non_flashing(result: StudyResult) -> str | None:
+    """2～6 分中最小、沿程不閃蒸的液管尺寸（沿用液管沿程最低 SC 的判定，與 25 組矩陣一致）。"""
+    return next((size_id for size_id in SIZE_IDS if isinstance(result.liquid_lines[size_id], LineSolution)), None)
+
+
 class PipingDesignSession:
     """單一研究：目前輸入、管徑選擇、最近一次完成的結果與背景工作。"""
 
@@ -87,6 +110,8 @@ class PipingDesignSession:
         self.provider = provider
         self.conditions = StudyConditions()
         self.selection = PipeSelection()
+        self.auto_liquid: AutoLiquid | None = None
+        """最近一次計算的液管自動選定紀錄；尚無結果時為 None。"""
         self.result: StudyResult | None = None
         self.result_fingerprint: str | None = None
         self.job_state = JobState.IDLE
@@ -225,8 +250,24 @@ class PipingDesignSession:
                 return False
             self.result = result
             self.result_fingerprint = fingerprint(snapshot)
+            self._choose_liquid(result)
             self.job_state = JobState.IDLE
             return True
+
+    def _choose_liquid(self, result: StudyResult) -> None:
+        """液管一律設為最小不閃蒸尺寸（吸氣管不動）；全部都閃蒸時維持原選擇。"""
+        previous = self.selection.liquid_size_id
+        chosen = smallest_non_flashing(result)
+        event = result.liquid_lines.get(previous)
+        self.auto_liquid = AutoLiquid(chosen, previous, None if isinstance(event, LineSolution) else event)
+        if chosen is not None:
+            self.selection = PipeSelection(chosen, self.selection.suction_size_id)
+
+    @property
+    def liquid_is_manual(self) -> bool:
+        """目前液管是使用者在計算後手動改選的（不是自動選定的最小不閃蒸）。"""
+        auto = self.auto_liquid
+        return auto is not None and auto.chosen_id is not None and self.selection.liquid_size_id != auto.chosen_id
 
     def run_blocking(self) -> StudyResult:
         """同步計算（測試與命令列使用）。

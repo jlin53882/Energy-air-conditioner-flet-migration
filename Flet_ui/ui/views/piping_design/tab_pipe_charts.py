@@ -105,7 +105,7 @@ class ChartsSection:
                 Col("較前一有效尺寸", 1.4))
         return card("液管檢查：沿程最低過冷度", ft.Container(txt(head, ds.BODY, C.ink, W5), margin=ft.Margin.only(bottom=8)),
                     table(cols, rows, on=on),
-                    sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；不給「推薦」。")
+                    sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；每次計算液管一律自動採用這裡的最小不閃蒸尺寸。")
 
     # ----- 吸氣管 -----
     def suction(self) -> ft.Control:

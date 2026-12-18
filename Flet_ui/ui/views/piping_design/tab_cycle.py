@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from application.engineering.piping_design.auto_liquid import auto_liquid_notice
 from application.engineering.piping_design.plain import grouped
 from application.engineering.piping_design.input_form import (
     FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
@@ -310,7 +311,11 @@ class CycleTab(PipingTab):
                        txt("壓力單位", 12, C.mu),
                        seg(PRESSURE_UNITS, self.ctx.pressure_unit, pick, True)], spacing=12,
                       vertical_alignment=ft.CrossAxisAlignment.CENTER)
-        parts: list[ft.Control] = [head, self._kpis(result, combo)]
+        parts: list[ft.Control] = [head]
+        notice = auto_liquid_notice(session, fmt)
+        if notice is not None:
+            parts.append(callout("er" if notice[0] == "er" else "info", "×" if notice[0] == "er" else "i", rich(notice[1], 13, C.er if notice[0] == "er" else C.lo)))
+        parts.append(self._kpis(result, combo))
         if isinstance(combo, ValidCombination):
             parts.append(self.diagram.render())
         else:

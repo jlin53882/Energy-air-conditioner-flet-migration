@@ -383,3 +383,23 @@ def test_matrix_labels_say_which_pipe_is_the_row_and_the_column(view):
     from Flet_ui.ui.views.piping_design.tab_pipe import _pair
 
     assert _pair("acr_3_8", "acr_5_8").startswith("液管 ") and "（細）／吸氣管" in _pair("acr_3_8", "acr_5_8") and _pair("acr_3_8", "acr_5_8").endswith("（粗）")
+
+
+def test_auto_selected_liquid_is_shown_on_cycle_pipe_tabs_and_status_line(view):
+    from dataclasses import replace
+
+    from domain.engineering.piping_design.inputs import PipeSelection
+
+    view.session.set_conditions(replace(view.session.conditions, capacity_w=15000.0))
+    view.session.set_selection(PipeSelection("acr_1_4", "acr_1_2"))
+    view.session.run_blocking()
+    try:
+        for key in ("cycle", "pipe"):
+            view.select(key)
+            shown = "".join(_texts(view.body)).replace(" ", "")
+            assert "液管已自動改為" in shown, key
+        assert "液管3分" in "".join(_texts(view._status_row())).replace(" ", "")  # 狀態列「結果對應」顯示新管徑
+    finally:
+        view.session.set_conditions(replace(view.session.conditions, capacity_w=5000.0))
+        view.session.set_selection(PipeSelection("acr_1_4", "acr_1_2"))
+        view.session.run_blocking()
