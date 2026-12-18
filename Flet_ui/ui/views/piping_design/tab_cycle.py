@@ -15,6 +15,7 @@ from domain.engineering.piping_design.results import ValidCombination
 from ...theme import TOKENS
 from ..engineering.widgets import PagedTable, button, caption, chips, panel, text
 from .context import PipingTab
+from .tab_cycle_diagram import DiagramPanel
 
 POSITIONS = ((IndoorPosition.ABOVE, "室內機在上"), (IndoorPosition.BELOW, "室內機在下"))
 
@@ -39,6 +40,7 @@ class CycleTab(PipingTab):
         self.position = ctx.session.conditions.indoor_position
         self.system = ctx.fmt.system
         self._seen = None
+        self.diagram = DiagramPanel(ctx)
 
     # ----- 草稿 -----
     def _reset_draft(self) -> None:
@@ -215,6 +217,7 @@ class CycleTab(PipingTab):
             parts.append(panel("目前管徑組合無法計算", caption(
                 failure_message(combo, fmt) if combo is not None else DASH),
                 note="沒有 COP、功與下游狀態；請到「管路配置與選型」換管徑"))
+        parts += [self.diagram.components(), self.diagram.diagrams()]
         return ft.Column(parts, spacing=TOKENS.spacing_md)
 
     def render(self) -> ft.Control:

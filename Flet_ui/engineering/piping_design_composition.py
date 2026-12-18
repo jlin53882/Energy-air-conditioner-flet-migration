@@ -29,6 +29,7 @@ def build_piping_design(store: Any, output_root: Path | None = None) -> tuple[An
 
     provider = ThermodynamicStateService(CanonicalUnitConverter())
     writers = Writers(exports.write_matrix_csv, exports.write_profile_csv, exports.write_result_json, exports.write_profile_png,
-                      charts.render_chart, charts.render_sections, exports.write_sweep_csv)
+                      charts.render_chart, charts.render_sections, exports.write_sweep_csv,
+                      charts.render_diagram)
     services = PipingServices(provider, PropsSI, CaseStore(store), writers, output_root or REPO_ROOT / "outputs" / "piping_design")
     return PipingDesignSession(provider), services

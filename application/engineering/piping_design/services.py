@@ -41,6 +41,7 @@ class Writers:
     chart_png: Callable[[Any], bytes | None] | None = None
     sections_png: Callable[[list[tuple[str, float, float | None]]], bytes | None] | None = None
     sweep_csv: Callable[[Any, Path], Path] | None = None
+    diagram_png: Callable[[Any, list[Any], str, str], bytes | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -310,6 +311,49 @@ class PipingServices:
                        for e in (catalog_entry(s) for s in SIZE_IDS)]
             self._cache["sections"] = self.writers.sections_png(entries)
         return self._cache["sections"]
+
+    def diagram_png(self, result: StudyResult, liquid_id: str, suction_id: str, kind: str, *,
+                    with_baseline: bool = True, selected: str = "") -> bytes | None:
+        """P-h／T-s 圖（路徑資料與飽和線各快取一次；頁籤切換與換選取點不重算物性）。
+
+參數：
+    result: 研究結果（快照）。
+    liquid_id: 液管管徑 ID。
+    suction_id: 吸氣管管徑 ID。
+    kind: ``ph`` 或 ``ts``。
+    with_baseline: 是否疊上無管路基準。
+    selected: 強調的狀態編號。
+
+回傳：
+    PNG bytes；組合無效或沒有繪圖器時為 None（無效循環不封閉成正常循環）。"""
+        from . import diagrams
+
+        combo = result.combination(liquid_id, suction_id)
+        if self.writers.diagram_png is None or not isinstance(combo, ValidCombination):
+            return None
+        conditions = result.conditions
+        data_key = ("diagram-data", conditions, liquid_id, suction_id)
+        if data_key not in self._cache:
+            model = FluidModel(self.provider, conditions.fluid, conditions.reference_state)
+            dome_key = ("dome", conditions.fluid, conditions.reference_state)
+            if dome_key not in self._cache:
+                self._cache[dome_key] = diagrams.build_dome(model, 233.15, conditions.condensing_temperature_k + 25.0)
+            eff = conditions.isentropic_efficiency
+            self._cache[data_key] = (
+                self._cache[dome_key],
+                diagrams.build_cycle_diagram(model, combo.cycle, "目前案例（含管路）", combo, eff),
+                diagrams.build_cycle_diagram(model, result.baseline.cycle, "無管路基準", None, eff),
+            )
+        dome, current, baseline = self._cache[data_key]
+        key = ("diagram", conditions, liquid_id, suction_id, kind, with_baseline, selected, PLOT_VERSION)
+        if key not in self._png_cache:
+            data = self.writers.diagram_png(dome, [current, baseline] if with_baseline else [current], kind, selected)
+            if data is None:
+                return None
+            self._png_cache[key] = data
+            while len(self._png_cache) > PNG_CACHE_SIZE:
+                self._png_cache.popitem(last=False)
+        return self._png_cache[key]
 
     def run_sweep(self, request: Any, should_cancel: Callable[[], None] | None = None,
                   on_progress: Callable[[int, int], None] | None = None) -> Any:

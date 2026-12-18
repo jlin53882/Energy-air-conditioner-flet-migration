@@ -325,3 +325,32 @@ def test_manual_answer_check_rules(solved):
     assert manual_guide.evaluate_answer(zero, "0").status == "pass"
     assert {c.step for c in manual_guide.textbook_checks("ex194")} == {1, 2, 3, 4}
 
+
+
+def test_diagram_paths_follow_the_model_and_invalid_cycles_are_not_drawn(solved, tmp_path):
+    from application.engineering.piping_design import diagrams
+    from Flet_ui.engineering.piping_design_composition import build_piping_design
+
+    _s, services = build_piping_design(JsonDocumentStore(tmp_path / "d"), tmp_path / "o")
+    result = solved.result
+    from domain.engineering.piping_design.properties import FluidModel
+
+    model = FluidModel(services.provider, "R32")
+    combo = solved.current_combination()
+    cycle = diagrams.build_cycle_diagram(model, combo.cycle, "t", combo, 1.0)
+    by_name = {p.name: p for p in cycle.paths}
+    comp = by_name["壓縮機 1→2（等熵線）"]
+    assert all(pt.s == pytest.approx(comp.points[0].s, rel=1e-7) for pt in comp.points)  # 等熵
+    valve = by_name["膨脹閥 5→6（等焓）"]
+    assert all(pt.h == pytest.approx(valve.points[0].h, rel=1e-7) for pt in valve.points)  # 等焓
+    assert by_name["冷凝器 3→4（定壓）"].points[0].p == pytest.approx(combo.cycle.condensing_pressure_pa)
+    schematic = diagrams.build_cycle_diagram(model, combo.cycle, "t", combo, 0.8)
+    assert any(p.kind == "schematic" for p in schematic.paths)  # η<1：壓縮只標示意
+    png = services.diagram_png(result, "acr_1_4", "acr_1_2", "ph")
+    assert png and services.diagram_png(result, "acr_1_4", "acr_1_2", "ph") is png  # 快取
+    assert services.diagram_png(result, "acr_1_4", "acr_1_2", "ts")[:4] == b"\x89PNG"
+    assert services.diagram_png(result, "acr_1_4", "acr_1_4", "ph") is None  # 無效組合不畫
+    rows = diagrams.component_rows("compressor", result, combo, presentation.Fmt())
+    assert any("壓縮比" in r[0] for r in rows)
+    bad = diagrams.component_rows("valve", result, result.combination("acr_1_4", "acr_1_4"), presentation.Fmt())
+    assert "無法完成循環" in bad[0][1]
