@@ -14,6 +14,7 @@ from domain.engineering.piping_design.results import ValidCombination
 from ...theme import TOKENS
 from ..engineering.widgets import PagedTable, caption, chips, panel, text
 from .context import PipingTab
+from .tab_sweep import SweepPanel
 
 
 class AnalysisTab(PipingTab):
@@ -31,6 +32,7 @@ class AnalysisTab(PipingTab):
 回傳：
     無。"""
         super().__init__(ctx)
+        self.sweep = SweepPanel(ctx)
         self.which = "suction"
 
     def _line_panel(self, role: str, combo: ValidCombination) -> ft.Control:
@@ -82,7 +84,7 @@ class AnalysisTab(PipingTab):
                 for s in line.profile[::step]]
         return PagedTable(["位置", "壓力", "溫度", "過冷／過熱", "流速", "Re", "f"], rows, [90, 100, 100, 110, 110, 80, 80])
 
-    def render(self) -> ft.Control:
+    def _render_main(self) -> ft.Control:
         """建立內容。
 
 回傳：
@@ -112,3 +114,11 @@ class AnalysisTab(PipingTab):
             panel("沿程剖面", self._figure(role_line, title), self._profile_table(role_line),
                   note="表格約取 20 點；完整資料請至「案例與報告」匯出 CSV"),
         ], spacing=TOKENS.spacing_md, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+
+    def render(self) -> ft.Control:
+        """建立內容（掃描面板獨立於目前組合：即使組合無效也能掃描）。
+
+回傳：
+    控制項。"""
+        return ft.Column([self._render_main(), self.sweep.render()], spacing=TOKENS.spacing_md,
+                         horizontal_alignment=ft.CrossAxisAlignment.STRETCH)

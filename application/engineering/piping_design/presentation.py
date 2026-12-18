@@ -134,6 +134,23 @@ class Fmt:
             return DASH
         return f"{eu.m_to_ft(meter):.2f} ft" if self.ip else f"{meter:.2f} m"
 
+    def length_value(self, meter: float) -> tuple[float, str]:
+        """長度的數值與單位。
+
+參數：
+    meter: 長度（m）。
+
+回傳：
+    (數值, 單位字串)。"""
+        return (eu.m_to_ft(meter), "ft") if self.ip else (meter, "m")
+
+    def length_unit(self) -> str:
+        """長度單位標籤。
+
+回傳：
+    ``m`` 或 ``ft``。"""
+        return self.length_value(0.0)[1]
+
     def diameter(self, meter: float | None) -> str:
         """管徑。
 

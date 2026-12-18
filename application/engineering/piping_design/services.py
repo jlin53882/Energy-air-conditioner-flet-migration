@@ -40,6 +40,7 @@ class Writers:
     profile_png: Callable[[Any, Path, str], Path]
     chart_png: Callable[[Any], bytes | None] | None = None
     sections_png: Callable[[list[tuple[str, float, float | None]]], bytes | None] | None = None
+    sweep_csv: Callable[[Any, Path], Path] | None = None
 
 
 @dataclass(frozen=True)
@@ -309,6 +310,44 @@ class PipingServices:
                        for e in (catalog_entry(s) for s in SIZE_IDS)]
             self._cache["sections"] = self.writers.sections_png(entries)
         return self._cache["sections"]
+
+    def run_sweep(self, request: Any, should_cancel: Callable[[], None] | None = None,
+                  on_progress: Callable[[int, int], None] | None = None) -> Any:
+        """執行敏感度掃描（背景呼叫；結果依請求指紋快取，不污染目前研究）。
+
+參數：
+    request: SweepRequest（已凍結）。
+    should_cancel: 取消檢查。
+    on_progress: 進度回呼。
+
+回傳：
+    SweepResult。"""
+        from .sweep import run_sweep
+
+        key = ("sweep", request.fingerprint())
+        if key in self._cache:
+            return self._cache[key]
+        result = run_sweep(self.provider, request, should_cancel, on_progress)
+        self._cache[key] = result
+        return result
+
+    def export_sweep(self, result: Any, label: str = "sweep") -> Path:
+        """匯出掃描 CSV（只匯出傳入的凍結結果，與目前表單無關）。
+
+參數：
+    result: SweepResult。
+    label: 檔名附註。
+
+回傳：
+    檔案路徑。
+
+引發：
+    ExportBlockedError：沒有 CSV 寫出器或結果沒有任何點時。"""
+        if self.writers.sweep_csv is None or not result.points:
+            raise ExportBlockedError("沒有可匯出的掃描結果。")
+        safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_" for ch in label)[:40] or "sweep"
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        return self.writers.sweep_csv(result, self.output_root / f"{stamp}_{safe}" / "sweep.csv")
 
     def export(self, session: PipingDesignSession, label: str = "") -> list[Path]:
         """匯出目前結果（矩陣 CSV、兩管剖面 CSV、結果 JSON、兩張 PNG）。

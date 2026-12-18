@@ -166,3 +166,49 @@ def write_profile_png(line: LineSolution, path: Path, title: str) -> Path:
     fig.legend(loc="upper center", ncol=2, frameon=False, bbox_to_anchor=(0.5, 0.97))
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     return _save(fig, path)
+
+
+SWEEP_COLUMNS = (
+    "point_index", "axis_label", "axis_value", "status", "reason", "liquid_size", "suction_size", "total_length_m",
+    "vertical_length_m", "subcooling_K", "COP", "baseline_COP_same_thermo", "delta_COP_abs", "delta_COP_percent",
+    "capacity_W", "compressor_power_W", "mass_flow_kg_s", "liquid_dp_friction_elbows_Pa", "liquid_dp_elevation_Pa",
+    "liquid_dp_total_Pa", "suction_dp_friction_elbows_Pa", "suction_dp_elevation_Pa", "suction_dp_total_Pa",
+    "liquid_min_subcooling_K", "liquid_min_subcooling_position_m", "suction_max_velocity_m_s", "oil_applicable",
+    "riser_min_velocity_m_s", "oil_reference_m_s", "oil_min_mass_flow_kg_s", "oil_demand_ratio", "oil_reference_met",
+)
+
+
+def write_sweep_csv(result: Any, path: Path) -> Path:
+    """敏感度掃描 CSV（SI；每列都帶掃描模式、指紋、模型與管規版本；無效點保留並寫原因，數值留空而非 0）。
+
+參數：
+    result: SweepResult。
+    path: 輸出檔。
+
+回傳：
+    輸出檔路徑。"""
+    request = result.request
+    meta = ["mode", "sweep_role", "fingerprint", "model_version", "catalog_version", "fluid", "oil_reference_label"]
+    oil_label = {7.62: "primary_Kaisai_manual", 6.0: "ASHRAE_sensitivity", 8.0: "extended_scenario_source_unverified"}
+    meta_values = [request.mode, request.role if request.mode == "diameter" else "", result.fingerprint, MODEL_VERSION,
+                   CATALOG_VERSION, request.base.fluid, oil_label.get(request.oil_reference_m_s, "custom")]
+
+    def cell(value: Any) -> Any:
+        return "" if value is None else value
+
+    with _open(path) as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow([*meta, *SWEEP_COLUMNS])
+        for p in result.points:
+            writer.writerow([
+                *meta_values, p.index, p.label, cell(p.x), p.status, p.reason, p.liquid_id, p.suction_id, p.total_length_m,
+                p.vertical_length_m, p.subcooling_k, cell(p.cop), cell(p.baseline_cop), cell(p.delta_cop),
+                cell(p.delta_cop_percent), cell(p.capacity_w), cell(p.power_w), cell(p.mass_flow_kg_s),
+                cell(p.liquid_dp_friction_pa), cell(p.liquid_dp_elevation_pa), cell(p.liquid_dp_total_pa),
+                cell(p.suction_dp_friction_pa), cell(p.suction_dp_elevation_pa), cell(p.suction_dp_total_pa),
+                cell(p.min_subcooling_k), cell(p.min_subcooling_position_m), cell(p.suction_max_velocity_m_s),
+                "N/A" if p.oil_applicable is None else ("yes" if p.oil_applicable else "N/A_no_riser"),
+                cell(p.riser_min_velocity_m_s), request.oil_reference_m_s, cell(p.oil_min_flow_kg_s), cell(p.oil_ratio),
+                "" if p.oil_met is None else ("yes" if p.oil_met else "no"),
+            ])
+    return path

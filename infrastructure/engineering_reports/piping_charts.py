@@ -23,6 +23,8 @@ def render_chart(spec: Any) -> bytes | None:
     import matplotlib.pyplot as plt
 
     configure_fonts()
+    if getattr(spec, "kind", "bar") == "line":
+        return _render_line(spec, plt)
     fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=130)
     count = len(spec.series)
     width = 0.8 / max(count, 1)
@@ -60,6 +62,36 @@ def render_chart(spec: Any) -> bytes | None:
         ax.set_ylim(low - pad, high + pad)
     if count > 1:
         ax.legend(fontsize=7, frameon=False, loc="best")
+    if not drawn:
+        ax.text(0.5, 0.5, "沒有可繪製的有效值", transform=ax.transAxes, ha="center", color=TEXT2)
+    fig.text(0.01, 0.005, spec.caption, fontsize=6, color=TEXT2, ha="left", va="bottom")
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    return _png(fig)
+
+
+def _render_line(spec: Any, plt: Any) -> bytes | None:
+    """數值軸折線：無值處斷線（不內插、不當零），並在該 X 位置標出原因。"""
+    fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=130)
+    xs = list(spec.xs)
+    drawn = False
+    for index, series in enumerate(spec.series):
+        ys = [float("nan") if v is None else v for v in series.values]
+        if any(v is not None for v in series.values):
+            drawn = True
+        ax.plot(xs, ys, marker="o", markersize=3.5, linewidth=1.6, color=SERIES[index % len(SERIES)], label=series.name)
+    for label, value in spec.ref_lines:
+        ax.axhline(value, color=TEXT2, linestyle="--", linewidth=1.0)
+        ax.annotate(label, (1.0, value), xycoords=("axes fraction", "data"), ha="right", va="bottom", fontsize=7,
+                    color=TEXT2, xytext=(-2, 2), textcoords="offset points")
+    for x, gap in zip(xs, spec.gaps or ("",) * len(xs)):
+        if gap:
+            ax.annotate("×", (x, 0.02), xycoords=("data", "axes fraction"), ha="center", fontsize=8, color=_GAP_COLOR)
+    _style(ax, spec.title, spec.xlabel, spec.ylabel)
+    if len(spec.series) > 1:
+        ax.legend(fontsize=7, frameon=False, loc="best")
+    gap_notes = sorted({g for g in spec.gaps if g})
+    if gap_notes:
+        ax.text(0.01, 0.98, "× " + "／".join(gap_notes), transform=ax.transAxes, va="top", fontsize=7, color=_GAP_COLOR)
     if not drawn:
         ax.text(0.5, 0.5, "沒有可繪製的有效值", transform=ax.transAxes, ha="center", color=TEXT2)
     fig.text(0.01, 0.005, spec.caption, fontsize=6, color=TEXT2, ha="left", va="bottom")

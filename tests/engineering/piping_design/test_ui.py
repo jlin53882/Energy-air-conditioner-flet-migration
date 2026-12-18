@@ -195,3 +195,23 @@ def test_stale_result_status_names_the_original_conditions(view):
     text = " ".join(getattr(c, "value", "") or "" for c in view.status_line.controls)
     assert "舊結果對應" in text and "L 15.00 m" in text
     view.tabs["cycle"].discard()
+
+
+def test_sweep_panel_runs_in_background_blocks_drafts_and_exports(view, tmp_path):
+    view.select("cycle")
+    view.perform_calculation()
+    panel = view.tabs["ana"].sweep
+    panel.mode = "length"
+    panel.texts = {"start": "10", "stop": "20", "step": "10"}
+    view.tabs["cycle"]._on_change("length", "99")
+    panel._start()
+    assert "尚未提交" in panel.error and panel.result is None  # 草稿不能當掃描基準
+    view.tabs["cycle"].discard()
+    panel._start()
+    assert panel.result is not None and [p.total_length_m for p in panel.result.points] == [10.0, 20.0]
+    assert view.session.conditions.total_length_m == 15.0  # 基準不被改寫
+    panel._export()
+    assert panel.message.startswith("已匯出")
+    panel.texts = {"start": "abc", "stop": "20", "step": "10"}
+    panel._start()
+    assert "起點" in panel.error

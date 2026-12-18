@@ -41,6 +41,10 @@ class ChartSpec:
     signed: bool = False
     stacked_first: int = 0
     """前幾個數列是正向堆疊（其餘獨立並排）；0 表示全部並排。"""
+    kind: str = "bar"
+    """``bar``（分類軸）或 ``line``（數值軸，無值處斷線、不內插）。"""
+    xs: tuple[float, ...] = ()
+    xlabel: str = "管徑"
 
 
 def _gap(combo) -> str:
@@ -251,3 +255,71 @@ def spec_rows(fmt: Fmt) -> list[list[str]]:
             "已核對" if e.verification_status == "verified" else "資料待核對（不可計算）", "軟質退火盤管（ACR）", e.source_id,
         ])
     return rows
+
+
+def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
+    """敏感度掃描圖：每個指標一張，共用同一個 X 軸；無效點斷線並標原因，不當零值。
+
+參數：
+    result: SweepResult。
+    fmt: 格式化器。
+
+回傳：
+    ChartSpec 清單。"""
+    from .sweep import MODES, status_label
+
+    request = result.request
+    points = result.points
+    numeric = request.mode != "diameter"
+    cats = tuple(p.label for p in points)
+    xs = tuple(p.x for p in points) if numeric else ()
+    if request.mode == "length":
+        xs, xlabel = tuple(fmt.length_value(p.x)[0] for p in points), f"總長（{fmt.length_unit()}）"
+    elif request.mode == "vertical":
+        xlabel = "垂直比例（%）"
+    elif request.mode == "subcooling":
+        xs, xlabel = tuple(fmt.delta_t_value(p.x)[0] for p in points), f"SC₄（{fmt.delta_t_value(0.0)[1]}）"
+    else:
+        xlabel = "管徑"
+    gaps = tuple("" if p.status == "valid" else status_label(p) for p in points)
+    tag = f"{MODES[request.mode]}掃描｜{result.fingerprint[:8]}｜其餘條件固定為基準案例"
+    kind = "line" if numeric else "bar"
+    if request.mode == "diameter":
+        tag = f"{tag}｜掃{'吸氣管' if request.role == 'suction' else '液管'}，另一管固定"
+
+    def spec(key, title, ylabel, getter, ref=(), signed=False, name=None):
+        values = tuple(getter(p) if p.status == "valid" else None for p in points)
+        return ChartSpec(key, title, ylabel, cats, (ChartSeries(name or title, values),), gaps, ref, tag,
+                         zero_based=not signed and kind == "bar", signed=signed, kind=kind, xs=xs, xlabel=xlabel)
+
+    pu = fmt.pressure_difference_value(0.0)[1]
+    vu = fmt.velocity_value(0.0)[1]
+    mu = fmt.mass_flow_value(0.0)[1]
+    ref_v = fmt.velocity_value(request.oil_reference_m_s)
+    return [
+        spec("sw_cop", "理論 COP", "COP（無因次）", lambda p: p.cop),
+        spec("sw_dcop", "ΔCOP（對同熱力輸入的無管路基準）", "ΔCOP（%）", lambda p: p.delta_cop_percent, (("0", 0.0),), True),
+        ChartSpec("sw_dp", "液管／吸氣管總壓差（帶號）", f"壓差（{pu}）", cats, (
+            ChartSeries("液管", tuple(fmt.pressure_difference_value(p.liquid_dp_total_pa)[0] if p.status == "valid" else None
+                                     for p in points)),
+            ChartSeries("吸氣管", tuple(fmt.pressure_difference_value(p.suction_dp_total_pa)[0] if p.status == "valid" else None
+                                       for p in points))), gaps, (("0", 0.0),), tag, zero_based=False, signed=True, kind=kind,
+            xs=xs, xlabel=xlabel),
+        spec("sw_sc", "液管最低過冷度", f"最低 SC（{fmt.delta_t_value(0.0)[1]}）",
+             lambda p: fmt.delta_t_value(p.min_subcooling_k)[0], (("SC = 0（閃蒸邊界）", 0.0),), True),
+        _oil_spec("sw_vmin", "吸氣上升段最低流速", f"流速（{vu}）", points, gaps, cats, tag, kind, xs, xlabel,
+                  lambda p: fmt.velocity_value(p.riser_min_velocity_m_s)[0] if p.oil_applicable else None,
+                  ((f"參考 {ref_v[0]:.2f} {vu}", ref_v[0]),)),
+        _oil_spec("sw_oil", "回油需求比例", "最低質量流率需求 ÷ 研究質量流率（%）", points, gaps, cats, tag, kind, xs, xlabel,
+                  lambda p: p.oil_ratio * 100.0 if p.oil_applicable else None, (("100%", 100.0),)),
+        _oil_spec("sw_flow", "回油最低質量流率需求", f"質量流率（{mu}）", points, gaps, cats, tag, kind, xs, xlabel,
+                  lambda p: fmt.mass_flow_value(p.oil_min_flow_kg_s)[0] if p.oil_applicable else None, ()),
+    ]
+
+
+def _oil_spec(key, title, ylabel, points, gaps, cats, tag, kind, xs, xlabel, getter, refs) -> ChartSpec:
+    values = tuple(getter(p) if p.status == "valid" else None for p in points)
+    new_gaps = tuple(g if g else ("不適用（無吸氣上升段）" if p.status == "valid" and not p.oil_applicable else "")
+                     for p, g in zip(points, gaps))
+    return ChartSpec(key, title, ylabel, cats, (ChartSeries(title, values),), new_gaps, refs, tag + "｜回油僅為流速篩查",
+                     kind=kind, xs=xs, xlabel=xlabel)
