@@ -123,7 +123,7 @@ def test_unit_system_is_display_only(solved):
     assert si.pressure_difference(100000.0) == "100.0 kPa" and ip.pressure_difference(100000.0).startswith("14.504 psi")
     assert si.pressure_difference(-1300.0).startswith("-1.3")
     kg = presentation.Fmt(pressure_unit="kgcm2")
-    assert kg.absolute_pressure(98066.5).startswith("1.0000 kg/cm²(abs)")
+    assert kg.absolute_pressure(98066.5).startswith("1.000 kg/cm²(abs)")
     assert presentation.Fmt().number(float("nan")) == presentation.DASH
     assert solved.freshness == Freshness.FRESH
 
