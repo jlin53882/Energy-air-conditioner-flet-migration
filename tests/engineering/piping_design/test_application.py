@@ -423,3 +423,17 @@ def test_component_detail_has_inlet_outlet_and_no_baseline_substitute(solved):
     assert abs(sum(v for _n, v in liquid.pressure_bar) - combo.liquid.dp_total_pa) < 1e-6
     valve = component_detail("valve", solved.result, combo, fmt)
     assert next(d for d in valve.derived if d.label.startswith("等焓")).value == "≈ 0"
+
+
+def test_matrix_cells_carry_relative_shade_and_symbols(solved):
+    fmt = presentation.Fmt()
+    cop = presentation.matrix_cells(solved.result, "cop", fmt)
+    valid = [c for row in cop for c in row if c.status == "valid"]
+    assert valid and all(c.shade is not None and 0.0 <= c.shade <= 1.0 for c in valid)
+    assert min(c.shade for c in valid) == 0.0 and max(c.shade for c in valid) == 1.0
+    invalid = [c for row in cop for c in row if c.status == "invalid"]
+    assert invalid and all(c.symbol == "×" and c.shade is None for c in invalid)
+    stale = presentation.matrix_cells(solved.result, "cop", fmt, stale=True)
+    assert all(c.shade is None for row in stale for c in row)
+    oil = presentation.matrix_cells(solved.result, "oil_ratio", fmt)
+    assert all(c.status in ("na", "invalid") for row in oil for c in row)  # 室內機在上：回油不適用

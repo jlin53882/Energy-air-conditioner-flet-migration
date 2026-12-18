@@ -200,7 +200,7 @@ class DiagramPanel:
         colors = [TOKENS.primary_soft if (row[0] in keep) else None for row in rows]
         compact = [[r[0], f"{r[1]}｜{r[10]}", r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]] for r in rows]
         table = PagedTable(["點", "位置／來源", "壓力", "溫度", "比焓", "比熵", "密度", "相態", "乾度 x", "過熱／過冷"], compact,
-                           [30, 230, 115, 85, 105, 125, 95, 90, 70, 100], row_colors=colors)
+                           [30, 230, 115, 85, 105, 125, 95, 90, 70, 100], row_bg=colors)
         return _card("八個狀態點", "2≡3、6≡7（簡化重合）；2、3 為等熵壓縮出口。選上方狀態點會標亮對應列", table)
 
     def render(self) -> ft.Control:

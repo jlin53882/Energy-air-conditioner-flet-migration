@@ -16,8 +16,9 @@ from domain.engineering.piping_design.results import LineSolution
 from ...theme import TOKENS
 from ..engineering.widgets import PagedTable, caption, chips, panel, text
 
-CHART_WIDTH = 470
-CHART_HEIGHT = 294
+CHART_WIDTH = 530
+CHART_HEIGHT = 331
+BAR_MAX = 100  # 資料長條最長像素
 
 
 def _image(png: bytes | None, width: int = CHART_WIDTH, height: int = CHART_HEIGHT) -> ft.Control:
@@ -28,6 +29,14 @@ def _image(png: bytes | None, width: int = CHART_WIDTH, height: int = CHART_HEIG
 
 def _grid(images: list[ft.Control]) -> ft.Control:
     return ft.Row(images, wrap=True, spacing=TOKENS.spacing_md, run_spacing=TOKENS.spacing_md)
+
+
+def _data_bar(value: float, top: float, label: str) -> ft.Control:
+    """表格內嵌資料長條（長度＝數值占最大值的比例）。"""
+    share = 0.0 if top <= 0 else max(0.0, min(1.0, value / top))
+    return ft.Row([ft.Container(width=max(2, round(share * BAR_MAX)), height=10, bgcolor=TOKENS.primary,
+                                border_radius=ft.BorderRadius.all(2)),
+                   text(label, size=TOKENS.caption, selectable=False)], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
 
 class ChartsSection:
@@ -61,48 +70,47 @@ class ChartsSection:
             line = result.liquid_lines[smallest]
             head = text(f"整段不閃蒸的最小液管尺寸：{size_label(smallest)}；沿程最低 SC {fmt.delta_t(line.min_margin_k)}，"
                         f"位置 {fmt.length(line.min_margin_position_m)}", weight=ft.FontWeight.W_600)
+        values = [x.min_margin_k for x in result.liquid_lines.values() if isinstance(x, LineSolution)]
+        top = max(values) if values else 1.0
         rows, previous = [], None
         for sid in result.liquid_lines:
             line = result.liquid_lines[sid]
             if isinstance(line, LineSolution):
                 gain = "—" if previous is None else fmt.delta_t(line.min_margin_k - previous)
-                rows.append([size_label(sid), fmt.delta_t(line.min_margin_k), fmt.length(line.min_margin_position_m),
-                             fmt.pressure_difference(line.dp_total_pa, 2), "可計算", gain])
+                rows.append([size_label(sid), _data_bar(line.min_margin_k, top, fmt.delta_t(line.min_margin_k)),
+                             fmt.length(line.min_margin_position_m), fmt.pressure_difference(line.dp_total_pa, 2), "可計算", gain])
                 previous = line.min_margin_k
             else:
                 from application.engineering.piping_design.presentation import failure_message
 
                 rows.append([size_label(sid), "—", "—", "—", failure_message(line, fmt), "—"])
-        png = self.ctx.services.chart_png(comparison.liquid_chart(result, fmt, self._tag))
-        return panel("液管檢查：沿程最低過冷度", head, _image(png), PagedTable(
-            ["液管", "最低 SC", "最低位置", "總壓差", "狀態", "較前一有效尺寸"], rows, [110, 100, 100, 100, 220, 120]),
-            note="只看液管本身是否全程維持過冷，僅依研究單相條件，不代表實機管路合規；不給「推薦」")
+        colors = [TOKENS.primary_soft if sid == session.selection.liquid_size_id else None for sid in result.liquid_lines]
+        return panel("液管檢查：沿程最低過冷度", head, PagedTable(
+            ["液管", "沿程最低 SC", "最低位置", "總壓差", "狀態", "較前一有效尺寸"], rows, [110, 230, 100, 110, 220, 120],
+            row_bg=colors),
+            note="只看液管本身是否全程維持過冷，僅依研究單相條件，不代表實機管路合規；不給「推薦」。長條＝SC 大小")
 
     def suction(self) -> ft.Control:
-        """吸氣管並列比較四圖＋邊際效益表。"""
+        """吸氣管並列比較四張圖（壓差分解可切吸氣管／液管）＋邊際效益表。"""
         session, fmt = self.ctx.session, self.ctx.fmt
         liquid_id = session.selection.liquid_size_id
         specs = comparison.suction_charts(session.result, liquid_id, fmt, self._tag)
-        images = [_image(self.ctx.services.chart_png(s)) for s in specs]
-        marginal = PagedTable(["吸氣管", "比較基準", "COP 差", "相對改善"],
-                              comparison.marginal_rows(session.result, liquid_id, fmt), [190, 190, 100, 100])
-        return panel(f"吸氣管並列比較（液管固定 {size_label(liquid_id)}）", _grid(images),
-                     text("邊際效益（相鄰有效尺寸）", weight=ft.FontWeight.W_600), marginal,
-                     note="同工況下有效液管尺寸不直接改變 COP，所以同一吸氣管欄的 COP 相同是模型特性；"
-                          "最高 COP 只代表本工況有效候選中最高，不是推薦。")
-
-    def pressure(self) -> ft.Control:
-        """壓差分解圖（可切管別）。"""
-        fmt = self.ctx.fmt
 
         def pick(role: str) -> None:
             self.dp_role = role
             self.ctx.refresh()
 
-        spec = comparison.pressure_chart(self.ctx.session.result, self.dp_role, fmt, self._tag)
-        return panel("壓差分解（帶號）", chips((("suction", "吸氣管"), ("liquid", "液管")), self.dp_role, pick),
-                     _image(self.ctx.services.chart_png(spec)),
-                     note="ΔP = P_in − P_out；正值＝壓力下降、負值＝靜壓回升。這是壓差，不是絕對壓力")
+        dp_spec = comparison.pressure_chart(session.result, self.dp_role, fmt, self._tag)
+        cells = [_image(self.ctx.services.chart_png(specs[0])), _image(self.ctx.services.chart_png(specs[1])),
+                 ft.Column([chips((("suction", "吸氣管"), ("liquid", "液管")), self.dp_role, pick),
+                            _image(self.ctx.services.chart_png(dp_spec))], spacing=TOKENS.spacing_xs),
+                 _image(self.ctx.services.chart_png(specs[3]))]
+        marginal = PagedTable(["吸氣管", "比較基準", "COP 差", "相對改善"],
+                              comparison.marginal_rows(session.result, liquid_id, fmt), [190, 190, 100, 100])
+        return panel(f"吸氣管並列比較（液管固定 {size_label(liquid_id)}）", _grid(cells),
+                     text("邊際效益（相鄰有效尺寸）", weight=ft.FontWeight.W_600), marginal,
+                     note="同工況下有效液管尺寸不直接改變 COP，所以同一吸氣管欄的 COP 相同是模型特性；"
+                          "最高 COP 只代表本工況有效候選中最高，不是推薦。壓差＝P_in − P_out，正值＝壓力下降、負值＝靜壓回升。")
 
     def oil(self) -> ft.Control:
         """回油專項：三張圖共用管徑軸，參考流速可切換（只換參考值，不重算）。"""

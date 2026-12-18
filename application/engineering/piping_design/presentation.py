@@ -6,7 +6,7 @@ UI 只能呼叫這裡取得字串與表格列；所有單位換算集中在 :mod
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
@@ -473,6 +473,10 @@ class MatrixCell:
     status: str
     text: str
     detail: str
+    shade: float | None = None
+    """0～1：同一指標有數值的格子中的相對大小（深淺用）；無數值為 None。"""
+    symbol: str = ""
+    """狀態符號（✓ 達到、! 未達、× 無效），不只靠顏色表示。"""
 
 
 def matrix_cells(result: StudyResult, metric: str, fmt: Fmt, stale: bool = False,
@@ -501,9 +505,50 @@ def matrix_cells(result: StudyResult, metric: str, fmt: Fmt, stale: bool = False
             elif isinstance(combo, ValidCombination):
                 row.append(MatrixCell(liquid_id, suction_id, status, _metric_text(combo, metric, fmt), ""))
             else:
-                row.append(MatrixCell(liquid_id, suction_id, status, STATUS_LABELS[status], failure_message(combo, fmt)))
+                row.append(MatrixCell(liquid_id, suction_id, status, STATUS_LABELS[status], failure_message(combo, fmt),
+                                      symbol="×" if status in ("invalid", "flash", "saturation", "failure") else ""))
         rows.append(row)
-    return rows
+    return _shaded(result, rows, metric, oil_ref, stale)
+
+
+def _metric_number(combo: ValidCombination, metric: str, oil_ref: float) -> float | None:
+    if metric in OIL_METRICS:
+        oil, item = oil_assessment_at(combo, oil_ref)
+        if oil is None or not oil.applicable or item is None:
+            return None
+        return {"riser_vmin": oil.min_riser_velocity_m_s, "oil_flow": item.minimum_mass_flow_kg_s,
+                "oil_ratio": item.demand_ratio}[metric]
+    return {"cop": combo.cycle.performance.cop, "delta_cop": combo.delta_cop_percent,
+            "dp_liquid": combo.liquid.dp_total_pa, "dp_suction": combo.suction.dp_total_pa,
+            "min_sc": combo.liquid.min_margin_k, "velocity": combo.suction.max_velocity_m_s}[metric]
+
+
+def _shaded(result: StudyResult, rows: list[list[MatrixCell]], metric: str, oil_ref: float, stale: bool):
+    """為有數值的格子補上相對深淺（0～1）與達標符號。"""
+    if stale:
+        return rows
+    values: dict[tuple[str, str], float] = {}
+    for row in rows:
+        for cell in row:
+            combo = result.combination(cell.liquid_id, cell.suction_id)
+            if isinstance(combo, ValidCombination):
+                number = _metric_number(combo, metric, oil_ref)
+                if number is not None:
+                    values[(cell.liquid_id, cell.suction_id)] = number
+    low, high = (min(values.values()), max(values.values())) if values else (0.0, 0.0)
+    out = []
+    for row in rows:
+        new_row = []
+        for cell in row:
+            number = values.get((cell.liquid_id, cell.suction_id))
+            if number is None:
+                new_row.append(cell)
+                continue
+            share = 0.5 if high == low else (number - low) / (high - low)
+            symbol = {"oil_ok": "✓", "oil_below": "!"}.get(cell.status, "")
+            new_row.append(replace(cell, shade=share, symbol=symbol))
+        out.append(new_row)
+    return out
 
 
 def oil_ratio_text(combo: ValidCombination, ref: float) -> str:
