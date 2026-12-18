@@ -14,7 +14,7 @@ from domain.engineering.piping_design.cycle import LABELS
 from domain.engineering.piping_design.properties import FluidModel
 from domain.engineering.piping_design.results import PipedCycle, ValidCombination
 
-from .presentation import DASH, Fmt
+from .presentation import DASH, Fmt, sci_or_zero
 
 DOME_POINTS = 48
 PATH_POINTS = 14
@@ -184,14 +184,14 @@ def component_rows(key: str, result, combo, fmt: Fmt) -> list[list[str]]:
                 ["壓縮比 P_c/P_1", f"{s['2'].pressure_pa / s['1'].pressure_pa:.3f}"],
                 ["比功 h₂−h₁", fmt.enthalpy(work)], ["功率", fmt.power(perf.compressor_power_w)],
                 ["等熵效率", f"{cond.isentropic_efficiency * 100:.0f}%（研究假設）"],
-                ["熵差 s₂−s₁", f"{(s['2'].entropy_j_kg_k - s['1'].entropy_j_kg_k):.3e} J/(kg·K)（ηis = 100% 時應為 0）"]]
+                ["熵差 s₂−s₁", f"{sci_or_zero(s['2'].entropy_j_kg_k - s['1'].entropy_j_kg_k, 1e-3)} J/(kg·K)（ηis = 100% 時應為 0）"]]
     if key == "condenser":
         return [["入口 3", point("3")], ["出口 4", point("4")], ["冷凝溫度", fmt.temperature(cond.condensing_temperature_k)],
                 ["排熱量 ṁ(h₃−h₄)", fmt.power(perf.heat_rejection_w)], ["出口過冷度 SC₄", fmt.delta_t(cond.subcooling_k)]]
     if key == "valve":
         q = s["6"].quality
         return [["入口 5", point("5")], ["出口 6", point("6")],
-                ["等焓驗證 h₆−h₅", f"{s['6'].enthalpy_j_kg - s['5'].enthalpy_j_kg:.3e} J/kg"],
+                ["等焓驗證 h₆−h₅", f"{sci_or_zero(s['6'].enthalpy_j_kg - s['5'].enthalpy_j_kg, 1e-3)} J/kg"],
                 ["出口乾度 x", DASH if q is None else f"{q:.4f}"]]
     if key == "evaporator":
         return [["入口 7", point("7")], ["出口 8", point("8")], ["蒸發溫度", fmt.temperature(cond.evaporating_temperature_k)],

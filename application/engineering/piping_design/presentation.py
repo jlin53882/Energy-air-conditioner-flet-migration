@@ -305,6 +305,44 @@ class Fmt:
         return DASH if not _finite(value) else f"{value:.{digits}f}"
 
 
+
+# ----- 不使用 e 記號的數值文字 -----
+_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def sci(value: float | None, digits: int = 2) -> str:
+    """以「a × 10ⁿ」表示的數值（不使用 e 記號；一般大小的數照常顯示）。
+
+參數：
+    value: 數值。
+    digits: 有效位數。
+
+回傳：
+    字串；非有限值回傳破折號。"""
+    if not _finite(value):
+        return DASH
+    if value == 0:
+        return "0"
+    if 1e-3 <= abs(value) < 1e6:
+        return f"{value:.{digits}g}"
+    mantissa, exponent = f"{value:.{max(digits - 1, 0)}e}".split("e")
+    return f"{mantissa} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
+
+
+def sci_or_zero(value: float | None, tolerance: float, digits: int = 2) -> str:
+    """絕對值在容許值內顯示「≈ 0」，否則用 sci。
+
+參數：
+    value: 數值。
+    tolerance: 容許值（同單位）。
+    digits: 有效位數。
+
+回傳：
+    字串。"""
+    if not _finite(value):
+        return DASH
+    return "≈ 0" if abs(value) <= tolerance else sci(value, digits)
+
 # ----- 狀態與原因 -----
 STATUS_LABELS = {
     "valid": "可計算", "flash": "閃蒸", "saturation": "飽和邊界", "missing": "資料不足",

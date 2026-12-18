@@ -79,9 +79,9 @@ def differing_conditions(a: CaseSlot, b: CaseSlot) -> list[str]:
     names = [f.name for f in fields(StudyConditions) if getattr(a.conditions, f.name) != getattr(b.conditions, f.name)]
     if a.kind == "current" and b.kind == "current":
         if a.selection.liquid_size_id != b.selection.liquid_size_id:
-            names.append("liquid_size")
+            names.append("liquid_size_id")
         if a.selection.suction_size_id != b.selection.suction_size_id:
-            names.append("suction_size")
+            names.append("suction_size_id")
     return names
 
 
@@ -202,6 +202,21 @@ def slot_lines(slot: CaseSlot | None, fmt: Fmt) -> list[str]:
     return lines
 
 
+CONDITION_LABELS = {
+    "liquid_size_id": "液管管徑", "suction_size_id": "吸氣管管徑", "indoor_position": "室內機位置",
+    "total_length_m": "管路總長", "vertical_length_m": "垂直高差", "subcooling_k": "過冷度",
+    "superheat_k": "過熱度", "capacity_w": "製冷量", "evaporating_temperature_k": "蒸發溫度",
+    "condensing_temperature_k": "冷凝溫度", "isentropic_efficiency": "等熵效率", "segments": "分段數",
+    "roughness_m": "粗糙度", "elbows_per_line": "彎頭數", "elbow_le_over_d": "彎頭 Le/D", "fluid": "冷媒",
+    "reference_state": "基準狀態", "oil_thresholds_m_s": "回油門檻",
+}
+
+
+def condition_label(name: str) -> str:
+    """條件欄位的中文名稱（找不到時原樣回傳）。"""
+    return CONDITION_LABELS.get(name, name)
+
+
 def attribution_hint(a: CaseSlot | None, b: CaseSlot | None) -> str:
     """是否為單變因比較的提示。
 
@@ -219,8 +234,8 @@ def attribution_hint(a: CaseSlot | None, b: CaseSlot | None) -> str:
     if len(names) == 0:
         return "A、B 的輸入與管徑相同。"
     if len(names) > 1:
-        return f"A、B 有 {len(names)} 項條件不同（{'、'.join(names)}）：不是單變因比較，不能把差異歸因於其中一項。"
-    return f"單變因比較：只有 {names[0]} 不同。"
+        return f"A、B 有 {len(names)} 項條件不同（{'、'.join(condition_label(n) for n in names)}）：不是單變因比較，不能把差異歸因於其中一項。"
+    return f"單變因比較：只有{condition_label(names[0])}不同。"
 
 
 def compare_chart_specs(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: float = 7.62):

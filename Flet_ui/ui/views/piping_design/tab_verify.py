@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import flet as ft
 
-from application.engineering.piping_design.presentation import size_label
+from application.engineering.piping_design.presentation import sci, size_label
 from application.engineering.piping_design.services import ConvergenceRow, VerificationRequest, convergence_verdict
 from application.engineering.piping_design.verification import CATEGORY_LABELS, HISTORICAL
 from domain.engineering.piping_design.common import StudyCancelled
@@ -138,7 +138,7 @@ class VerifyTab(PipingTab):
         if job is not None and not job.running and not job.error and not job.cancelled and not checks:
             parts.append(caption("該管徑組合沒有有效循環，無法驗算。"))
         if checks:
-            rows = [[c.name, f"{c.expected:.8g}", f"{c.actual:.8g}", f"{c.error:.1e}", f"{c.tolerance:.0e}", c.unit,
+            rows = [[c.name, f"{c.expected:.8g}", f"{c.actual:.8g}", sci(c.error, 2), sci(c.tolerance, 1), c.unit,
                      "通過" if c.passed else "未通過", c.note] for c in checks]
             parts.append(PagedTable(["項目", "獨立值", "研究值", "相對誤差", "容許", "單位", "結果", "備註"], rows,
                                     [200, 120, 120, 90, 70, 60, 70, 220],
@@ -150,7 +150,7 @@ class VerifyTab(PipingTab):
         fmt = self.ctx.fmt
         if row.cop is None:
             return [str(row.n), row.status, row.message, "", "", "", "", ""]
-        err = "" if ref is None or ref.cop is None or ref is row else f"{abs(row.cop - ref.cop) / ref.cop:.1e}"
+        err = "" if ref is None or ref.cop is None or ref is row else sci(abs(row.cop - ref.cop) / ref.cop, 2)
         return [str(row.n), row.status, f"{row.cop:.8f}", err, fmt.pressure_difference(row.dp_liquid_pa, 3),
                 fmt.pressure_difference(row.dp_suction_pa, 3),
                 f"{fmt.delta_t(row.min_sc_k)} @ {fmt.length(row.min_sc_position_m)}",
@@ -169,7 +169,7 @@ class VerifyTab(PipingTab):
             if verdict:
                 parts.append(text("N = 200 對 N = 400 的判定（門檻為共識提案，待確認）", weight=ft.FontWeight.W_600))
                 parts.append(PagedTable(["項目", "差值", "容許", "結果"], [
-                    [label, f"{diff:.3g}", f"{tol:.3g}", "通過" if ok else "未通過"] for label, diff, tol, ok in verdict],
+                    [label, sci(diff, 3), sci(tol, 3), "通過" if ok else "未通過"] for label, diff, tol, ok in verdict],
                     [220, 110, 110, 80], row_colors=[None if ok else TOKENS.error for _l, _d, _t, ok in verdict]))
             else:
                 parts.append(caption("N = 200 或 400 無效，無法判定收斂（各 N 的狀態如上）。"))

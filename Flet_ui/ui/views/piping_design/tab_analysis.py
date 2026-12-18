@@ -7,7 +7,7 @@ import base64
 import flet as ft
 
 from application.engineering.piping_design.presentation import (
-    failure_message, oil_rows, pressure_budget_rows, size_label,
+    failure_message, oil_rows, pressure_budget_rows, sci_or_zero, size_label,
 )
 from domain.engineering.piping_design.results import ValidCombination
 
@@ -108,7 +108,7 @@ class AnalysisTab(PipingTab):
         return ft.Column([
             *([banner] if banner else []),
             ft.Row([self.ctx.kpi("COP", fmt.number(combo.cycle.performance.cop, 3), note=f"ΔCOP {fmt.percent(combo.delta_cop_percent)}"),
-                    self.ctx.kpi("能量平衡殘差", f"{combo.cycle.performance.energy_balance_residual_w:.1e} W", note="Qc − Qe − W")],
+                    self.ctx.kpi("能量平衡殘差", f"{sci_or_zero(combo.cycle.performance.energy_balance_residual_w, 1e-6)} W", note="Qc − Qe − W")],
                    wrap=True, spacing=TOKENS.spacing_sm),
             selector, self._line_panel(self.which, combo),
             panel("沿程剖面", self._figure(role_line, title), self._profile_table(role_line),

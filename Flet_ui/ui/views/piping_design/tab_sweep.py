@@ -63,7 +63,10 @@ class SweepPanel:
             self.ctx.refresh()
             return
         try:
-            start, stop, step = sweep.parse_range(self.mode, self._range_texts(), self._ip())
+            if self.mode == "diameter":
+                start = stop = step = 0.0  # 管徑掃描不使用數值範圍
+            else:
+                start, stop, step = sweep.parse_range(self.mode, self._range_texts(), self._ip())
             request = sweep.SweepRequest(session.conditions, session.selection, self.mode, self.role, start, stop, step,
                                          self.oil_ref)
             request.base.validate()
