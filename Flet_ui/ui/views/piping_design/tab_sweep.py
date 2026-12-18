@@ -55,6 +55,8 @@ class SweepPanel:
         self.texts: dict[str, str] = {}
         self.error = ""
         self.running = False
+        self.running_request: sweep.SweepRequest | None = None
+        """掃描進行中的請求快照：執行期間「本次掃描固定」要顯示它，不能跟著主研究改變。"""
         self.progress = (0, 0)
         self.result = None
         self.message = ""
@@ -96,6 +98,7 @@ class SweepPanel:
             self.ctx.refresh()
             return
         self.error, self.message, self.result, self.running = "", "", None, True
+        self.running_request = request
         self._token += 1
         token, cancel = self._token, threading.Event()
         self._cancel = cancel
@@ -184,7 +187,7 @@ class SweepPanel:
             reference.append(hint("室內機在上時吸氣管往下流、沒有上升段，切換參考流速不會改變結果；改成「室內機在下」才會評估回油。"))
         parts.append(self._labelled("回油參考流速（只影響回油欄）", *reference))
         session = self.ctx.session
-        ran = self.result.request if self.result is not None and not self.running else None  # 結果區要顯示「實際算出這份結果的」條件
+        ran = self.running_request if self.running else self.result.request if self.result is not None else None  # 顯示實際算出（或正在算）的條件
         fixed = ran.selection if ran is not None else session.selection
         parts.append(hint("本次掃描固定：" + conditions_summary(ran.base if ran is not None else self._base(), fixed.liquid_size_id,
                                                             fixed.suction_size_id, fmt)

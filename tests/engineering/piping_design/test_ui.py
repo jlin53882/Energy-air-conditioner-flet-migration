@@ -342,12 +342,14 @@ def test_manual_display_mode_switch_changes_what_is_shown(view):
 
 def test_ui_and_application_never_format_numbers_with_exponent_notation():
     """``f"{x:.4g}"`` 在 ≥ 10⁴ 的數（英制 BTU/h 很常見）會變成 ``1.706e+04``。要用 ``plain.plain_number``。"""
-    bad = re.compile(r"\{[^{}]*:[+\-]?\d*\.?(?:\d+|\{[^{}]+\})?[gG]\}")  # e 格式只用於 sci() 轉成「× 10ⁿ」
+    bad = re.compile(r"\{[^{}]*:[+\-]?\d*\.?(?:\d+|\{[^{}]+\})?[gGeE]\}")  # sci() 內拆尾數與指數那一行例外（見下）
     app = ROOT / "application" / "engineering" / "piping_design"
     for path in [*sorted(UI.rglob("*.py")), *sorted(app.glob("*.py"))]:
         if path.name == "plain.py":
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if '.split("e")' in line:
+                continue
             assert not bad.search(line.split("#")[0]), f"{path.name}:{number} 請改用 plain_number（不要 e 記號）：{line.strip()}"
 
 
@@ -359,7 +361,7 @@ def test_imperial_display_has_no_exponent_notation_anywhere(view):
         view.perform_calculation()
     view.session.set_selection(PipeSelection("acr_1_4", "acr_1_2"))
     view.set_output_unit_system("Imperial")
-    exponent = re.compile(r"\b\d+(?:\.\d+)?[eE][+-]\d+\b")
+    exponent = re.compile(r"(?<![0-9A-Za-z])\d+(?:\.\d+)?[eE][+-]\d+")
     try:
         from Flet_ui.ui.views.piping_design.view import TAB_KEYS
 

@@ -70,5 +70,6 @@ def test_plain_number_keeps_tiny_values_and_sci_never_prints_exponent_for_mid_ra
     from application.engineering.piping_design.presentation import sci
 
     assert plain_number(1e-13) != "0" and plain_number(-1.2e-13).startswith("-0.0000000000001") and plain_number(-0.0) == "0"
+    assert plain_number(1e-41) != "0" and plain_number(-1e-41) != "-0" and plain_number(5e-324) != "0"
     assert plain_number(9999.99) == "10000" and plain_number(float("nan")) == "nan"
     assert [sci(100, 2), sci(999.9, 3), sci(12345, 3)] == ["100", "1000", "12345"]  # 以前會是 1e+02／1e+03／1.23e+04

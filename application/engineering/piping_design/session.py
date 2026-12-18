@@ -225,6 +225,11 @@ class PipingDesignSession:
             self._cancel.set()
             self.job_state = JobState.IDLE
 
+    def is_current(self, generation: int) -> bool:
+        """此世代的工作是否仍是最新一次（被新計算或載入案例取代後為 False）。"""
+        with self._lock:
+            return generation == self._generation
+
     def cancel(self) -> None:
         """要求取消；已完成的結果保留，進行中的結果不會被採用。
 
@@ -272,7 +277,8 @@ class PipingDesignSession:
         lines = [result.liquid_lines[size_id] for size_id in SIZE_IDS]
         self.auto_liquid = AutoLiquid(chosen, previous, None if isinstance(event, LineSolution) else event,
                                       chosen is None and all(isinstance(line, LiquidFlash) for line in lines),
-                                      next((line for line in lines if not isinstance(line, LineSolution)), None))
+                                      next((line for line in lines if not isinstance(line, (LineSolution, LiquidFlash))),
+                                           next((line for line in lines if not isinstance(line, LineSolution)), None)))
         if chosen is not None:
             self.selection = PipeSelection(chosen, self.selection.suction_size_id)
 

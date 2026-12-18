@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 
 
 def plain_number(value: float, sig: int = 4) -> str:
@@ -14,6 +15,8 @@ def plain_number(value: float, sig: int = 4) -> str:
         return "0" if value == 0 else str(value)
     magnitude = math.floor(math.log10(abs(value)))
     text = f"{value:.{min(40, max(0, sig - 1 - magnitude))}f}"
+    if float(text) == 0:  # 小於 1e-40 這類極小值：改用十進位展開，不要顯示成 0／-0
+        text = format(Decimal(f"{value:.{sig - 1}e}"), "f")
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 

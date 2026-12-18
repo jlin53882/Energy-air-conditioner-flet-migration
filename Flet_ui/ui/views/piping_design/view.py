@@ -130,6 +130,8 @@ class PipingDesignView(ft.Column):
 
         def done(outcome: CalculationOutcome) -> None:
             accepted = self.session.accept(generation, snapshot, outcome.value, outcome.error)
+            if not accepted and not self.session.is_current(generation):
+                return  # 已被新的計算或載入案例取代：不要覆蓋目前畫面的訊息
             if accepted:
                 self.notify("計算完成。")
             elif self.session.job_state == JobState.FAILED:

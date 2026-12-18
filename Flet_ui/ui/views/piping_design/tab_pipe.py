@@ -23,6 +23,7 @@ from .units import compact_size, split_unit
 
 CELL_H, LABEL_W, INVALID_W, HEAD_H, GAP, SIDE_W = 48, 112, 30, 34, 4, 22
 GOOD, BAD = "oil_ok", "oil_below"
+BUSY = (JobState.RUNNING, JobState.CANCELLING)
 
 
 def _pair(liquid_id: str, suction_id: str) -> str:
@@ -68,7 +69,7 @@ class PipeTab(PipingTab):
         preview = self.preview
         self.preview = None
         session = self.ctx.session
-        if session.job_state != JobState.IDLE:
+        if session.job_state in BUSY:
             self.ctx.notify("計算進行中，完成後液管會自動選為最小不閃蒸尺寸；請等計算完成再套用。")
         elif (preview is not None and preview[2] == (session.result_fingerprint or "") and not session.draft_dirty
                 and session.freshness == Freshness.FRESH):
@@ -272,7 +273,7 @@ class PipeTab(PipingTab):
                      f"液管最低 SC {self.ctx.fmt.delta_t(combo.liquid.min_margin_k - current.liquid.min_margin_k)}。")
             extra.append(callout("info", "i", txt(delta, 12, C.lo)))
         return card("候選預覽", title, ft.Container(self._facts(combo), margin=ft.Margin.symmetric(vertical=8)), *extra,
-                    ft.Container(ft.Row([button("套用此組合", self._apply, "pri", disabled=self.ctx.session.job_state != JobState.IDLE), button("取消", self._cancel)], spacing=8),
+                    ft.Container(ft.Row([button("套用此組合", self._apply, "pri", disabled=self.ctx.session.job_state in BUSY), button("取消", self._cancel)], spacing=8),
                                  margin=ft.Margin.only(top=12)), right=tag("尚未套用", "lo"))
 
     def render(self) -> ft.Control:

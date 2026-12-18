@@ -93,3 +93,14 @@ def test_loading_a_case_voids_a_running_calculation(provider):
     session.set_selection(PipeSelection("acr_5_8", "acr_5_8"))
     assert session.accept(generation, snapshot, None, None) is False
     assert session.selection == PipeSelection("acr_5_8", "acr_5_8") and session.result is None
+
+
+def test_stale_completion_after_case_load_is_ignored_and_failed_state_does_not_block_apply(provider):
+    from application.engineering.piping_design.session import JobState
+    from Flet_ui.ui.views.piping_design.tab_pipe import BUSY
+
+    assert JobState.FAILED not in BUSY and JobState.RUNNING in BUSY and JobState.CANCELLING in BUSY
+    session = PipingDesignSession(provider)
+    generation, _snapshot, _work = session.start_work()
+    session.invalidate_work()
+    assert session.is_current(generation) is False and session.job_state == JobState.IDLE
