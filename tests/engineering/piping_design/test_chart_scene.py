@@ -1,5 +1,8 @@
 """圖表場景與顯示輔助的回歸測試（審查抓到的邊界：全無效、孤立有效點、能量平衡容許值）。"""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from application.engineering.piping_design.chart_scene import convergence_scene, line_scene, vbars_scene
@@ -78,42 +81,66 @@ def test_plain_number_keeps_tiny_values_and_sci_never_prints_exponent_for_mid_ra
     assert [sci(100, 2), sci(999.9, 3), sci(12345, 3)] == ["100", "1000", "12345"]  # 以前會是 1e+02／1e+03／1.23e+04
 
 
-@pytest.mark.parametrize("fluid", ["R32", "R134a", "R717", "R600a", "R290"])
-def test_fluid_specific_charts_include_cycle_and_bound_zoom_paths(fluid, tmp_path):
-    from application.engineering.piping_design.thermo_scene import thermo_scene
+# Add a named case here to run it through the complete chart matrix in CI.
+_CHART_CASES = json.loads(Path(__file__).with_name("chart_cases.json").read_text(encoding="utf-8"))
+
+
+def test_chart_cases_retain_original_coverage():
+    assert {"R32", "R134a", "R717", "R600a", "R290", "R22", "R1234yf", "R152A", "R125", "R123", "R245fa"} <= {
+        case["fluid"] for case in _CHART_CASES.values()
+    }
+
+
+@pytest.fixture(scope="module", params=list(_CHART_CASES))
+def chart_data(request, tmp_path_factory):
     from domain.engineering.piping_design.inputs import StudyConditions
     from Flet_ui.engineering.piping_design_composition import build_piping_design
     from infrastructure.storage.json_document_store import JsonDocumentStore
 
-    session, services = build_piping_design(JsonDocumentStore(tmp_path / "cases"), tmp_path / "out")
-    session.set_conditions(StudyConditions(fluid=fluid, segments=16))
+    conditions = StudyConditions(**{"segments": 20, **_CHART_CASES[request.param]})
+    root = tmp_path_factory.mktemp("chart")
+    session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
+    session.set_conditions(conditions)
     result = session.run_blocking()
     sel = session.selection
     data = services.diagram_data(result, sel.liquid_size_id, sel.suction_size_id)
-    dome, current, baseline = data
-    assert dome.fluid == fluid
+    assert data[0].fluid == conditions.fluid
+    return data
+
+
+def test_saturation_sampling(chart_data):
+    dome = chart_data[0]
     assert dome.liquid[-1] == dome.vapor[-1] == dome.critical
     for branch in (dome.liquid, dome.vapor):
+        assert len(branch) > 1
         assert all(0 < b.t - a.t <= 3.01 for a, b in zip(branch, branch[1:], strict=False))
-    for mode in ("ph", "ts"):
-        for component in ("compressor", "liquid", "suction"):
-            scene = thermo_scene(dome, current, baseline, mode=mode, width=480, height=430,
-                                 component=component, point="", with_baseline=True, p_factor=0.01, p_label="bar")
-            left, top, width, height = scene.plot
-            dots = [p for p in scene.overlay if isinstance(p, Dot)]
-            ticks = [p.text for p in scene.overlay if isinstance(p, Label) and p.x == left - 6]
-            assert len(set(ticks)) == len(ticks) >= 2
-            if component == "compressor":
-                assert len(dots) == 6
-                assert any(isinstance(p, Dot) and top < p.y < top + height for p in scene.clipped)
-                for item in scene.clipped:
-                    if isinstance(item, Poly) and item.color in ("pr", "hi"):
-                        assert all(left <= x <= left + width and top <= y <= top + height for x, y in item.pts)
-            else:
-                assert len(dots) >= 2
-                for item in scene.clipped:
-                    if isinstance(item, Poly):
-                        assert all(-8 <= x <= scene.width + 8 and -8 <= y <= scene.height + 8 for x, y in item.pts)
+
+
+@pytest.mark.parametrize("unit,factor", [("kPa", 1), ("bar", 0.01), ("psi", 0.1450377)], ids=["kPa", "bar", "psi"])
+@pytest.mark.parametrize("width", [360, 550, 960])
+@pytest.mark.parametrize("component", ["compressor", "liquid", "suction"])
+@pytest.mark.parametrize("mode", ["ph", "ts"])
+def test_fluid_specific_charts_include_cycle_and_bound_zoom_paths(chart_data, mode, component, width, unit, factor):
+    from application.engineering.piping_design.thermo_scene import thermo_scene
+
+    scene = thermo_scene(*chart_data, mode=mode, width=width, height=430, component=component,
+                         point="", with_baseline=True, p_factor=factor, p_label=f"{unit}(abs)")
+    left, top, w, h = scene.plot
+    dots = [p for p in scene.overlay if isinstance(p, Dot)]
+    ticks = [p.text for p in scene.overlay if isinstance(p, Label) and p.x == left - 6]
+    assert len(set(ticks)) == len(ticks) >= 2
+    overview = component == "compressor"
+    assert len(dots) == (6 if overview else 2)
+    assert all(left <= p.x <= left + w and top <= p.y <= top + h for p in dots)
+    paths = [p for p in scene.clipped if isinstance(p, Poly)]
+    if overview:
+        assert any(isinstance(p, Dot) and top < p.y < top + h and left < p.x < left + w for p in scene.clipped)
+        for color in ("pr", "hi"):
+            points = [pt for path in paths if path.color == color for pt in path.pts]
+            assert points and all(left <= x <= left + w and top <= y <= top + h for x, y in points)
+    else:
+        for path in paths:
+            assert all(-8 <= x <= scene.width + 8 and -8 <= y <= scene.height + 8 for x, y in path.pts)
 
 
 def test_convergence_keeps_extreme_and_zero_errors_inside_plot():
