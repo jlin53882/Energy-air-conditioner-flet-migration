@@ -22,6 +22,8 @@ from .common import ENTHALPY_TOLERANCE_J_KG, LIQUID_ROLE, FailureCode
 class PipingPropertyProvider(Protocol):
     """狀態與輸送性質服務（``ThermodynamicStateService`` 實作此協定）。"""
 
+    def resolve_pure_fluid(self, name: str) -> str: ...
+
     def calculate_state_si(
         self, fluid: str, known_si: Sequence[tuple[str, float]], reference_state: str = "DEF"
     ) -> Mapping[str, float | str]: ...

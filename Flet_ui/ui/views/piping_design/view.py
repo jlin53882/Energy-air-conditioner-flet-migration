@@ -240,7 +240,7 @@ class PipingDesignView(ft.Column):
         result = self.session.result
         if result is not None:
             c, sel = result.conditions, self.session.selection
-            parts.append(chip(trim_number(f"結果對應：L {fmt.length(c.total_length_m)}・垂直 {fmt.length(c.vertical_length_m)} "
+            parts.append(chip(trim_number(f"結果對應：{c.fluid}・L {fmt.length(c.total_length_m)}・垂直 {fmt.length(c.vertical_length_m)} "
                               f"{POSITION_SHORT[c.indoor_position]}・液管 {compact_size(size_label(sel.liquid_size_id))}／"
                               f"吸氣管 {compact_size(size_label(sel.suction_size_id))}・"
                               f"SC {fmt.delta_t(c.subcooling_k)}・SH {fmt.delta_t(c.superheat_k)}")))

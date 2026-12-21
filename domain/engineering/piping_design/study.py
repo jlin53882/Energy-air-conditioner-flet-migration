@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from domain.refrigeration.states import StateQueryError
+
 from .catalog import SIZE_IDS, resolve_size
 from .common import LIQUID_ROLE, SUCTION_ROLE, DataMissing, FailureCode
 from .cycle import CycleAssemblyError, complete_cycle, solve_baseline, solve_boundary
@@ -30,6 +32,8 @@ class StudyResult:
     combinations: dict[tuple[str, str], CombinationResult]
     state_queries: int
     transport_queries: int
+    liquid_limit_pa: float | None
+    suction_limit_pa: float | None
 
     def combination(self, liquid_id: str, suction_id: str) -> CombinationResult:
         """取得某一組合。
@@ -109,6 +113,16 @@ def combine(model: FluidModel, conditions: StudyConditions, boundary: Boundary, 
     return ValidCombination(key, liquid, suction, cycle, delta, delta / base_cop * 100.0)
 
 
+def _one_kelvin_drop(model: FluidModel, pressure: float, temperature: float, quality: float) -> float | None:
+    """同一冷媒、同一飽和支線的 1 K 壓差。超出物性範圍仍保留研究結果。"""
+    try:
+        lower = model.state([("T", temperature - 1.0), ("Q", quality)], "選型飽和溫差")
+    except (StateQueryError, ValueError, RuntimeError):
+        return None
+    drop = pressure - float(lower["P"])
+    return drop if drop > 0 else None
+
+
 def solve_study(provider: PipingPropertyProvider, conditions: StudyConditions,
                 should_cancel: Callable[[], None] | None = None) -> StudyResult:
     """完整研究：5 條液管 × 5 條吸氣管 = 25 組，只需 10 次管路推進。
@@ -133,5 +147,7 @@ def solve_study(provider: PipingPropertyProvider, conditions: StudyConditions,
                                          liquid_lines[liquid_id], suction_lines[suction_id])
         for liquid_id in SIZE_IDS for suction_id in SIZE_IDS
     }
+    liquid_limit = _one_kelvin_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0)
+    suction_limit = _one_kelvin_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0)
     return StudyResult(conditions, boundary, baseline, liquid_lines, suction_lines, combinations,
-                       model.state_queries, model.transport_queries)
+                       model.state_queries, model.transport_queries, liquid_limit, suction_limit)

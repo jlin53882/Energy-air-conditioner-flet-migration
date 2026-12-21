@@ -63,6 +63,7 @@ class Dome:
     liquid: tuple[DiagramPoint, ...]
     vapor: tuple[DiagramPoint, ...]
     critical: DiagramPoint | None = None
+    fluid: str = "R32"
 
 
 def _pt(state) -> DiagramPoint:
@@ -75,17 +76,20 @@ def build_dome(model: FluidModel, t_min_k: float, t_max_k: float) -> Dome:
 參數：
     model: 物性模型。
     t_min_k: 最低飽和溫度。
-    t_max_k: 最高飽和溫度（需低於臨界溫度）。
+    t_max_k: 常規取樣上限（自動限制在臨界溫度以下）。
 
 回傳：
     Dome。"""
+    # 冷凝溫度加 25 K 可能超出所選冷媒的臨界溫度。
+    t_crit = _critical_temperature(model, t_min_k)
+    if t_crit is not None:
+        t_max_k = min(t_max_k, t_crit - 0.1)
     liquid, vapor = [], []
     for i in range(DOME_POINTS):
         t = t_min_k + (t_max_k - t_min_k) * i / (DOME_POINTS - 1)
         liquid.append(_pt(model.state([("T", t), ("Q", 0.0)], "飽和液線")))
         vapor.append(_pt(model.state([("T", t), ("Q", 1.0)], "飽和氣線")))
     critical = None
-    t_crit = _critical_temperature(model, t_max_k)
     if t_crit is not None:
         for offset in NEAR_CRITICAL_OFFSETS_K:
             t = t_crit - offset
@@ -105,7 +109,7 @@ def build_dome(model: FluidModel, t_min_k: float, t_max_k: float) -> Dome:
             critical = DiagramPoint((a.h + b.h) / 2, (a.p + b.p) / 2, (a.t + b.t) / 2, (a.s + b.s) / 2)
             liquid.append(critical)
             vapor.append(critical)
-    return Dome(tuple(liquid), tuple(vapor), critical)
+    return Dome(tuple(liquid), tuple(vapor), critical, model.fluid)
 
 
 def _critical_temperature(model: FluidModel, above_k: float) -> float | None:
@@ -118,7 +122,7 @@ def _critical_temperature(model: FluidModel, above_k: float) -> float | None:
         except Exception:  # noqa: BLE001 - 超過臨界溫度時物性查詢失敗是預期行為
             return False
 
-    lo, hi = above_k, above_k + 80.0
+    lo, hi = above_k, above_k + 200.0
     if not ok(lo) or ok(hi):
         return None
     for _ in range(24):

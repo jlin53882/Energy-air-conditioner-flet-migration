@@ -199,6 +199,8 @@ def hint(value: str, color: str = C.mu) -> ft.Control:
 def callout(kind: str, icon: str, body: ft.Control) -> ft.Control:
     """提示列（w／er／info）。"""
     bg, fg = {"w": (C.was, C.wa), "er": (C.ers, C.er), "info": (C.los, C.lo)}[kind]
+    if isinstance(body, ft.Text):
+        body.expand = True
     return box(ft.Row([txt(icon, ds.TABLE, fg, W7), body], spacing=10, vertical_alignment=ft.CrossAxisAlignment.START),
                bg, radius=8, pad=(10, 12))
 

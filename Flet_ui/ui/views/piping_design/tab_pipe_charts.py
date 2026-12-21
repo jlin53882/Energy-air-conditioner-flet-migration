@@ -105,7 +105,7 @@ class ChartsSection:
                 Col("較前一有效尺寸", 1.4))
         return card("液管檢查：沿程最低過冷度", ft.Container(txt(head, ds.BODY, C.ink, W5), margin=ft.Margin.only(bottom=8)),
                     table(cols, rows, on=on),
-                    sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；每次計算液管一律自動採用這裡的最小不閃蒸尺寸。")
+                    sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；自動選型另檢查過冷裕量與兩管摩擦壓降。")
 
     # ----- 吸氣管 -----
     def suction(self) -> ft.Control:
@@ -147,7 +147,7 @@ class ChartsSection:
         return card("吸氣管並列比較", grid,
                     ft.Container(txt("邊際效益（相鄰有效尺寸）", 13, C.ink, W5), margin=ft.Margin.only(top=14, bottom=4)),
                     table(cols, rows, on={mark}),
-                    sub=f"液管固定 {_name(liquid_id)}，吸氣管 5 個尺寸並列；不給「推薦」尺寸。")
+                    sub=f"液管固定 {_name(liquid_id)}，吸氣管 5 個尺寸並列；自動選型以有效循環及兩管設計條件為準。")
 
     # ----- 回油 -----
     def oil(self) -> ft.Control:

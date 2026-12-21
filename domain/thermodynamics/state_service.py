@@ -60,6 +60,22 @@ class ThermodynamicStateService:
             for name, constants in IDEAL_GAS_CONSTANTS.items()
         }
 
+    def resolve_pure_fluid(self, name: str) -> str:
+        """用 CoolProp 名稱與別名驗證純流體，保留使用者熟悉的冷媒代號。"""
+        name = name.strip()
+        if not name:
+            raise ValueError("請輸入冷媒名稱")
+        if any(token in name for token in ("&", "[", "]")):
+            raise ValueError("目前只支援純冷媒，無法使用混合物")
+        for candidate in (name, name.capitalize(), name.upper()):
+            canonical = canonical_fluid_name(candidate)
+            if canonical:
+                with self.reference_state.calculation_scope(canonical):
+                    if CP.get_fluid_param_string(canonical, "pure") != "true":
+                        raise ValueError("目前僅支援純冷媒，無法計算混合冷媒的溫度滑移")
+                return canonical if candidate.casefold() == canonical.casefold() else candidate
+        raise ValueError("CoolProp 無法辨識冷媒名稱，請檢查拼字")
+
     def is_fluid_valid(self, fluid_name: str) -> bool:
         """回傳 CoolProp 是否辨識指定的流體識別字。
 

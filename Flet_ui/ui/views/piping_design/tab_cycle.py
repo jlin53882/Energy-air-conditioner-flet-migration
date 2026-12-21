@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import flet as ft
 
 from application.engineering.piping_design.auto_liquid import auto_liquid_notice
@@ -18,6 +20,7 @@ from domain.engineering.piping_design.results import ValidCombination
 
 from application.engineering.piping_design.loop_scene import geometry_scene
 
+from ..engineering.widgets import safe_update
 from . import spec as ds
 from .kit import W5, button, callout, card, hint, kpi, kpi_row, mixed, rich, seg, tag, txt
 from .context import PipingTab
@@ -51,6 +54,7 @@ class CycleTab(PipingTab):
         super().__init__(ctx)
         self.values: dict[str, str] = {}
         self.errors: dict[str, str] = {}
+        self.fluid = ctx.session.conditions.fluid
         self.position = ctx.session.conditions.indoor_position
         self.system = ctx.fmt.system
         self._seen = None
@@ -61,6 +65,7 @@ class CycleTab(PipingTab):
     def _reset_draft(self) -> None:
         session = self.ctx.session
         self.values = to_form(session.conditions, self.ctx.fmt.system)
+        self.fluid = session.conditions.fluid
         self.position = session.conditions.indoor_position
         self.system = self.ctx.fmt.system
         self.errors = {}
@@ -103,6 +108,14 @@ class CycleTab(PipingTab):
         self.errors.pop(key, None)
         self._mark()
 
+    def _edit_fluid(self, event) -> None:
+        self.fluid = event.control.value or ""
+        self.errors.pop("fluid", None)
+        if event.control.error:
+            event.control.error = None
+            safe_update(event.control)
+        self._mark()
+
     def discard(self, _event=None) -> None:
         """放棄未提交的編輯並還原為已提交條件。"""
         self._reset_draft()
@@ -119,11 +132,15 @@ class CycleTab(PipingTab):
         dirty = frozenset(self.ctx.form_dirty) | (
             frozenset({"vertical"}) if self.position != session.conditions.indoor_position else frozenset())
         parsed, errors = parse_form(self.values, self.ctx.fmt.system, session.conditions, self.position, dirty)
+        try:
+            fluid = session.provider.resolve_pure_fluid(self.fluid)
+        except ValueError as error:
+            errors["fluid"] = str(error)
         self.errors = errors
-        if parsed is None:
+        if parsed is None or errors:
             self.ctx.refresh()
             return False
-        session.set_conditions(parsed)
+        session.set_conditions(replace(parsed, fluid=fluid))
         self._reset_draft()
         return True
 
@@ -217,20 +234,25 @@ class CycleTab(PipingTab):
         busy = session.job_state in (JobState.RUNNING, JobState.CANCELLING)
         running = session.job_state == JobState.RUNNING
         half = (self.ctx.content_width() - 2 * (ds.CARD_PAD_X + 1) - 22) / 2
-        thermal = ft.Column([txt("熱力條件", 12, C.ink2, W5), self._fields(THERMAL, half)], spacing=8, tight=True)
+        fluid = ft.TextField(value=self.fluid, label="冷媒設定", hint_text="輸入 CoolProp 純冷媒名稱",
+                             dense=True, text_size=14, color=C.ink,
+                             error=self.errors.get("fluid"), disabled=busy, on_change=self._edit_fluid,
+                             on_submit=self.calculate, expand=True)
+        thermal = ft.Column([ft.Row([fluid, txt("例如 R32、R134a、R600a", 12, C.mu)], spacing=12),
+                             self._fields(THERMAL, half)], spacing=8, tight=True)
         geometry = ft.Column([txt("管路幾何（液管與吸氣管同長）", 12, C.ink2, W5),
                               ft.Row([self._fields(GEOMETRY, half * 0.62), self._position()], spacing=10, wrap=True,
                                      vertical_alignment=ft.CrossAxisAlignment.START),
                               self._geometry(half)], spacing=8, tight=True)
         form = ft.Row([ft.Container(thermal, expand=1), ft.Container(geometry, expand=1)], spacing=22,
                       vertical_alignment=ft.CrossAxisAlignment.START)
-        assume = ft.Container(ft.Row([txt("固定假設", 12, C.mu), tag("R32"), tag("η<sub>is</sub> 100%"), tag("粗糙度 0.0015 mm"),
+        assume = ft.Container(ft.Row([txt("固定假設", 12, C.mu), tag("η<sub>is</sub> 100%"), tag("粗糙度 0.0015 mm"),
                                       tag("每管 4 個彎頭（L<sub>e</sub>/D = 30）"), tag("200 段")], spacing=6, wrap=True,
                                      vertical_alignment=ft.CrossAxisAlignment.CENTER),
                               border=ft.Border.only(top=ft.BorderSide(1, C.bd)), padding=ft.Padding.only(top=10),
                               margin=ft.Margin.only(top=12))
         actions = ft.Row([button("▶ 計算", self.calculate, "pri", busy, kbd="Ctrl ↵"),
-                          button("↺ 放棄修改", self.discard, disabled=not session.draft_dirty),
+                          button("↺ 放棄修改", self.discard, disabled=busy),
                           button("■ 取消計算", lambda _e: self.ctx.request_cancel(), disabled=not running),
                           *([button("收起", self._close_editor, "ghost")] if closable else []),
                           *([txt("輸入已修改，尚未計算。", 12, C.wa)] if session.draft_dirty else [])],
@@ -253,7 +275,7 @@ class CycleTab(PipingTab):
         values = to_form(c, fmt.system)
         number = {spec.key: f"{grouped(values[spec.key])} {unit_of(spec, fmt.system)}" for spec in FIELDS}
 
-        items = [item("Q<sub>e</sub>", number["capacity"]), item("T<sub>e</sub>", number["te"]),
+        items = [item("冷媒", c.fluid), item("Q<sub>e</sub>", number["capacity"]), item("T<sub>e</sub>", number["te"]),
                  item("T<sub>c</sub>", number["tc"]),
                  item("SH<sub>8</sub>", number["sh"]), item("SC<sub>4</sub>", number["sc"]),
                  item("管長", f"{number['length']}（水平 {fmt.length(c.total_length_m - c.vertical_length_m)}"
@@ -306,7 +328,7 @@ class CycleTab(PipingTab):
             self.ctx.refresh()
 
         head = ft.Row([txt("結果", ds.H2, C.ink, W5),
-                       ft.Container(txt(f"液管 {compact_size(size_label(sel.liquid_size_id))}／吸氣管 "
+                       ft.Container(txt(f"{result.conditions.fluid}　液管 {compact_size(size_label(sel.liquid_size_id))}／吸氣管 "
                            f"{compact_size(size_label(sel.suction_size_id))}（換管徑到「管路配置與選型」）", 12, C.mu), expand=True),
                        txt("壓力單位", 12, C.mu),
                        seg(PRESSURE_UNITS, self.ctx.pressure_unit, pick, True)], spacing=12,
@@ -314,7 +336,9 @@ class CycleTab(PipingTab):
         parts: list[ft.Control] = [head]
         notice = auto_liquid_notice(session, fmt)
         if notice is not None:
-            parts.append(callout("er" if notice[0] == "er" else "info", "×" if notice[0] == "er" else "i", rich(notice[1], 13, C.er if notice[0] == "er" else C.lo)))
+            kind = notice[0] if notice[0] in ("er", "w") else "info"
+            parts.append(callout(kind, {"er": "×", "w": "!", "info": "i"}[kind],
+                                 txt(notice[1], 13, {"er": C.er, "w": C.wa, "info": C.lo}[kind])))
         parts.append(self._kpis(result, combo))
         if isinstance(combo, ValidCombination):
             parts.append(self.diagram.render())

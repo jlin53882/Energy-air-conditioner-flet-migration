@@ -70,7 +70,7 @@ class PipeTab(PipingTab):
         self.preview = None
         session = self.ctx.session
         if session.job_state in BUSY:
-            self.ctx.notify("計算進行中，完成後液管會自動選為最小不閃蒸尺寸；請等計算完成再套用。")
+            self.ctx.notify("計算進行中，完成後將重新選擇液管與吸氣管；請等計算完成再套用。")
         elif (preview is not None and preview[2] == (session.result_fingerprint or "") and not session.draft_dirty
                 and session.freshness == Freshness.FRESH):
             self.ctx.session.set_selection(PipeSelection(preview[0], preview[1]))

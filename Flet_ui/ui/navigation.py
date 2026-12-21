@@ -90,7 +90,7 @@ ROUTES = (
     ),
     WorkspaceRoute(
         "piping_design", "冷凍循環與冷媒管路設計", "工程模型", "ACCOUNT_TREE_OUTLINED",
-        description="R32 單級蒸氣壓縮循環與液管、吸氣管的效能分析與管徑選型：25 組管徑比較、沿程壓降、閃蒸與回油檢查（理論模型，非實機認證）。",
+        description="純冷媒單級蒸氣壓縮循環與液管、吸氣管的效能分析與管徑選型：25 組管徑比較、沿程壓降、閃蒸與回油檢查（理論模型，非實機認證）。",
     ),
     WorkspaceRoute(
         "unit_converter", "單位換算", "工具", "SWAP_HORIZ",

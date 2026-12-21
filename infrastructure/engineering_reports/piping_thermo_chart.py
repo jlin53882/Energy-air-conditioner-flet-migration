@@ -233,7 +233,7 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
     if zoomed and zoom == "liquid" and liquid:
         ax.text(0.99, 0.04, "飽和液線在圖外（右側）→", transform=ax.transAxes, ha="right", fontsize=9, color=TEXT2)
 
-    title = "R32 P-h 圖" if ph else "R32 T-s 圖"
+    title = f"{dome.fluid} P-h 圖" if ph else f"{dome.fluid} T-s 圖"
     ax.set_title(title, color=TEXT, fontsize=13, loc="left")
     if baseline is not None and not zoomed:
         gap = _baseline_gap(current, baseline)

@@ -74,24 +74,49 @@ class SelectionSummary:
 
 
 @dataclass(frozen=True)
-class AutoLiquid:
-    """每次計算後液管自動選為「最小不閃蒸尺寸」的紀錄（James 決定：一律用最小不閃蒸，不論原本選什麼）。
+class AutoSizing:
+    """符合雙管設計條件的組合，或未達標時的比較組合與原因。"""
 
-    ``chosen_id`` 為 None 表示 2～6 分液管都會閃蒸（沒有可選尺寸）；此時沿用原選擇、顯示物理無效。
-    ``previous_event`` 是原選擇的液管若會閃蒸時的失敗事件（含位置），不閃蒸則為 None。
-    """
-
-    chosen_id: str | None
-    previous_id: str
-    previous_event: object | None
-    all_flash: bool = False
-    """沒有可選尺寸時，是否五條都是真正的閃蒸（否則是別的求解失敗，如飽和邊界、物性、數值）。"""
-    first_failure: object | None = None
+    selection: PipeSelection
+    previous: PipeSelection
+    reason: str = ""
 
     @property
     def changed(self) -> bool:
-        """是否和計算前的選擇不同。"""
-        return self.chosen_id is not None and self.chosen_id != self.previous_id
+        return self.selection != self.previous
+
+
+MIN_SC_K = 2.0
+
+
+def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
+    """依液管、吸氣管由小到大檢查有效循環。未達標時優先保留可計算的原組合。"""
+    liquid, suction = result.liquid_lines, result.suction_lines
+    valid = [PipeSelection(i, j) for i in SIZE_IDS for j in SIZE_IDS
+             if isinstance(result.combination(i, j), ValidCombination)]
+    fallback = previous if previous in valid or not valid else valid[0]
+    liquids = [line for line in liquid.values() if isinstance(line, LineSolution)]
+    if not liquids:
+        reason = "全部閃蒸" if all(isinstance(x, LiquidFlash) for x in liquid.values()) else "液管無解"
+    elif result.liquid_limit_pa is None or result.suction_limit_pa is None:
+        reason = "無法換算 1 K 飽和壓差"
+    else:
+        eligible = {i for i, line in liquid.items() if isinstance(line, LineSolution)
+                    and line.min_margin_k > MIN_SC_K and line.dp_friction_with_elbows_pa <= result.liquid_limit_pa}
+        eligible_suction = {i for i, line in suction.items() if isinstance(line, LineSolution)
+                            and line.dp_friction_with_elbows_pa <= result.suction_limit_pa}
+        for pair in valid:
+            if pair.liquid_size_id in eligible and pair.suction_size_id in eligible_suction:
+                return AutoSizing(pair, previous)
+        if max(line.min_margin_k for line in liquids) <= MIN_SC_K:
+            reason = "液管過冷裕量不足"
+        elif not eligible:
+            reason = "過冷裕量達標的液管均超過摩擦壓降上限"
+        elif not eligible_suction:
+            reason = "無可計算且摩擦壓降達標的吸氣管"
+        else:
+            reason = "達標管徑無法組成有效循環"
+    return AutoSizing(fallback, previous, reason)
 
 
 def smallest_non_flashing(result: StudyResult) -> str | None:
@@ -113,8 +138,8 @@ class PipingDesignSession:
         self.provider = provider
         self.conditions = StudyConditions()
         self.selection = PipeSelection()
-        self.auto_liquid: AutoLiquid | None = None
-        """最近一次計算的液管自動選定紀錄；尚無結果時為 None。"""
+        self.auto_sizing: AutoSizing | None = None
+        """最近一次計算的雙管選型紀錄；尚無結果時為 None。"""
         self.result: StudyResult | None = None
         self.result_fingerprint: str | None = None
         self.job_state = JobState.IDLE
@@ -265,28 +290,15 @@ class PipingDesignSession:
                 return False
             self.result = result
             self.result_fingerprint = fingerprint(snapshot)
-            self._choose_liquid(result)
+            self.auto_sizing = choose_pipes(result, self.selection)
+            self.selection = self.auto_sizing.selection
             self.job_state = JobState.IDLE
             return True
 
-    def _choose_liquid(self, result: StudyResult) -> None:
-        """液管一律設為最小不閃蒸尺寸（吸氣管不動）；全部都閃蒸時維持原選擇。"""
-        previous = self.selection.liquid_size_id
-        chosen = smallest_non_flashing(result)
-        event = result.liquid_lines.get(previous)
-        lines = [result.liquid_lines[size_id] for size_id in SIZE_IDS]
-        self.auto_liquid = AutoLiquid(chosen, previous, None if isinstance(event, LineSolution) else event,
-                                      chosen is None and all(isinstance(line, LiquidFlash) for line in lines),
-                                      next((line for line in lines if not isinstance(line, (LineSolution, LiquidFlash))),
-                                           next((line for line in lines if not isinstance(line, LineSolution)), None)))
-        if chosen is not None:
-            self.selection = PipeSelection(chosen, self.selection.suction_size_id)
-
     @property
-    def liquid_is_manual(self) -> bool:
-        """目前液管是使用者在計算後手動改選的（不是自動選定的最小不閃蒸）。"""
-        auto = self.auto_liquid
-        return auto is not None and auto.chosen_id is not None and self.selection.liquid_size_id != auto.chosen_id
+    def selection_is_manual(self) -> bool:
+        """計算後是否手動改選任一管徑。"""
+        return self.auto_sizing is not None and self.selection != self.auto_sizing.selection
 
     def run_blocking(self) -> StudyResult:
         """同步計算（測試與命令列使用）。

@@ -284,7 +284,7 @@ def test_manual_tab_shows_formula_images_or_text_fallback(view):
     import flet as ft
 
     item = FormulaItem("t", r"x = y", "x = y")
-    ok = formula_view(item, FormulaImageService(type("P", (), {"image": lambda s, l, st: b"\x89PNG\r\n\x1a\n" + b"\0" * 8
+    ok = formula_view(item, FormulaImageService(type("P", (), {"image": lambda s, latex, st: b"\x89PNG\r\n\x1a\n" + b"\0" * 8
                                                               + (10).to_bytes(4, "big") + (20).to_bytes(4, "big") + b"\0" * 20})()))
     image = ok.controls[0]
     assert isinstance(image, ft.Image) and (image.width, image.height) == (6, 13)  # 原尺寸：像素 × 96/dpi，不依欄寬縮放
@@ -391,7 +391,7 @@ def test_matrix_labels_say_which_pipe_is_the_row_and_the_column(view):
     assert pair.startswith("液管 ") and "／吸氣管 " in pair and "（細）" not in pair and "（粗）" not in pair  # 逐格不寫細／粗
 
 
-def test_auto_selected_liquid_is_shown_on_cycle_pipe_tabs_and_status_line(view):
+def test_auto_selected_pair_is_shown_on_cycle_pipe_tabs_and_status_line(view):
     from dataclasses import replace
 
     from domain.engineering.piping_design.inputs import PipeSelection
@@ -403,9 +403,41 @@ def test_auto_selected_liquid_is_shown_on_cycle_pipe_tabs_and_status_line(view):
         for key in ("cycle", "pipe"):
             view.select(key)
             shown = "".join(_texts(view.body)).replace(" ", "")
-            assert "液管已自動改為" in shown, key
-        assert "液管3分" in "".join(_texts(view._status_row())).replace(" ", "")  # 狀態列「結果對應」顯示新管徑
+            assert "自動選型" in shown and "摩擦含彎頭上限" in shown, key
+        status = "".join(_texts(view._status_row())).replace(" ", "")
+        assert "R32" in status and "液管3分" in status and "吸氣管6分" in status
     finally:
         view.session.set_conditions(replace(view.session.conditions, capacity_w=5000.0))
         view.session.set_selection(PipeSelection("acr_1_4", "acr_1_2"))
         view.session.run_blocking()
+
+
+def test_fluid_draft_discard_and_recalculation(view):
+    from domain.engineering.piping_design.inputs import StudyConditions
+
+    view.session.set_conditions(StudyConditions(segments=20))
+    view.select("cycle")
+    cycle = view.tabs["cycle"]
+    cycle.discard()
+    import flet as ft
+    from types import SimpleNamespace
+
+    def enter(name):
+        field = ft.TextField(value=name)
+        cycle._edit_fluid(SimpleNamespace(control=field))
+
+    for invalid in ("  ", "XYZ123", "R410A", "R32&R125"):
+        enter(invalid)
+        assert not cycle.apply() and cycle.errors["fluid"]
+        assert view.session.conditions.fluid == "R32"
+    enter("R22")
+    assert view.session.draft_dirty and view.session.conditions.fluid == "R32"
+    cycle.discard()
+    assert cycle.fluid == "R32" and not view.session.draft_dirty
+    enter("  r600a  ")
+    cycle.calculate()
+    assert view.session.result.conditions.fluid == "R600a"
+    assert "R600a" in "".join(_texts(cycle._summary()))
+    sel = view.session.selection
+    dome, *_ = view.ctx.services.diagram_data(view.session.result, sel.liquid_size_id, sel.suction_size_id)
+    assert dome.fluid == "R600a"
