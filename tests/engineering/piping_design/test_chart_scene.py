@@ -1,9 +1,11 @@
 """圖表場景與顯示輔助的回歸測試（審查抓到的邊界：全無效、孤立有效點、能量平衡容許值）。"""
 
-from application.engineering.piping_design.chart_scene import line_scene, vbars_scene
+import pytest
+
+from application.engineering.piping_design.chart_scene import convergence_scene, line_scene, vbars_scene
 from application.engineering.piping_design.comparison import ChartSeries, ChartSpec
 from application.engineering.piping_design.presentation import energy_closed, relative_error, share_of
-from application.engineering.piping_design.scene import Dot
+from application.engineering.piping_design.scene import Dot, Label, Poly
 
 
 def _spec(values, kind="bar"):
@@ -74,3 +76,58 @@ def test_plain_number_keeps_tiny_values_and_sci_never_prints_exponent_for_mid_ra
     assert plain_number(1e-41) != "0" and plain_number(-1e-41) != "-0" and plain_number(5e-324) != "0"
     assert plain_number(9999.99) == "10000" and plain_number(float("nan")) == "nan"
     assert [sci(100, 2), sci(999.9, 3), sci(12345, 3)] == ["100", "1000", "12345"]  # 以前會是 1e+02／1e+03／1.23e+04
+
+
+@pytest.mark.parametrize("fluid", ["R32", "R134a", "R717", "R600a", "R290"])
+def test_fluid_specific_charts_include_cycle_and_bound_zoom_paths(fluid, tmp_path):
+    from application.engineering.piping_design.thermo_scene import thermo_scene
+    from domain.engineering.piping_design.inputs import StudyConditions
+    from Flet_ui.engineering.piping_design_composition import build_piping_design
+    from infrastructure.storage.json_document_store import JsonDocumentStore
+
+    session, services = build_piping_design(JsonDocumentStore(tmp_path / "cases"), tmp_path / "out")
+    session.set_conditions(StudyConditions(fluid=fluid, segments=16))
+    result = session.run_blocking()
+    sel = session.selection
+    data = services.diagram_data(result, sel.liquid_size_id, sel.suction_size_id)
+    dome, current, baseline = data
+    assert dome.fluid == fluid
+    assert dome.liquid[-1] == dome.vapor[-1] == dome.critical
+    for branch in (dome.liquid, dome.vapor):
+        assert all(0 < b.t - a.t <= 3.01 for a, b in zip(branch, branch[1:], strict=False))
+    for mode in ("ph", "ts"):
+        for component in ("compressor", "liquid", "suction"):
+            scene = thermo_scene(dome, current, baseline, mode=mode, width=480, height=430,
+                                 component=component, point="", with_baseline=True, p_factor=0.01, p_label="bar")
+            left, top, width, height = scene.plot
+            dots = [p for p in scene.overlay if isinstance(p, Dot)]
+            ticks = [p.text for p in scene.overlay if isinstance(p, Label) and p.x == left - 6]
+            assert len(set(ticks)) == len(ticks) >= 2
+            if component == "compressor":
+                assert len(dots) == 6
+                assert any(isinstance(p, Dot) and top < p.y < top + height for p in scene.clipped)
+                for item in scene.clipped:
+                    if isinstance(item, Poly) and item.color in ("pr", "hi"):
+                        assert all(left <= x <= left + width and top <= y <= top + height for x, y in item.pts)
+            else:
+                assert len(dots) >= 2
+                for item in scene.clipped:
+                    if isinstance(item, Poly):
+                        assert all(-8 <= x <= scene.width + 8 and -8 <= y <= scene.height + 8 for x, y in item.pts)
+
+
+def test_convergence_keeps_extreme_and_zero_errors_inside_plot():
+    scene = convergence_scene([(50, 0.002), (100, 1e-15), (200, 0)], 500, 230)
+    left, top, width, height = scene.plot
+    dots = [p for p in scene.overlay if isinstance(p, Dot)]
+    assert len(dots) == 3 and all(left < p.x < left + width and top < p.y < top + height for p in dots)
+    assert any(isinstance(p, Label) and p.text == "0" for p in scene.overlay)
+
+
+def test_pressure_total_labels_stay_over_their_own_bars():
+    from dataclasses import replace
+
+    spec = _spec([14.0, 11.0, 2.0, 1.0, 0.79])
+    scene = vbars_scene(replace(spec, series=spec.series * 2), 420, 210, ("pr",), totals_last=True, labels=False)
+    last = next(p for p in scene.overlay if isinstance(p, Label) and p.text == "0.79")
+    assert last.anchor == "middle" and last.x < 400

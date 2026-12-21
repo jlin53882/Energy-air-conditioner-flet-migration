@@ -170,24 +170,23 @@ class DiagramPanel:
         if zoom:
             name = COMPONENT_IO[zoom][0]
             tail = ZOOM_HINTS.get(zoom, "")
-            note = ("飽和液線在右側圖外，4、5 都在它左邊，屬於過冷液。" if zoom == "liquid"
-                    else "左側灰線是飽和汽線：8、1 都在它右邊，屬於過熱蒸氣。" if self.kind == "ph" else "")
+            note = "4、5 位於過冷液區。" if zoom == "liquid" else "8、1 位於過熱蒸氣區。"
             return (f"已放大{name}這一段（狀態 {COMPONENT_IO[zoom][1]} → {COMPONENT_IO[zoom][2]}），座標改為線性。"
                     f"{tail if self.baseline else ''}{note}選其他元件回到整個循環。")
         if self.kind != "ph":
             *_, low, high = baseline_gap(current, baseline)
-            return (f"紅色虛線是無管路基準，和目前案例只差 {low:.1f}～{high:.1f}%，全圖上幾乎重疊；選液管或吸氣管看放大。"
+            return (f"紅色虛線是無管路基準，與目前案例的管端壓差比例為 {low:.1f}～{high:.1f}%，選液管或吸氣管看放大。"
                     if self.baseline else "整個循環。")
         body = ""
         if self.baseline:
             pe, p1, pc, p5, low, high = baseline_gap(current, baseline)
-            body = (f"紅色虛線是無管路基準，和目前案例只差 {low:.1f}～{high:.1f}%"
+            body = (f"紅色虛線是無管路基準，與目前案例的管端壓差比例為 {low:.1f}～{high:.1f}%"
                     f"（蒸發 {fmt.absolute_pressure(pe)} vs 吸氣 {fmt.absolute_pressure(p1)}、冷凝 "
                     f"{fmt.absolute_pressure(pc)} vs 液管出口 {fmt.absolute_pressure(p5)}），"
-                    "全圖上兩條線幾乎重疊；選液管或吸氣管看放大。")
+                    "選液管或吸氣管看放大。")
         else:
             body = "整個循環，P 為絕對壓力對數軸。"
-        return body + "淺色底是過冷液區（飽和液線左側）。"
+        return body + "淺藍底是過冷液區（飽和液線左側）。"
 
     def _chart_card(self, combo) -> ft.Control:
         session, fmt = self.ctx.session, self.ctx.fmt
@@ -215,10 +214,10 @@ class DiagramPanel:
         controls = ft.Row([seg((("ph", "P-h"), ("ts", "T-s")), self.kind, pick_kind, True),
                            seg((("1", "疊上無管路基準"), ("0", "只看目前案例")), "1" if self.baseline else "0", pick_base, True)],
                           spacing=8, wrap=True)
-        legend = [legend_item("目前案例（含管路）", C.pr), legend_item("節流（端點示意）", C.pr, "dashed")]
+        legend = [legend_item("目前案例（含管路）", C.pr), legend_item("節流（等焓）", C.pr, "dashed")]
         if self.baseline:
             legend.append(legend_item("無管路基準", C.hi, "dashed"))
-        legend += [legend_item("飽和線", C.mu), legend_item("蒸發／冷凝飽和壓力", C.mu, "dotted")]
+        legend += [legend_item("飽和線", C.mu), legend_item("蒸發／冷凝飽和壓力" if self.kind == "ph" else "蒸發／冷凝溫度", C.mu, "dotted")]
         chips = ft.Row([txt("狀態點", 12, C.mu), pill("元件", not self.point, lambda _e: self._pick_point("")),
                         *[pill(k, k == self.point, lambda _e, v=k: self._pick_point(v)) for k in POINT_KEYS]],
                        spacing=6, run_spacing=6, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)

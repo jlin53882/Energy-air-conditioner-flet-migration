@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from application.engineering.piping_design.thermo_scene import overview_bounds, phase_labels, pressure_ticks
+
 from .figures import TEXT, TEXT2, configure_fonts
 
 CYCLE = "#115E63"
@@ -17,7 +19,6 @@ REGION_TWO = "#eef0ee"
 REGION_VAPOR = "#fdebc8"
 SAT = "#7c7c7c"
 ISO = "#9a9a9a"
-P_TICKS = (800, 1000, 1500, 2000, 3000, 5000)
 FIG_SIZE = (9.6, 5.6)
 DPI = 120
 
@@ -28,7 +29,7 @@ PATH_COMPONENT = {"壓縮機": "compressor", "冷凝器": "condenser", "液管":
                   "蒸發器": "evaporator", "吸氣管": "suction"}
 # 標號偏移（點，x 右為正、y 上為正）
 LABEL_OFFSET = {
-    "ph": {"1": (14, -20), "2,3": (10, 10), "4": (14, 14), "5": (14, -22), "6,7": (-34, -18), "8": (-18, 16)},
+    "ph": {"1": (14, -20), "2,3": (10, 10), "4": (-22, 14), "5": (14, -22), "6,7": (-34, -18), "8": (-18, 16)},
     "ts": {"1": (14, -18), "2,3": (10, 8), "4": (-22, 12), "5": (-22, -18), "6,7": (-34, -16), "8": (-20, 14)},
 }
 
@@ -113,12 +114,8 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
             lab = {key: xy(point) for key, point in diagram.labelled}
             window += [lab[k] for k in COMPONENT_POINTS[zoom] if k in lab]
         x0, x1, y0, y1 = _view(window)
-        if ph:  # 放大視窗改線性座標，避免對數刻度擠在一起
-            pass
-    elif ph:
-        x0, x1, y0, y1 = 200.0, 600.0, 700.0, 6000.0
     else:
-        x0, x1, y0, y1 = 1.0, 2.3, -10.0, 95.0
+        x0, x1, y0, y1 = overview_bounds(dome, diagrams, ph)
 
     if ph and not zoomed:
         ax.set_yscale("log")
@@ -152,17 +149,16 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
         iso.append((shown, label, name))
         ax.axhline(shown, color=ISO, lw=1.0, ls=(0, (2, 4)), zorder=2)
     if not zoomed:
-        mid_x = 360.0 if ph else 1.40
+        mid_x = x0 + (x1 - x0) * 0.48
         for shown, label, name in iso:
             above = name == "冷凝"
             ax.annotate(label, (mid_x, shown), xytext=(0, 6 if above else -14), textcoords="offset points",
                         ha="center", fontsize=9, color=TEXT2, zorder=3)
-        regions = ([(245, 4300, "過冷液"), (360, 800, "兩相"), (578, 1250, "過熱蒸氣")] if ph
-                   else [(1.10, 70, "過冷液"), (1.85, 4, "兩相"), (2.2, 30, "過熱蒸氣")])
+        regions = phase_labels(dome, current, ph, (x0, x1, y0, y1))
         for x, y, name in regions:
             ax.text(x, y, name, ha="center", va="center", fontsize=11, color=TEXT2, alpha=0.9, zorder=2)
         if crit is not None:
-            ax.annotate("臨界點", crit, xytext=(7, -14), textcoords="offset points", fontsize=9, color=TEXT2)
+            ax.annotate("臨界點", crit, xytext=(7, 6), textcoords="offset points", fontsize=9, color=TEXT2)
     else:
         for shown, label, name in iso:
             if not (min(y0, y1) < shown < max(y0, y1)):
@@ -194,10 +190,10 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
 
     # ----- 軸與刻度 -----
     if ph and not zoomed:
-        ax.yaxis.set_major_locator(FixedLocator(list(P_TICKS)))
+        ax.yaxis.set_major_locator(FixedLocator(pressure_ticks(y0, y1)))
         ax.yaxis.set_minor_locator(NullLocator())
         ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: _p_text(v, p_scale)))
-        ax.xaxis.set_major_locator(FixedLocator([200, 300, 400, 500, 600]))
+        ax.xaxis.set_major_locator(MaxNLocator(6))
     else:
         ax.xaxis.set_major_locator(MaxNLocator(6, steps=[1, 2, 2.5, 5, 10]))
         ax.yaxis.set_major_locator(MaxNLocator(6, steps=[1, 2, 2.5, 5, 10]))
@@ -230,17 +226,14 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
                     arrowprops={"arrowstyle": "-", "color": "#888888", "lw": 0.8, "shrinkA": 0, "shrinkB": 5}
                     if far else None)
 
-    if zoomed and zoom == "liquid" and liquid:
-        ax.text(0.99, 0.04, "飽和液線在圖外（右側）→", transform=ax.transAxes, ha="right", fontsize=9, color=TEXT2)
-
     title = f"{dome.fluid} P-h 圖" if ph else f"{dome.fluid} T-s 圖"
     ax.set_title(title, color=TEXT, fontsize=13, loc="left")
     if baseline is not None and not zoomed:
         gap = _baseline_gap(current, baseline)
-        ax.text(0.5, 1.02, f"紅色虛線＝無管路基準，與目前案例只差約 {gap:.1f}%，兩條線幾乎重疊；選液管或吸氣管看放大。",
+        ax.text(0.5, 1.02, f"紅色虛線＝無管路基準，與目前案例的最大管端壓差比例約 {gap:.1f}%，選液管或吸氣管看放大。",
                 transform=ax.transAxes, ha="center", va="bottom", fontsize=9.5, color=BASELINE)
     handles = [Line2D([], [], color=CYCLE, lw=2.6, label="目前案例（含管路）"),
-               Line2D([], [], color=CYCLE, lw=2.0, ls="--", label="節流（端點示意）")]
+               Line2D([], [], color=CYCLE, lw=2.0, ls="--", label="節流（等焓）")]
     if baseline is not None:
         handles.append(Line2D([], [], color=BASELINE, lw=3.0, ls=(0, (6, 3)), label="無管路基準"))
     handles += [Line2D([], [], color=SAT, lw=1.3, label="飽和線"),

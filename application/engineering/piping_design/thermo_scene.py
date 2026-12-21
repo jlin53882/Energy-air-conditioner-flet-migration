@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from .component_detail import COMPONENT_IO, ORDER
 from .diagrams import CycleDiagram, DiagramPath, DiagramPoint, Dome
-from .scene import Dot, Label, Poly, Scene, arrow, decimals, nice_ticks
+from .scene import Dot, Label, Point, Poly, Scene, arrow, decimals, nice_ticks
 
 PATH_PREFIX = {"compressor": "壓縮機", "condenser": "冷凝器", "liquid": "液管", "valve": "膨脹閥", "evaporator": "蒸發器",
                "suction": "吸氣管"}
-OFF_PH = {"1": (14, 20), "2": (10, -10), "4": (14, -14), "5": (14, 22), "6": (-34, 18), "8": (-18, -16)}
+OFF_PH = {"1": (14, 20), "2": (10, -10), "4": (-23, -14), "5": (14, 22), "6": (-34, 18), "8": (-18, -16)}
 OFF_TS = {"1": (14, 18), "2": (10, -8), "4": (-22, -12), "5": (-22, 18), "6": (-34, 16), "8": (-20, -14)}
-BIG = 4000.0
 ZOOMABLE = ("liquid", "suction")
 
 
@@ -29,11 +29,66 @@ def _label_point(diagram: CycleDiagram, name: str) -> DiagramPoint | None:
     return next((p for n, p in diagram.labelled if n == name or name in n.split(",")), None)
 
 
-def _fmt_p(value: float, factor: float, log: bool, decimals_: int) -> str:
+def overview_bounds(dome: Dome, diagrams: list[CycleDiagram], ph: bool) -> tuple[float, float, float, float]:
+    """全圖含兩循環和臨界點，低溫尾端僅保留循環下方一段，避免壓縮主要工況。"""
+    points = [_xy(pt, ph) for diagram in diagrams for path in diagram.paths for pt in path.points]
+    points.extend(_xy(pt, ph) for diagram in diagrams for _, pt in diagram.labelled)
+    if dome.critical:
+        points.append(_xy(dome.critical, ph))
+    ys = [math.log(y) if ph else y for _, y in points]
+    span = max(max(ys) - min(ys), 0.1 if ph else 1.0)
+    low, high = min(ys) - 0.27 * span, max(ys) + 0.14 * span
+    if ph:
+        low, high = math.exp(low), math.exp(high)
+    xs = [x for x, _ in points]
+    for branch in (dome.liquid, dome.vapor):
+        xs.extend(x for x, y in (_xy(pt, ph) for pt in branch) if low <= y <= high)
+    pad = max(max(xs) - min(xs), 0.01) * 0.15
+    return min(xs) - pad, max(xs) + pad, low, high
+
+
+def pressure_ticks(lo: float, hi: float) -> list[float]:
+    """從十進位常用刻度中選出對數軸上間距足夠的壓力值。"""
+    gap = math.log(hi / lo) / 10
+    result = []
+    for exp in range(math.floor(math.log10(lo)), math.floor(math.log10(hi)) + 1):
+        for digit in (1, 1.5, 2, 3, 4, 5, 7):
+            value = digit * 10 ** exp
+            if lo <= value <= hi and (not result or math.log(value / result[-1]) >= gap):
+                result.append(value)
+    return result if len(result) >= 3 else nice_ticks(lo, hi, 5)
+
+
+def phase_labels(dome: Dome, current: CycleDiagram, ph: bool, bounds: tuple[float, float, float, float]) -> list[tuple[float, float, str]]:
+    """沿飽和線取橫切面，在可見相區內放文字。"""
+    if dome.critical is None:
+        return []
+    x0, x1, y0, _ = bounds
+    top = _xy(dome.critical, ph)[1]
+    evap, cond = (t[1] / 1000 if ph else t[0] - 273.15 for t in (current.evaporating, current.condensing))
+    labels = []
+    for lower, upper, middle in ((cond, top, False), (y0, evap, True)):
+        target = math.sqrt(lower * upper) if ph else (lower + upper) / 2
+        j = min(range(len(dome.liquid)), key=lambda k: abs(_xy(dome.liquid[k], ph)[1] - target))
+        left, y = _xy(dome.liquid[j], ph)
+        right = _xy(dome.vapor[j], ph)[0]
+        if not lower < y < upper:
+            continue
+        if middle:
+            labels.append(((left + right) / 2, y, "兩相"))
+        else:
+            cycle_right = max(_xy(pt, ph)[0] for _, pt in current.labelled)
+            labels.extend([((x0 + left) / 2, y, "過冷液"), ((max(right, cycle_right) + x1) / 2, y, "過熱蒸氣")])
+    return labels
+
+
+def _tick_text(values: list[float], factor: float) -> list[str]:
+    scaled = [v * factor for v in values]
+    step = min((b - a for a, b in zip(scaled, scaled[1:], strict=False)), default=1.0)
+    digits = max(0, math.ceil(-math.log10(step)) + 1)
     if factor == 1:
-        return str(int(round(value))) if log else f"{value:.{decimals_}f}"
-    scaled = value * factor
-    return f"{scaled:.0f}" if log else f"{scaled:.1f}".rstrip("0").rstrip(".")
+        digits = max(digits, decimals(values))
+    return [f"{v:.{digits}f}".rstrip("0").rstrip(".") if digits else f"{v:.0f}" for v in scaled]
 
 
 def _zoom_box(component: str, current: CycleDiagram, baseline: CycleDiagram, ph: bool):
@@ -47,8 +102,8 @@ def _zoom_box(component: str, current: CycleDiagram, baseline: CycleDiagram, ph:
             if point:
                 pts.append(_xy(point, ph))
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    px = (max(xs) - min(xs)) * 0.12 or abs(max(xs)) * 0.002
-    py = (max(ys) - min(ys)) * 0.12 or abs(max(ys)) * 0.002
+    px = max((max(xs) - min(xs)) * 0.14, abs(max(xs)) * 1e-6, 1e-6)
+    py = max((max(ys) - min(ys)) * 0.14, abs(max(ys)) * 1e-6, 1e-6)
     return min(xs) - px, max(xs) + px, min(ys) - py, max(ys) + py
 
 
@@ -60,6 +115,34 @@ def _sat_liquid(dome: Dome, value: float, ph: bool, along_p: bool = True) -> flo
         if a[1] <= value <= b[1] and b[1] > a[1]:
             return a[0] + (b[0] - a[0]) * (value - a[1]) / (b[1] - a[1])
     return pts[0][0]
+
+
+def _limit_path(poly: Poly, width: float, height: float) -> Poly:
+    """在畫布外留一圈再裁切，避免極長的虛線耗盡 Flutter 繪圖時間。
+
+    線段先在矩形各邊的交點分段，再將圖外部分沿邊投影。連接線落在
+    畫布外，既不會跨越可視區，也能保留填色多邊形的繞行方向。
+    """
+    result: list[Point] = []
+    bounds = ((-8, width + 8), (-8, height + 8))
+
+    def add(x: float, y: float) -> None:
+        point = (min(width + 8, max(-8, x)), min(height + 8, max(-8, y)))
+        if not result or result[-1] != point:
+            result.append(point)
+
+    pts = poly.pts + poly.pts[:1] if poly.closed else poly.pts
+    add(*pts[0])
+    for start, end in zip(pts, pts[1:], strict=False):
+        cuts = []
+        for left, right, limits in zip(start, end, bounds, strict=True):
+            for edge in limits:
+                if left < edge < right or right < edge < left:
+                    cuts.append((edge - left) / (right - left))
+        for t in sorted(cuts):
+            add(start[0] + t * (end[0] - start[0]), start[1] + t * (end[1] - start[1]))
+        add(*end)
+    return replace(poly, pts=tuple(result))
 
 
 def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, mode: str, width: float, height: float,
@@ -85,14 +168,18 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
     zoom = component in ZOOMABLE and not point
     m = {"l": 72 if zoom else 62, "r": 18, "t": 16, "b": 40}
     w, h = width, height
-    pw, ph_h = w - m["l"] - m["r"], h - m["t"] - m["b"]
+    ph_h = h - m["t"] - m["b"]
     log = False
     if zoom:
         x0, x1, y0, y1 = _zoom_box(component, current, baseline, ph)
-    elif ph:
-        x0, x1, y0, y1, log = 200.0, 600.0, 700.0, 6000.0, True
     else:
-        x0, x1, y0, y1 = 1.0, 2.3, -10.0, 95.0
+        log = ph
+        x0, x1, y0, y1 = overview_bounds(dome, [current, baseline], ph)
+
+    yt = pressure_ticks(y0, y1) if log else nice_ticks(y0, y1, 6)
+    ytext = _tick_text(yt, p_factor if ph else 1)
+    m["l"] = max(m["l"], 30 + 7 * max(map(len, ytext), default=0))
+    pw = w - m["l"] - m["r"]
 
     def sx(v: float) -> float:
         return m["l"] + (v - x0) / (x1 - x0) * pw
@@ -106,16 +193,14 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
         a, b = _xy(pt, ph)
         return sx(a), sy(b)
 
-    yt = [800, 1000, 1500, 2000, 3000, 5000] if log else nice_ticks(y0, y1, 6)
-    xt = [200, 300, 400, 500, 600] if (ph and not zoom) else nice_ticks(x0, x1, 6)
-    yd = 0 if log else decimals(yt)
-    xd = decimals(xt)
+    xt = nice_ticks(x0, x1, 6)
+    while len(xt) > 2 and pw * (xt[1] - xt[0]) / (x1 - x0) < 8 * max(map(len, _tick_text(xt, 1))):
+        xt = xt[::2]
     over: list = []
-    for v in yt:
-        over.append(Label(m["l"] - 6, sy(v) + 4, _fmt_p(v, p_factor, log, yd) if ph else f"{v:.{yd}f}", 11, "mu",
-                          anchor="end"))
-    for v in xt:
-        over.append(Label(sx(v), h - m["b"] + 16, f"{v:.{xd}f}", 11, "mu",
+    for v, label in zip(yt, ytext, strict=True):
+        over.append(Label(m["l"] - 6, sy(v) + 4, label, 11, "mu", anchor="end"))
+    for v, label in zip(xt, _tick_text(xt, 1), strict=True):
+        over.append(Label(sx(v), h - m["b"] + 16, label, 11, "mu",
                           anchor="end" if sx(v) > w - m["r"] - 20 else "middle"))
     over.append(Label((w + m["l"]) / 2, h - 4, "比焓 h（kJ/kg）" if ph else "比熵 s（kJ/(kg·K)）", 12, "ink2", 500,
                       mono=False, anchor="middle"))
@@ -135,26 +220,35 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
         liq_side = [*liq]
         vap_side = list(reversed(vap))
         loop = [*liq, *reversed(vap[:-1])]
-        clip.append(Poly((*liq_side, (-BIG, top), (-BIG, BIG)), "los", fill=True, opacity=0.45, closed=True, stroke=False))
+        clip.append(Poly((*liq_side, (-8, top), (-8, liq[0][1])), "los", fill=True, opacity=0.45, closed=True, stroke=False))
         clip.append(Poly(tuple(loop), "sf2", fill=True, opacity=0.8, closed=True, stroke=False))
-        clip.append(Poly((*vap_side, (BIG, BIG), (BIG, top)), "was", fill=True, opacity=0.35, closed=True, stroke=False))
+        clip.append(Poly((*vap_side, (w + 8, vap[0][1]), (w + 8, top)), "was", fill=True, opacity=0.35, closed=True, stroke=False))
         clip.append(Poly(tuple(loop), "mu", 1.2, opacity=0.7))
+    else:
+        for branch in (dome.liquid, dome.vapor):
+            if branch:
+                clip.append(Poly(tuple(map(scr, branch)), "mu", 1.2))
     p_e, p_c = current.evaporating, current.condensing
     isos = [(p_e[1] / 1e3 if ph else p_e[0] - 273.15, "蒸發", p_e), (p_c[1] / 1e3 if ph else p_c[0] - 273.15, "冷凝", p_c)]
     unit = p_label.replace("(abs)", "")
-    iso_text = [f"{name} {t[0] - 273.15:.0f} °C・{t[1] / 1e3 * p_factor:.1f} {unit}" for _v, name, t in isos]
+    iso_text = []
+    for _, name, (temperature, pressure) in isos:
+        temp = f"{temperature - 273.15:.2f}".rstrip("0").rstrip(".")
+        iso_text.append(f"{name} {temp} °C・{pressure / 1e3 * p_factor:.{1 if p_factor == 1 else 3}f} {unit}")
     for v, _n, _t in isos:
         y = sy(v)
         if m["t"] <= y <= h - m["b"]:
             clip.append(Poly(((m["l"], y), (w - m["r"], y)), "mu", 1.0, dash=(2, 4)))
     if not zoom:
-        regions = [(245, 4300, "過冷液"), (360, 800, "兩相"), (578, 1250, "過熱蒸氣")] if ph else \
-            [(1.10, 62, "過冷液"), (1.85, 2.5, "兩相"), (2.23, 30, "過熱蒸氣")]
+        regions = phase_labels(dome, current, ph, (x0, x1, y0, y1))
         for a, b, t in regions:
-            clip.append(Label(sx(a), sy(b), t, 12, "mu", mono=False, anchor="middle"))
+            x = sx(a)
+            if t == "過熱蒸氣":
+                x = min(w - m["r"] - 28, max(x, max(scr(pt)[0] for _, pt in current.labelled) + 32))
+            clip.append(Label(x, sy(b), t, 12, "mu", mono=False, anchor="middle", halo="sf"))
         if crit is not None:
             clip.append(Dot(*scr(crit), 3, "mu"))
-            clip.append(Label(scr(crit)[0] + 7, scr(crit)[1] + 12, "臨界點", 11, "mu", mono=False))
+            clip.append(Label(scr(crit)[0] + 7, scr(crit)[1] - 7, "臨界點", 11, "mu", mono=False))
     want = set(point.split(",")) if point else {COMPONENT_IO[component][1], COMPONENT_IO[component][2]}
     arrows: list = []
     for key in ORDER:
@@ -192,7 +286,7 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
         if y < m["t"] + 4 or y > h - m["b"] - 4:
             continue
         if not zoom:
-            cx = sx(360 if ph else 1.40)
+            cx = m["l"] + pw * 0.48
             over.append(Label(cx, y - 7 if i else y + 16, iso_text[i], 11.5, "ink2", mono=False, anchor="middle", halo="sf"))
         elif i:
             over.append(Label(m["l"] + 6, y - 6, iso_text[i], 11.5, "ink2", mono=False, halo="sf"))
@@ -201,7 +295,7 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
     if zoom and component == "liquid" and dome.liquid:
         pts = [_label_point(current, "4"), _label_point(current, "5")]
         vals = sorted(_sat_liquid(dome, _xy(q, ph)[1], ph) for q in pts if q)
-        if vals:
+        if vals and vals[0] > x1 and pw > 275:
             rng = (f"h ≈ {vals[0]:.0f}–{vals[-1]:.0f} kJ/kg" if ph else f"s ≈ {vals[0]:.4f}–{vals[-1]:.4f} kJ/(kg·K)")
             over.append(Label(w - m["r"] - 6, h - m["b"] - 10, f"飽和液線在右側圖外（{rng}）→", 11, "mu", mono=False,
                               anchor="end"))
@@ -213,12 +307,17 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
         on = bool(want & set(name.split(",")))
         key = name.split(",")[0]
         o = ((12, 16) if key == "1" and not ph else (10, -10)) if zoom else offs[key]
-        lx, ly = x + o[0], y + o[1]
+        if zoom and key == "5" and ph:
+            o = (-18, -10)
+        lx = min(w - m["r"] - len(name) * 8, max(m["l"], x + o[0]))
+        ly = max(m["t"] + 12, min(h - m["b"] - 3, y + o[1]))
         if math.hypot(*o) > 16 and not zoom:
             tw = len(name) * 7.5
             over.append(Poly(((x, y), (lx + tw - 2 if o[0] < 0 else lx - 1, ly - 4)), "mu", 0.8))
         over.append(Dot(x, y, 6.5 if on else 4.5, "ink" if on else "pr", "sf", 2))
-        over.append(Label(lx, ly, name, 12, "ink", 500))
+        over.append(Label(lx, ly, name, 12, "ink", 500, halo="sf"))
+    if zoom:
+        clip = [_limit_path(item, w, h) if isinstance(item, Poly) else item for item in clip]
     return Scene(w, h, (m["l"], m["t"], pw, ph_h), tuple(clip), tuple(over))
 
 

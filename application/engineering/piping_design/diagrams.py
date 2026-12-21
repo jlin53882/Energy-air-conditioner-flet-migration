@@ -16,7 +16,7 @@ from domain.engineering.piping_design.results import PipedCycle, ValidCombinatio
 
 from .presentation import DASH, Fmt, sci_or_zero
 
-DOME_POINTS = 150
+DOME_POINTS = 240
 NEAR_CRITICAL_OFFSETS_K = (6.0, 3.0, 1.5, 0.8, 0.4, 0.2, 0.1, 0.05)
 """從臨界溫度往下的偏移：靠近臨界點加密，讓飽和線平滑接到臨界點。"""
 PATH_POINTS = 14
@@ -76,39 +76,27 @@ def build_dome(model: FluidModel, t_min_k: float, t_max_k: float) -> Dome:
 參數：
     model: 物性模型。
     t_min_k: 最低飽和溫度。
-    t_max_k: 常規取樣上限（自動限制在臨界溫度以下）。
+    t_max_k: 查不到臨界點時的備用取樣上限。
 
 回傳：
     Dome。"""
-    # 冷凝溫度加 25 K 可能超出所選冷媒的臨界溫度。
+    # 一般取樣一直接到臨界點加密區，避免跨越數十 K 的直線。
     t_crit = _critical_temperature(model, t_min_k)
     if t_crit is not None:
-        t_max_k = min(t_max_k, t_crit - 0.1)
+        t_max_k = max(t_min_k, t_crit - NEAR_CRITICAL_OFFSETS_K[0])
+    temperatures = [t_min_k + (t_max_k - t_min_k) * i / (DOME_POINTS - 1) for i in range(DOME_POINTS)]
+    if t_crit is not None:
+        temperatures.extend(t_crit - d for d in NEAR_CRITICAL_OFFSETS_K[1:] if t_crit - d > t_max_k)
     liquid, vapor = [], []
-    for i in range(DOME_POINTS):
-        t = t_min_k + (t_max_k - t_min_k) * i / (DOME_POINTS - 1)
+    for t in temperatures:
         liquid.append(_pt(model.state([("T", t), ("Q", 0.0)], "飽和液線")))
         vapor.append(_pt(model.state([("T", t), ("Q", 1.0)], "飽和氣線")))
     critical = None
     if t_crit is not None:
-        for offset in NEAR_CRITICAL_OFFSETS_K:
-            t = t_crit - offset
-            if t > t_max_k:
-                try:
-                    liquid.append(_pt(model.state([("T", t), ("Q", 0.0)], "飽和液線")))
-                    vapor.append(_pt(model.state([("T", t), ("Q", 1.0)], "飽和氣線")))
-                except Exception:  # noqa: BLE001 - 靠近臨界點時個別點可能查不到，略過即可
-                    continue
-        try:
-            liquid.append(_pt(model.state([("T", t_crit), ("Q", 0.0)], "飽和液線")))
-            vapor.append(_pt(model.state([("T", t_crit), ("Q", 1.0)], "飽和氣線")))
-        except Exception:  # noqa: BLE001
-            pass
-        if liquid and vapor:
-            a, b = liquid[-1], vapor[-1]
-            critical = DiagramPoint((a.h + b.h) / 2, (a.p + b.p) / 2, (a.t + b.t) / 2, (a.s + b.s) / 2)
-            liquid.append(critical)
-            vapor.append(critical)
+        a, b = (_pt(model.state([("T", t_crit), ("Q", q)], "臨界點")) for q in (0.0, 1.0))
+        critical = DiagramPoint((a.h + b.h) / 2, (a.p + b.p) / 2, (a.t + b.t) / 2, (a.s + b.s) / 2)
+        liquid.append(critical)
+        vapor.append(critical)
     return Dome(tuple(liquid), tuple(vapor), critical, model.fluid)
 
 
@@ -123,7 +111,11 @@ def _critical_temperature(model: FluidModel, above_k: float) -> float | None:
             return False
 
     lo, hi = above_k, above_k + 200.0
-    if not ok(lo) or ok(hi):
+    if not ok(lo):
+        return None
+    while hi < 1200 and ok(hi):
+        lo, hi = hi, hi + 200.0
+    if ok(hi):
         return None
     for _ in range(24):
         mid = (lo + hi) / 2
@@ -132,8 +124,14 @@ def _critical_temperature(model: FluidModel, above_k: float) -> float | None:
 
 
 def _isobar(model: FluidModel, p: float, h_from: float, h_to: float, name: str) -> DiagramPath:
-    pts = tuple(_pt(model.state([("P", p), ("H", h_from + (h_to - h_from) * i / (PATH_POINTS - 1))], name))
-                for i in range(PATH_POINTS))
+    # 在相界處保留精確端點，避免 T-s 定壓線斜穿兩相區。
+    enthalpies = [h_from + (h_to - h_from) * i / (PATH_POINTS - 1) for i in range(PATH_POINTS)]
+    for q in (0.0, 1.0):
+        boundary = float(model.state([("P", p), ("Q", q)], name)["H"])
+        if min(h_from, h_to) < boundary < max(h_from, h_to):
+            enthalpies.append(boundary)
+    enthalpies.sort(reverse=h_from > h_to)
+    pts = tuple(_pt(model.state([("P", p), ("H", h)], name)) for h in enthalpies)
     return DiagramPath(name, "calc", pts)
 
 

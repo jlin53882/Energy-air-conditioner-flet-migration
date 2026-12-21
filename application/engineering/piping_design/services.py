@@ -28,7 +28,7 @@ from .presentation import status_of
 from .session import Freshness, JobState, PipingDesignSession
 
 CONVERGENCE_COUNTS = (50, 100, 200, 400)
-PLOT_VERSION = 4
+PLOT_VERSION = 5
 PNG_CACHE_SIZE = 24
 
 
@@ -332,9 +332,10 @@ class PipingServices:
         data_key = ("diagram-data", conditions, liquid_id, suction_id)
         if data_key not in self._cache:
             model = FluidModel(self.provider, conditions.fluid, conditions.reference_state)
-            dome_key = ("dome", conditions.fluid, conditions.reference_state)
+            lower = min(233.15, conditions.evaporating_temperature_k - 20)
+            dome_key = ("dome", conditions.fluid, conditions.reference_state, lower)
             if dome_key not in self._cache:
-                self._cache[dome_key] = diagrams.build_dome(model, 233.15, conditions.condensing_temperature_k + 25.0)
+                self._cache[dome_key] = diagrams.build_dome(model, lower, conditions.condensing_temperature_k)
             eff = conditions.isentropic_efficiency
             self._cache[data_key] = (
                 self._cache[dome_key],
@@ -360,25 +361,13 @@ class PipingServices:
 
 回傳：
     PNG bytes；組合無效或沒有繪圖器時為 None（無效循環不封閉成正常循環）。"""
-        from . import diagrams
-
-        combo = result.combination(liquid_id, suction_id)
-        if self.writers.diagram_png is None or not isinstance(combo, ValidCombination):
+        if self.writers.diagram_png is None:
+            return None
+        data = self.diagram_data(result, liquid_id, suction_id)
+        if data is None:
             return None
         conditions = result.conditions
-        data_key = ("diagram-data", conditions, liquid_id, suction_id)
-        if data_key not in self._cache:
-            model = FluidModel(self.provider, conditions.fluid, conditions.reference_state)
-            dome_key = ("dome", conditions.fluid, conditions.reference_state)
-            if dome_key not in self._cache:
-                self._cache[dome_key] = diagrams.build_dome(model, 233.15, conditions.condensing_temperature_k + 25.0)
-            eff = conditions.isentropic_efficiency
-            self._cache[data_key] = (
-                self._cache[dome_key],
-                diagrams.build_cycle_diagram(model, combo.cycle, "目前案例（含管路）", combo, eff),
-                diagrams.build_cycle_diagram(model, result.baseline.cycle, "無管路基準", None, eff),
-            )
-        dome, current, baseline = self._cache[data_key]
+        dome, current, baseline = data
         key = ("diagram", conditions, liquid_id, suction_id, kind, with_baseline, selected, zoom, p_axis, PLOT_VERSION)
         if key not in self._png_cache:
             data = self.writers.diagram_png(dome, [current, baseline] if with_baseline else [current], kind, selected,

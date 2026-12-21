@@ -21,7 +21,7 @@ NA_PREFIX = "不適用"
 
 
 def _fmt(step: float) -> Callable[[float], str]:
-    digits = 0 if step >= 1 else min(6, math.ceil(-math.log10(step) - 1e-9))
+    digits = next((n for n in range(10) if math.isclose(round(step, n), step)), 10)
     return lambda v: f"{v:.{digits}f}" if digits else f"{v:.0f}"
 
 
@@ -31,11 +31,11 @@ def _step(span: float) -> float:
     return next(k * p for k in (1, 2, 2.5, 5, 10) if k * p >= r)
 
 
-def _ref_legend(refs: Sequence[tuple[str, float]], width: float, right: float) -> list:
+def _ref_legend(refs: Sequence[tuple[str, float]], width: float, right: float, colors: Sequence[str]) -> list:
     out, x = [], width - right
     for index, (label, _value) in reversed(list(enumerate(refs))):
-        color = REF_COLORS[index % 3]
-        x -= len(label) * 7.2 + 30
+        color = colors[index % len(colors)]
+        x -= sum(7 if c.isascii() else 12 for c in label) + 30
         out += [Poly(((x, 9), (x + 20, 9)), color, 1.5, (5, 3)), Label(x + 24, 13, label, 11, color, mono=False)]
         x -= 6
     return out
@@ -62,6 +62,9 @@ def vbars_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[s
             y0 -= pad
     if y1 - y0 <= 1e-12:  # 全部無效或全部相同：給一個可畫的範圍
         y1 = y0 + 1.0
+    step = _step(y1 - y0)
+    text_of = _fmt(step)
+    left = max(left, 26 + CHAR_W * max(len(text_of(y0)), len(text_of(y1))))
     plot_h = height - top - bottom
 
     def y_of(v: float) -> float:
@@ -72,8 +75,6 @@ def vbars_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[s
     gw = cw * 0.72
     bw = gw / max(1, len(series))
     items: list = []
-    step = _step(y1 - y0)
-    text_of = _fmt(step)
     tick = math.ceil(y0 / step - 1e-9) * step
     while tick <= y1 + 1e-9:
         items += [Poly(((left, y_of(tick)), (width - right, y_of(tick))), "bd"), Label(left - 5, y_of(tick) + 4, text_of(tick), 11,
@@ -84,7 +85,7 @@ def vbars_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[s
     for index, (_label, value) in enumerate(refs):
         items.append(Poly(((left, y_of(value)), (width - right, y_of(value))), ref_color[index % len(ref_color)], 1.5, (6, 4)))
     if refs:
-        items += _ref_legend(refs, width, right)
+        items += _ref_legend(refs, width, right, ref_color)
 
     def hits_ref(y: float) -> bool:
         return any(y - 13 < y_of(v) < y + 3 for _l, v in refs)
@@ -116,7 +117,7 @@ def vbars_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[s
             if labels:
                 ly = y_of(v) - 4 if v >= 0 else y_of(v) + 12
                 fill = "ink"
-                if hits_ref(ly) and abs(y_of(v) - y_of(0)) > 24:
+                if hits_ref(ly + 4) and abs(y_of(v) - y_of(0)) > 24:
                     ly = y_of(v) + 15 if v >= 0 else y_of(v) - 6
                     fill = "on" if color == "pr" else "ink"
                 elif hits_ref(ly):
@@ -125,7 +126,7 @@ def vbars_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[s
         if totals and totals[i] is not None:
             v = totals[i]
             items += [Poly(((cx - gw / 2 - 3, y_of(v)), (cx + gw / 2 + 3, y_of(v))), "ink", 2.5),
-                      Label(cx + gw / 2 + 4, y_of(v) - 4, text_of_value(v), 11, "ink")]
+                      Label(cx, y_of(v) - 6, text_of_value(v), 11, "ink", anchor="middle", halo="sf")]
         if mark == i:
             items.append(Label(cx, top - 5, "目前", 11, "pr", 500, mono=False, anchor="middle"))
     items.append(Label(11, (height - bottom + top) / 2, spec.ylabel, 12, "ink2", 500, mono=False, anchor="middle",
@@ -160,6 +161,8 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
     if x1 == x0:
         x1 = x0 + 1
     yt, xt = (list(y_ticks) if y_ticks else nice_ticks(y0, y1, 5)), list(x_ticks) if x_ticks else nice_ticks(x0, x1, 6)
+    if y_text and len({y_text(v) for v in yt}) != len(yt):
+        y_text = None
     ytext = y_text or _fmt(abs(yt[1] - yt[0]) if len(yt) > 1 else 1)
     xtext = x_text or _fmt(abs(xt[1] - xt[0]) if len(xt) > 1 else 1)
     # 軸標題在 x=13（轉 90°），刻度文字靠右貼著繪圖區：左邊距要放得下最長的刻度文字，否則兩者疊在一起
@@ -200,7 +203,7 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
     for index, (_label, value) in enumerate(refs):
         items.append(Poly(((m["l"], sy(value)), (width - m["r"], sy(value))), (ref_colors or REF_COLORS)[index % 3], 1.5, (6, 4)))
     if refs:
-        items += _ref_legend(refs, width, m["r"])
+        items += _ref_legend(refs, width, m["r"], ref_colors or REF_COLORS)
     items += [Label((width + m["l"] - m["r"]) / 2, height - 6, spec.xlabel, 12, "ink2", 500, mono=False, anchor="middle"),
               Label(13, (height - m["b"] + m["t"]) / 2, spec.ylabel, 12, "ink2", 500, mono=False, anchor="middle",
                     rotate=-math.pi / 2)]
@@ -267,7 +270,10 @@ def profile_scene(spec: ChartSpec, width: float, height: float, *, shade: tuple[
         y0, y1 = lo - pad, hi + pad
         cx, cy = sx(spec.xs[index]), plot_top + (1 - (values[index] - y0) / (y1 - y0)) * plot_h
         unit = spec.ylabel.split("（")[-1].rstrip("）")
-        tail += [Dot(cx, cy, 6, "hi", "hi", 1.5), Label(cx - 6, cy - 10, f"最低 {values[index]:.2f} {unit}", 11, "hi", 500, anchor="end")]
+        at_left = cx < left + span / 2
+        tail += [Dot(cx, cy, 6, "hi", "hi", 1.5),
+                 Label(cx + (8 if at_left else -8), cy + (20 if cy < plot_top + plot_h / 2 else -15), f"最低 {values[index]:.2f} {unit}", 11, "hi", 500,
+                       anchor="start" if at_left else "end", halo="sf")]
     return Scene(width, height, base.plot, (), (head, *base.overlay, *tail))
 
 
@@ -276,10 +282,22 @@ _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 def convergence_scene(points: Sequence[tuple[int, float]], width: float, height: float) -> Scene:
     """COP 對 N=400 的相對誤差（對數軸）隨分段數下降；虛線是 COP 收斂門檻 10⁻⁴（樣稿 ``drawCv``）。"""
+    if not points:
+        return Scene(width, height, (0, 0, width, height), (), (Label(width / 2, height / 2, "無有效資料", anchor="middle"),))
     xs = tuple(math.log2(n) for n, _e in points)
-    values = tuple(math.log10(max(e, 1e-300)) for _n, e in points)
+    logs = [math.log10(e) for _, e in points if e > 0]
+    low, high = math.floor(min([-11, *logs])) - 1, math.ceil(max([-4, *logs])) + 1
+    # 零誤差無法取對數，另留一列並標明為零。
+    zero = any(e == 0 for _, e in points)
+    values = tuple(math.log10(e) if e > 0 else low - 1 for _, e in points)
+    ticks = list(range(-4, low - 1, -max(2, math.ceil((high - low) / 5))))
+    ticks.extend(range(-2, high, 2))
+    if zero:
+        ticks.append(low - 1)
+    ticks.sort()
     spec = ChartSpec("conv", "COP 收斂", "log₁₀ 相對誤差", tuple(str(n) for n, _e in points), (ChartSeries("COP 相對誤差", values),), (),
                      (("門檻 10⁻⁴", -4.0),), kind="line", xs=xs, xlabel="")
-    return line_scene(spec, width, height, ("pr",), y_range=(-12, -3), x_range=(math.log2(45), math.log2(220)), x_ticks=xs,
-                      x_text=lambda v: f"N={round(2 ** v)}", y_ticks=(-12, -10, -8, -6, -4),
-                      y_text=lambda v: "10" + f"{round(v)}".translate(_SUPERSCRIPT), ref_colors=("wa",))
+    return line_scene(spec, width, height, ("pr",), y_range=(low - 1.5 if zero else low, high),
+                      x_range=(min(xs) - 0.15, max(xs) + 0.15), x_ticks=xs,
+                      x_text=lambda v: f"N={round(2 ** v)}", y_ticks=ticks,
+                      y_text=lambda v: "0" if v == low - 1 else "10" + f"{round(v)}".translate(_SUPERSCRIPT), ref_colors=("wa",))

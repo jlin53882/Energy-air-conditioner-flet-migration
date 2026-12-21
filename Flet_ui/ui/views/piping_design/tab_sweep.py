@@ -249,7 +249,7 @@ class SweepPanel:
         rows = []
         for row in sweep.sweep_rows(result, fmt):
             if row[1] != "可計算":
-                rows.append([row[0], ft.Row([tag(row[1], "er"), hint(row[2])], spacing=6, tight=True), "—", "—", "—", "—", "—", "—"])
+                rows.append([row[0], ft.Column([tag(row[1], "er"), hint(row[2])], spacing=3, tight=True), "—", "—", "—", "—", "—", "—"])
             else:
                 rows.append([row[0], tag("可計算", "ok"), row[3], row[4], row[5], row[6], row[7], row[8]])
         cols = (Col("點", 1.2, True), Col("狀態", 1.6, True), Col("COP", 0.9), Col("ΔCOP", 0.9), Col("液管總壓差", 1.2),
