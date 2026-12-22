@@ -13,7 +13,7 @@ from typing import Any
 
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
-from domain.engineering.piping_design.results import LineSolution, ValidCombination
+from domain.engineering.piping_design.results import LineSolution, ValidCombination, design_issues
 from domain.engineering.piping_design.study import StudyResult
 
 from .figures import SERIES, TEXT, TEXT2, _save, _style, configure_fonts
@@ -34,7 +34,9 @@ def write_matrix_csv(study: StudyResult, path: Path) -> Path:
 回傳：
     輸出檔路徑。"""
     header = ["liquid_size", "suction_size", "status", "COP", "delta_COP_percent", "liquid_dp_Pa", "suction_dp_Pa",
-              "liquid_min_subcooling_K", "suction_max_velocity_m_s", "reason"]
+              "liquid_min_subcooling_K", "suction_max_velocity_m_s", "reason",
+              "liquid_friction_elbows_Pa", "suction_friction_elbows_Pa", "liquid_dt_K", "suction_dt_K",
+              "delta_power_W", "liquid_design", "suction_design"]
     with _open(path) as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(header)
@@ -46,12 +48,17 @@ def write_matrix_csv(study: StudyResult, path: Path) -> Path:
                         liquid_id, suction_id, "valid", combo.cycle.performance.cop, combo.delta_cop_percent,
                         combo.liquid.dp_total_pa, combo.suction.dp_total_pa, combo.liquid.min_margin_k,
                         combo.suction.max_velocity_m_s, "",
+                        combo.liquid.dp_friction_with_elbows_pa, combo.suction.dp_friction_with_elbows_pa,
+                        combo.liquid.profile[-1].friction_delta_t_k, combo.suction.profile[-1].friction_delta_t_k,
+                        combo.cycle.performance.compressor_power_w - study.baseline.cycle.performance.compressor_power_w,
+                        "、".join(design_issues(combo.liquid, study.liquid_limit_pa)) or "符合條件",
+                        "、".join(design_issues(combo.suction, study.suction_limit_pa)) or "符合條件",
                     ])
                 else:
                     cause = combo.cause
                     reason = getattr(cause, "message", None) or getattr(cause, "reason", "")
                     writer.writerow([liquid_id, suction_id, getattr(getattr(cause, "code", None), "value", "invalid"),
-                                     "", "", "", "", "", "", reason])
+                                     "", "", "", "", "", "", reason, *([""] * 7)])
     return path
 
 
@@ -66,14 +73,15 @@ def write_profile_csv(line: LineSolution, path: Path) -> Path:
     輸出檔路徑。"""
     header = ["position_m", "elevation_m", "section", "pressure_Pa", "enthalpy_J_kg", "temperature_K",
               "saturation_temperature_K", "margin_K", "density_kg_m3", "viscosity_Pa_s", "velocity_m_s", "Re",
-              "darcy_f", "dp_straight_cum_Pa", "dp_elbows_cum_Pa", "dp_elevation_cum_Pa"]
+              "darcy_f", "dp_straight_cum_Pa", "dp_elbows_cum_Pa", "dp_elevation_cum_Pa", "friction_delta_t_K", "dp_total_cum_Pa"]
     with _open(path) as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(header)
         for s in line.profile:
             writer.writerow([s.position_m, s.elevation_m, s.section, s.pressure_pa, s.enthalpy_j_kg, s.temperature_k,
                              s.saturation_temperature_k, s.margin_k, s.density_kg_m3, s.viscosity_pa_s, s.velocity_m_s,
-                             s.reynolds, s.darcy_factor, s.dp_straight_cum_pa, s.dp_elbows_cum_pa, s.dp_elevation_cum_pa])
+                             s.reynolds, s.darcy_factor, s.dp_straight_cum_pa, s.dp_elbows_cum_pa, s.dp_elevation_cum_pa,
+                             s.friction_delta_t_k, s.dp_straight_cum_pa + s.dp_elbows_cum_pa + s.dp_elevation_cum_pa])
     return path
 
 
@@ -100,6 +108,8 @@ def result_document(study: StudyResult, liquid_id: str, suction_id: str) -> dict
             "mass_flow_kg_s": perf.mass_flow_kg_s, "capacity_w": perf.capacity_w, "power_w": perf.compressor_power_w,
             "heat_rejection_w": perf.heat_rejection_w, "cop": perf.cop, "delta_cop_percent": combo.delta_cop_percent,
             "energy_balance_residual_w": perf.energy_balance_residual_w,
+            "delta_power_w": perf.compressor_power_w - study.baseline.cycle.performance.compressor_power_w,
+            "pressure_ratio": combo.cycle.states["2"].pressure_pa / combo.cycle.states["1"].pressure_pa,
         }
         document["states"] = {
             key: {"p_pa": p.pressure_pa, "t_k": p.temperature_k, "h_j_kg": p.enthalpy_j_kg, "s_j_kg_k": p.entropy_j_kg_k,
@@ -107,7 +117,10 @@ def result_document(study: StudyResult, liquid_id: str, suction_id: str) -> dict
             for key, p in combo.cycle.states.items()
         }
         for name, line in (("liquid_line", combo.liquid), ("suction_line", combo.suction)):
+            limit = study.liquid_limit_pa if line.role == "liquid" else study.suction_limit_pa
             document[name] = {
+                "friction_delta_t_k": line.profile[-1].friction_delta_t_k, "friction_limit_pa": limit,
+                "design_issues": list(design_issues(line, limit)),
                 "inner_diameter_m": line.tube.inner_diameter_m, "dp_total_pa": line.dp_total_pa,
                 "dp_friction_pa": line.dp_friction_pa, "dp_elbows_pa": line.dp_elbows_pa,
                 "dp_elevation_pa": line.dp_elevation_pa, "min_margin_k": line.min_margin_k,
@@ -140,51 +153,6 @@ def write_result_json(study: StudyResult, liquid_id: str, suction_id: str, path:
     return path
 
 
-PROFILE_METRICS = {
-    "pressure": ("壓力（kPa abs）", lambda s: s.pressure_pa / 1000.0),
-    "margin": ("過冷／過熱度（K）", lambda s: s.margin_k),
-    "velocity": ("流速（m/s）", lambda s: s.velocity_m_s),
-    "temperature": ("溫度（°C）", lambda s: s.temperature_k - 273.15),
-}
-
-
-def _write_profile_metric(line: LineSolution, path: Path, title: str, metric: str) -> Path:
-    """沿程單一指標圖：區段底色與交接虛線；液管過冷度圖標出最低點與 0 K 閃蒸線。"""
-    import matplotlib.pyplot as plt
-
-    configure_fonts()
-    label, getter = PROFILE_METRICS[metric]
-    if metric == "margin":
-        label = "過冷度 SC（K）" if line.role == "liquid" else "過熱度 SH（K）"
-    fig, ax = plt.subplots(figsize=(8, 4.2), dpi=140)
-    x = [s.position_m for s in line.profile]
-    y = [getter(s) for s in line.profile]
-    ax.plot(x, y, color=SERIES[0], linewidth=2.0, marker="o", markersize=3)
-    first = line.profile[0].section if line.profile else ""
-    names = {"horizontal": "水平段", "vertical": "垂直段"}
-    start = 0
-    for index in range(1, len(line.profile) + 1):
-        if index == len(line.profile) or line.profile[index].section != line.profile[start].section:
-            left, right = x[start], x[min(index, len(x) - 1)]
-            if line.profile[start].section != first:
-                ax.axvspan(left, right, color="#EEF2F0", zorder=0)
-            ax.text((left + right) / 2, 1.0, names.get(line.profile[start].section, line.profile[start].section),
-                    transform=ax.get_xaxis_transform(), ha="center", va="top", fontsize=9, color=TEXT2)
-            if start:
-                ax.axvline(left, color=TEXT2, linestyle="--", linewidth=1.0)
-            start = index
-    if metric == "margin" and line.role == "liquid" and y:
-        low = min(range(len(y)), key=y.__getitem__)
-        ax.scatter([x[low]], [y[low]], s=60, color="#D6336C", zorder=5)
-        ax.annotate(f"最低 {y[low]:.2f} K", (x[low], y[low]), textcoords="offset points", xytext=(-8, 10), ha="right",
-                    color="#D6336C", fontsize=9)
-        ax.axhline(0.0, color="#C92A2A", linestyle="--", linewidth=1.0)
-        ax.text(x[0], 0.0, "0 K＝閃蒸", color="#C92A2A", fontsize=9, va="bottom")
-    _style(ax, title, "沿程位置（m）", label)
-    ax.tick_params(colors=TEXT)
-    return _save(fig, path)
-
-
 def write_profile_png(line: LineSolution, path: Path, title: str, metric: str = "") -> Path:
     """沿程圖：``metric`` 為空時畫壓力與流速（兩軸，供匯出）；否則畫單一指標（供畫面切換）。
 
@@ -197,7 +165,20 @@ def write_profile_png(line: LineSolution, path: Path, title: str, metric: str = 
 回傳：
     輸出檔路徑。"""
     if metric:
-        return _write_profile_metric(line, path, title, metric)
+        from dataclasses import replace
+
+        from application.engineering.piping_design.comparison import profile_spec
+        from application.engineering.piping_design.presentation import Fmt
+
+        from .piping_charts import render_chart
+
+        spec = profile_spec(line, metric, line.role, Fmt())
+        data = render_chart(replace(spec, title=title))
+        if not data:
+            raise ValueError("無法繪製沿程圖")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
     import matplotlib.pyplot as plt
 
     configure_fonts()
@@ -223,6 +204,7 @@ SWEEP_COLUMNS = (
     "liquid_dp_total_Pa", "suction_dp_friction_elbows_Pa", "suction_dp_elevation_Pa", "suction_dp_total_Pa",
     "liquid_min_subcooling_K", "liquid_min_subcooling_position_m", "suction_max_velocity_m_s", "oil_applicable",
     "riser_min_velocity_m_s", "oil_reference_m_s", "oil_min_mass_flow_kg_s", "oil_demand_ratio", "oil_reference_met",
+    "liquid_dt_K", "suction_dt_K", "delta_power_W", "design_status",
 )
 
 
@@ -258,6 +240,7 @@ def write_sweep_csv(result: Any, path: Path) -> Path:
                 "N/A" if p.oil_applicable is None else ("yes" if p.oil_applicable else "N/A_no_riser"),
                 cell(p.riser_min_velocity_m_s), request.oil_reference_m_s, cell(p.oil_min_flow_kg_s), cell(p.oil_ratio),
                 "" if p.oil_met is None else ("yes" if p.oil_met else "no"),
+                cell(p.liquid_dt_k), cell(p.suction_dt_k), cell(p.delta_power_w), p.design_status,
             ])
     return path
 

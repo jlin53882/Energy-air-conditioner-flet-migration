@@ -23,20 +23,28 @@ def render_chart(spec: Any) -> bytes | None:
     import matplotlib.pyplot as plt
 
     configure_fonts()
+    if not any(v is not None for series in spec.series for v in series.values):
+        fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=130)
+        ax.set_axis_off()
+        ax.set_title(spec.title, loc="left", fontsize=12)
+        reason = "、".join(dict.fromkeys(g for g in spec.gaps if g)) or "沒有可繪製的有效值"
+        ax.text(0.5, 0.5, reason, transform=ax.transAxes, ha="center", color=TEXT2, wrap=True)
+        return _png(fig)
     if getattr(spec, "kind", "bar") == "line":
         return _render_line(spec, plt)
     fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=130)
     count = len(spec.series)
     width = 0.8 / max(count, 1)
     xs = range(len(spec.categories))
-    drawn = False
     for index, series in enumerate(spec.series):
         offset = (index - (count - 1) / 2.0) * width
         for x, value in zip(xs, series.values):
             if value is None:
                 continue
-            drawn = True
-            ax.bar(x + offset, value, width * 0.92, color=SERIES[index % len(SERIES)],
+            color = SERIES[index % len(SERIES)]
+            if spec.key.startswith("dt_") and spec.ref_lines:
+                color = "#2E7D4F" if value <= spec.ref_lines[0][1] else "#C2410C"
+            ax.bar(x + offset, value, width * 0.92, color=color,
                    label=series.name if x == _first_index(series.values) else None)
             ax.annotate(f"{value:.3g}", (x + offset, value), ha="center", va="bottom" if value >= 0 else "top",
                         fontsize=7, color=TEXT, xytext=(0, 2 if value >= 0 else -2), textcoords="offset points")
@@ -46,6 +54,7 @@ def render_chart(spec: Any) -> bytes | None:
                     color=TEXT2, xytext=(-2, 2), textcoords="offset points")
     if spec.signed or any(v is not None and v < 0 for s in spec.series for v in s.values):
         ax.axhline(0, color=TEXT, linewidth=0.8)
+    ax.set_xlim(-0.5, len(spec.categories) - 0.5)
     ax.set_xticks(list(xs))
     ax.set_xticklabels(spec.categories, fontsize=8)
     _style(ax, spec.title, "管徑", spec.ylabel)
@@ -53,17 +62,15 @@ def render_chart(spec: Any) -> bytes | None:
         if gap:
             ax.annotate(f"×\n{gap}", (x, 0.02), xycoords=("data", "axes fraction"), ha="center", va="bottom",
                         fontsize=7, color=_GAP_COLOR)
-    if spec.zero_based and drawn and not spec.signed:
+    if spec.zero_based and not spec.signed:
         low, high = ax.get_ylim()
         ax.set_ylim(min(0.0, low), high * 1.08 if high > 0 else high)
-    elif drawn:
+    else:
         low, high = ax.get_ylim()
         pad = (high - low) * 0.08
         ax.set_ylim(low - pad, high + pad)
     if count > 1:
         ax.legend(fontsize=7, frameon=False, loc="best")
-    if not drawn:
-        ax.text(0.5, 0.5, "沒有可繪製的有效值", transform=ax.transAxes, ha="center", color=TEXT2)
     fig.text(0.01, 0.005, spec.caption, fontsize=6, color=TEXT2, ha="left", va="bottom")
     fig.tight_layout(rect=(0, 0.03, 1, 1))
     return _png(fig)
@@ -73,12 +80,9 @@ def _render_line(spec: Any, plt: Any) -> bytes | None:
     """數值軸折線：無值處斷線（不內插、不當零），並在該 X 位置標出原因。"""
     fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=130)
     xs = list(spec.xs)
-    drawn = False
     for index, series in enumerate(spec.series):
         ys = [float("nan") if v is None else v for v in series.values]
-        if any(v is not None for v in series.values):
-            drawn = True
-        ax.plot(xs, ys, marker="o", markersize=3.5, linewidth=1.6, color=SERIES[index % len(SERIES)], label=series.name)
+        ax.plot(xs, ys, marker="o" if len(xs) <= 40 else None, markersize=3.5, linewidth=1.6, color=SERIES[index % len(SERIES)], label=series.name)
     for label, value in spec.ref_lines:
         ax.axhline(value, color=TEXT2, linestyle="--", linewidth=1.0)
         ax.annotate(label, (1.0, value), xycoords=("axes fraction", "data"), ha="right", va="bottom", fontsize=7,
@@ -86,14 +90,13 @@ def _render_line(spec: Any, plt: Any) -> bytes | None:
     for x, gap in zip(xs, spec.gaps or ("",) * len(xs)):
         if gap:
             ax.annotate("×", (x, 0.02), xycoords=("data", "axes fraction"), ha="center", fontsize=8, color=_GAP_COLOR)
+    ax.ticklabel_format(useOffset=False, style="plain", axis="both")
     _style(ax, spec.title, spec.xlabel, spec.ylabel)
     if len(spec.series) > 1:
         ax.legend(fontsize=7, frameon=False, loc="best")
     gap_notes = sorted({g for g in spec.gaps if g})
     if gap_notes:
         ax.text(0.01, 0.98, "× " + "／".join(gap_notes), transform=ax.transAxes, va="top", fontsize=7, color=_GAP_COLOR)
-    if not drawn:
-        ax.text(0.5, 0.5, "沒有可繪製的有效值", transform=ax.transAxes, ha="center", color=TEXT2)
     fig.text(0.01, 0.005, spec.caption, fontsize=6, color=TEXT2, ha="left", va="bottom")
     fig.tight_layout(rect=(0, 0.03, 1, 1))
     return _png(fig)

@@ -42,6 +42,7 @@ class CaseTab(PipingTab):
         self.loaded: str | None = None
         self.previous: dict | None = None
         self.last_files: list[str] = []
+        self.chart_message = ""
         self.message = ""
         self.pending_overwrite: str | None = None
         self.ab = AbPanel(ctx)
@@ -98,6 +99,14 @@ class CaseTab(PipingTab):
             self.ctx.notify(self.message)  # 同步全域狀態列（否則舊的「計算中」會一直留著）
         self.ctx.refresh()
 
+    def _charts(self, _event=None):
+        try:
+            files = self.ctx.services.export(self.ctx.session, charts_only=True)
+            self.chart_message = f"已匯出 {len(files)} 張 SI 圖表至 {files[0].parent}"
+        except (ExportBlockedError, OSError) as error:
+            self.chart_message = f"圖表匯出失敗：{error}"
+        self.ctx.refresh()
+
     def _export(self, _event=None) -> None:
         try:
             files = self.ctx.services.export(self.ctx.session, self.name_field.value or "")
@@ -148,9 +157,11 @@ class CaseTab(PipingTab):
                               padding=ft.Padding.symmetric(vertical=4)) for name, sub in EXPORT_FILES]
         why = "只有最新結果可匯出。" if can_export else "結果過期、尚未計算或目前組合無效，已停用匯出。"
         run = ft.Row([button(f"匯出 {len(EXPORT_FILES)} 個檔案", self._export, "pri" if can_export else "", disabled=not can_export),
+                      button("另存分析圖 PNG", self._charts, disabled=not can_export),
                       hint(why if not done else f"已匯出 {len(EXPORT_FILES)} 個檔案（SI 單位，與畫面顯示單位無關）")], spacing=10, wrap=True,
                      vertical_alignment=ft.CrossAxisAlignment.CENTER)
         return card("匯出", *items, ft.Container(run, margin=ft.Margin.only(top=8)), *[hint(f) for f in self.last_files],
+                    *([hint(self.chart_message)] if self.chart_message else []),
                     sub="一律 SI 單位，和畫面顯示單位無關")
 
     def _comparison(self) -> ft.Control | None:

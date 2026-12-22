@@ -28,7 +28,7 @@ from .presentation import status_of
 from .session import Freshness, JobState, PipingDesignSession
 
 CONVERGENCE_COUNTS = (50, 100, 200, 400)
-PLOT_VERSION = 5
+PLOT_VERSION = 6
 PNG_CACHE_SIZE = 24
 
 
@@ -436,7 +436,28 @@ class PipingServices:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         return self.writers.sweep_csv(result, self.output_root / f"{stamp}_{safe}" / "sweep.csv")
 
-    def export(self, session: PipingDesignSession, label: str = "") -> list[Path]:
+    def _save_charts(self, charts, folder):
+        images = {}
+        for name, data in charts:
+            if not data:
+                raise ExportBlockedError(f"無法產生 {name}，請確認繪圖環境。")
+            images[folder / (name + ".png")] = data
+        folder.mkdir(parents=True, exist_ok=True)
+        for path, data in images.items():
+            path.write_bytes(data)
+        return list(images)
+
+    def export_scan_charts(self, result):
+        from .comparison import sweep_charts
+        from .presentation import Fmt
+
+        if result is None or not result.points:
+            raise ExportBlockedError("沒有可匯出的掃描結果。")
+        specs = sweep_charts(result, Fmt())
+        folder = self.output_root / datetime.now().strftime("%Y%m%d_%H%M%S_%f_scan")
+        return self._save_charts(((s.key, self.chart_png(s)) for s in specs), folder)
+
+    def export(self, session: PipingDesignSession, label: str = "", *, charts_only: bool = False) -> list[Path]:
         """匯出目前結果（矩陣 CSV、兩管剖面 CSV、結果 JSON、兩張 PNG）。
 
 參數：
@@ -461,6 +482,24 @@ class PipingServices:
         safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_" for ch in label)[:40]
         folder = self.output_root / f"{stamp}_{safe}".rstrip("_")
         liquid_id, suction_id = session.selection.liquid_size_id, session.selection.suction_size_id
+        if charts_only:
+            result = session.result
+            from .comparison import friction_chart, profile_spec
+            from .presentation import Fmt
+
+            def charts():
+                for kind in ("ph", "ts"):
+                    yield kind, self.diagram_png(result, liquid_id, suction_id, kind)
+                for line in (combo.liquid, combo.suction):
+                    spec = friction_chart(result, line.role, Fmt())
+                    yield spec.key, self.chart_png(spec)
+                    for metric in ("pressure", "velocity", "margin", "temperature", "cumulative",
+                                   "equivalent", "density", "reynolds", "darcy"):
+                        spec = profile_spec(line, metric, line.role, Fmt())
+                        name = "液管" if line.role == "liquid" else "吸氣管"
+                        spec = replace(spec, title=f"{result.conditions.fluid} · {name} · {spec.title}")
+                        yield spec.key, self.chart_png(spec)
+            return self._save_charts(charts(), folder)
         return [
             self.writers.matrix_csv(session.result, folder / "matrix.csv"),
             self.writers.profile_csv(combo.liquid, folder / "liquid_profile.csv"),

@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from domain.engineering.piping_design.catalog import IN_TO_M, SIZE_IDS, catalog_entry
-from domain.engineering.piping_design.results import LineSolution, ValidCombination
+from domain.engineering.piping_design.results import MIN_SC_K, LineSolution, ValidCombination
 from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
 
@@ -165,7 +165,7 @@ def liquid_chart(result: StudyResult, fmt: Fmt, tag: str = "") -> ChartSpec:
             gaps.append(STATUS_LABELS[status_of(line)])
     unit = fmt.delta_t_value(0.0)[1]
     return ChartSpec("liquid_min_sc", "液管沿程最低過冷度", f"最低 SC（{unit}）", _categories(),
-                     (ChartSeries("最低 SC", tuple(values)),), tuple(gaps), (("SC = 0（閃蒸邊界）", 0.0),),
+                     (ChartSeries("最低 SC", tuple(values)),), tuple(gaps), sc_refs(fmt),
                      f"固定工況｜{tag[:8]}｜僅依研究單相條件，不代表實機合規")
 
 
@@ -276,6 +276,10 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
     xs = tuple(p.x for p in points) if numeric else ()
     if request.mode == "length":
         xs, xlabel = tuple(fmt.length_value(p.x)[0] for p in points), f"總長（{fmt.length_unit()}）"
+    elif request.mode == "capacity":
+        xlabel = "冷凍能力（BTU/h）" if fmt.ip else "冷凍能力（kW）"
+        if fmt.ip:
+            xs = tuple(eu.w_to_btu_h(p.x * 1000) for p in points)
     elif request.mode == "vertical":
         xlabel = "垂直比例（%）"
     elif request.mode == "subcooling":
@@ -297,6 +301,15 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
     vu = fmt.velocity_value(0.0)[1]
     mu = fmt.mass_flow_value(0.0)[1]
     ref_v = fmt.velocity_value(request.oil_reference_m_s)
+    def dt_spec(role, name):
+        def get_dt(point):
+            value = getattr(point, role + "_dt_k")
+            return None if value is None else fmt.delta_t_value(value)[0]
+        chart = spec("sw_" + role + "_dt", name + "摩擦等效 ΔTsat", "ΔTsat（" + fmt.delta_t_value(1)[1] + "）",
+                     get_dt, dt_refs(fmt))
+        return replace(chart, gaps=tuple(gap or ("無法換算" if value is None else "")
+                                         for gap, value in zip(gaps, chart.series[0].values, strict=True)))
+
     return [
         spec("sw_cop", "理論 COP", "COP（無因次）", lambda p: p.cop),
         spec("sw_dcop", "ΔCOP（對同熱力輸入的無管路基準）", "ΔCOP（%）", lambda p: p.delta_cop_percent, (("0", 0.0),), True),
@@ -307,12 +320,15 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
                                        for p in points))), gaps, (("0", 0.0),), tag, zero_based=False, signed=True, kind=kind,
             xs=xs, xlabel=xlabel),
         spec("sw_sc", "液管最低過冷度", f"最低 SC（{fmt.delta_t_value(0.0)[1]}）",
-             lambda p: fmt.delta_t_value(p.min_subcooling_k)[0], (("SC = 0（閃蒸邊界）", 0.0),), True),
+             lambda p: fmt.delta_t_value(p.min_subcooling_k)[0], sc_refs(fmt), True),
         _oil_spec("sw_vmin", "吸氣上升段最低流速", f"流速（{vu}）", points, gaps, cats, tag, kind, xs, xlabel,
                   lambda p: fmt.velocity_value(p.riser_min_velocity_m_s)[0] if p.oil_applicable else None,
                   ((f"參考 {ref_v[0]:.2f} {vu}", ref_v[0]),)),
         _oil_spec("sw_oil", "回油需求比例", "最低質量流率需求 ÷ 研究質量流率（%）", points, gaps, cats, tag, kind, xs, xlabel,
                   lambda p: p.oil_ratio * 100.0 if p.oil_applicable else None, (("100%", 100.0),)),
+        dt_spec("liquid", "液管"), dt_spec("suction", "吸氣管"),
+        spec("sw_power", "相對無管路的功率變化", "ΔW（BTU/h）" if fmt.ip else "ΔW（W）",
+             lambda p: eu.w_to_btu_h(p.delta_power_w) if fmt.ip else p.delta_power_w, signed=True),
         _oil_spec("sw_flow", "回油最低質量流率需求", f"質量流率（{mu}）", points, gaps, cats, tag, kind, xs, xlabel,
                   lambda p: fmt.mass_flow_value(p.oil_min_flow_kg_s)[0] if p.oil_applicable else None, ()),
     ]
@@ -329,30 +345,79 @@ def _oil_spec(key, title, ylabel, points, gaps, cats, tag, kind, xs, xlabel, get
 PROFILE_METRICS = ("pressure", "margin", "velocity", "temperature")
 
 
+def sc_refs(fmt):
+    value, unit = fmt.delta_t_value(MIN_SC_K)
+    return (("飽和液 0", 0.0), (f"SC > {plain_number(value)} {unit}", value))
+
+
+def dt_refs(fmt):
+    value, unit = fmt.delta_t_value(1.0)
+    return ((f"上限 {plain_number(value)} {unit}", value),)
+
+
+def friction_chart(result, role, fmt):
+    lines = result.liquid_lines if role == "liquid" else result.suction_lines
+    values, gaps = [], []
+    for sid in SIZE_IDS:
+        line = lines[sid]
+        dt = line.profile[-1].friction_delta_t_k if isinstance(line, LineSolution) else None
+        values.append(fmt.delta_t_value(dt)[0] if dt is not None else None)
+        gaps.append(STATUS_LABELS[status_of(line)] if not isinstance(line, LineSolution) else "無法換算" if dt is None else "")
+    title = ("液管" if role == "liquid" else "吸氣管") + "摩擦等效飽和溫差"
+    return ChartSpec("dt_" + role, title, f"ΔTsat（{fmt.delta_t_value(1)[1]}）", _categories(),
+                     (ChartSeries("ΔTsat", tuple(values)),), tuple(gaps), dt_refs(fmt), "含彎頭，不含高差")
+
+
 def profile_spec(line, metric: str, role: str, fmt: Fmt) -> ChartSpec:
-    """沿程剖面（單一指標；x＝沿程位置）。
-
-參數：
-    line: 管路結果（含 ``profile`` 取樣）。
-    metric: ``pressure``／``margin``／``velocity``／``temperature``。
-    role: ``liquid`` 或 ``suction``（決定「過冷度」或「過熱度」）。
-    fmt: 格式化器。
-
-回傳：
-    ChartSpec（kind=line）。"""
+    """沿程圖共用資料，缺少物性時保留斷點，不補零。"""
     samples = line.profile
     xs = tuple(fmt.length_value(s.position_m)[0] for s in samples)
     factor, p_unit = fmt.pressure_axis()
+    refs = ()
+    unit = fmt.delta_t_value(1)[1]
+
+    def series(name, getter):
+        return ChartSeries(name, tuple(getter(s) for s in samples))
+
     if metric == "pressure":
-        values, label = tuple(s.pressure_pa / 1000.0 * factor for s in samples), f"壓力（{p_unit}）"
+        label = f"壓力（{p_unit}）"
+        curves = (series("壓力", lambda s: s.pressure_pa / 1000 * factor),)
     elif metric == "margin":
-        values = tuple(fmt.delta_t_value(s.margin_k)[0] for s in samples)
-        label = f"{'過冷度 SC' if role == 'liquid' else '過熱度 SH'}（{fmt.delta_t_value(0.0)[1]}）"
+        label = f"{'過冷度 SC' if role == 'liquid' else '過熱度 SH'}（{unit}）"
+        curves = (series(label, lambda s: fmt.delta_t_value(s.margin_k)[0]),)
+        if role == "liquid":
+            refs = sc_refs(fmt)
     elif metric == "velocity":
-        values, label = tuple(fmt.velocity_value(s.velocity_m_s)[0] for s in samples), f"流速（{fmt.velocity_value(0.0)[1]}）"
-    else:
-        values = tuple(fmt.temperature_value(s.temperature_k)[0] for s in samples)
+        label = f"流速（{fmt.velocity_value(0)[1]}）"
+        curves = (series("流速", lambda s: fmt.velocity_value(s.velocity_m_s)[0]),)
+        if role == "suction" and line.oil_return and line.oil_return.applicable:
+            from domain.engineering.piping_design.inputs import PRIMARY_THRESHOLD_M_S
+            refs = (("僅上升段 " + fmt.velocity(PRIMARY_THRESHOLD_M_S), fmt.velocity_value(PRIMARY_THRESHOLD_M_S)[0]),)
+    elif metric == "temperature":
         label = f"溫度（{fmt.temperature_value(273.15)[1]}）"
-    refs = (("0 K＝閃蒸", 0.0),) if role == "liquid" and metric == "margin" else ()
-    return ChartSpec(f"profile_{role}_{metric}", label, label, tuple(f"{x:.2f}" for x in xs), (ChartSeries(label, values),), (), refs,
+        curves = (series("實際 T", lambda s: fmt.temperature_value(s.temperature_k)[0]),
+                  series("當地 Tsat", lambda s: fmt.temperature_value(s.saturation_temperature_k)[0]))
+    elif metric == "cumulative":
+        label = f"累計壓差（{fmt.pressure_difference_value(0)[1]}）"
+        def dp(pa):
+            return fmt.pressure_difference_value(pa)[0]
+        curves = (series("直管", lambda s: dp(s.dp_straight_cum_pa)),
+                  series("彎頭", lambda s: dp(s.dp_elbows_cum_pa)),
+                  series("高差", lambda s: dp(s.dp_elevation_cum_pa)),
+                  series("總壓差", lambda s: dp(s.dp_straight_cum_pa + s.dp_elbows_cum_pa + s.dp_elevation_cum_pa)))
+    elif metric == "equivalent":
+        label = f"摩擦等效 ΔTsat（{unit}）"
+        curves = (series("ΔTsat", lambda s: None if s.friction_delta_t_k is None else fmt.delta_t_value(s.friction_delta_t_k)[0]),)
+        refs = dt_refs(fmt)
+    elif metric == "density":
+        label = "密度（lb/ft³）" if fmt.ip else "密度（kg/m³）"
+        curves = (series("密度", lambda s: eu.kg_m3_to_lb_ft3(s.density_kg_m3) if fmt.ip else s.density_kg_m3),)
+    elif metric == "reynolds":
+        label, curves = "雷諾數 Re", (series("Re", lambda s: s.reynolds),)
+    elif metric == "darcy":
+        label, curves = "Darcy 摩擦因子 f", (series("f", lambda s: s.darcy_factor),)
+    else:
+        raise ValueError(metric)
+    gaps = tuple("無法換算" if v is None else "" for v in curves[0].values)
+    return ChartSpec(f"profile_{role}_{metric}", label, label, tuple(f"{x:.2f}" for x in xs), curves, gaps, refs,
                      kind="line", xs=xs, xlabel=f"沿程位置（{fmt.length_unit()}）")

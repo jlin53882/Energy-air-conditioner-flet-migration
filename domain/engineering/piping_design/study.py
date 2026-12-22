@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from math import isfinite
 
 from domain.refrigeration.states import StateQueryError
 
@@ -70,10 +71,31 @@ def solve_line(model: FluidModel, role: str, size_id: str, conditions: StudyCond
     else:
         result = march_line(model, role, tube, conditions, boundary.mass_flow_study_kg_s,
                             boundary.evaporating_pressure_pa, boundary.state8.enthalpy_j_kg, should_cancel)
-    if isinstance(result, LineSolution) and role == SUCTION_ROLE:
-        from dataclasses import replace
-
-        result = replace(result, oil_return=assess_oil_return(result, conditions))
+    if isinstance(result, LineSolution):
+        liquid = role == LIQUID_ROLE
+        reference = conditions.condensing_temperature_k if liquid else conditions.evaporating_temperature_k
+        profile = []
+        for sample in result.profile:
+            if should_cancel:
+                should_cancel()
+            # Exclude signed static head from the sizing diagnostic.
+            loss = sample.dp_straight_cum_pa + sample.dp_elbows_cum_pa
+            pressure = result.inlet_pressure_pa - loss
+            delta = None
+            if loss == 0:
+                delta = 0.0
+            elif sample.dp_elevation_cum_pa == 0 and pressure == sample.pressure_pa:
+                delta = reference - sample.saturation_temperature_k
+            elif pressure > 0:
+                try:
+                    state = model.state([("P", pressure), ("Q", 0.0 if liquid else 1.0)], "摩擦等效飽和溫差")
+                    delta = reference - float(state["T"])
+                except (StateQueryError, ValueError, RuntimeError):
+                    pass  # A missing diagnostic does not invalidate the solved cycle.
+            profile.append(replace(sample, friction_delta_t_k=delta if delta is not None and isfinite(delta) else None))
+        result = replace(result, profile=tuple(profile))
+        if not liquid:
+            result = replace(result, oil_return=assess_oil_return(result, conditions))
     return result
 
 
@@ -113,7 +135,7 @@ def combine(model: FluidModel, conditions: StudyConditions, boundary: Boundary, 
     return ValidCombination(key, liquid, suction, cycle, delta, delta / base_cop * 100.0)
 
 
-def _one_kelvin_drop(model: FluidModel, pressure: float, temperature: float, quality: float) -> float | None:
+def one_kelvin_drop(model: FluidModel, pressure: float, temperature: float, quality: float) -> float | None:
     """同一冷媒、同一飽和支線的 1 K 壓差。超出物性範圍仍保留研究結果。"""
     try:
         lower = model.state([("T", temperature - 1.0), ("Q", quality)], "選型飽和溫差")
@@ -147,7 +169,7 @@ def solve_study(provider: PipingPropertyProvider, conditions: StudyConditions,
                                          liquid_lines[liquid_id], suction_lines[suction_id])
         for liquid_id in SIZE_IDS for suction_id in SIZE_IDS
     }
-    liquid_limit = _one_kelvin_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0)
-    suction_limit = _one_kelvin_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0)
+    liquid_limit = one_kelvin_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0)
+    suction_limit = one_kelvin_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0)
     return StudyResult(conditions, boundary, baseline, liquid_lines, suction_lines, combinations,
                        model.state_queries, model.transport_queries, liquid_limit, suction_limit)

@@ -32,6 +32,7 @@ class ProfileSample:
     dp_elevation_cum_pa: float
     margin_k: float
     """液管為局部過冷度 SC，吸氣管為局部過熱度 SH（K）。"""
+    friction_delta_t_k: float | None = None
 
 
 @dataclass(frozen=True)
@@ -240,3 +241,18 @@ class InvalidCombination:
 
 
 CombinationResult = ValidCombination | InvalidCombination
+
+
+MIN_SC_K = 2.0
+
+
+def design_issues(line: LineSolution, limit_pa: float | None) -> tuple[str, ...]:
+    """Use unrounded values, including elbows but excluding elevation."""
+    issues = []
+    if line.role == "liquid" and line.min_margin_k <= MIN_SC_K:
+        issues.append("過冷裕量不足")
+    if limit_pa is None:
+        issues.append("無法判定")
+    elif line.dp_friction_with_elbows_pa > limit_pa:
+        issues.append("壓降超限")
+    return tuple(issues)

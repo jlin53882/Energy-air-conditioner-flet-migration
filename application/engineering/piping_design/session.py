@@ -22,7 +22,7 @@ from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
 from domain.engineering.piping_design.common import PipingDesignInputError, StudyCancelled
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import PipingPropertyProvider
-from domain.engineering.piping_design.results import LineSolution, LiquidFlash, ValidCombination
+from domain.engineering.piping_design.results import MIN_SC_K, LineSolution, LiquidFlash, ValidCombination, design_issues
 from domain.engineering.piping_design.study import StudyResult, solve_study
 
 
@@ -86,9 +86,6 @@ class AutoSizing:
         return self.selection != self.previous
 
 
-MIN_SC_K = 2.0
-
-
 def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
     """依液管、吸氣管由小到大檢查有效循環。未達標時優先保留可計算的原組合。"""
     liquid, suction = result.liquid_lines, result.suction_lines
@@ -102,9 +99,9 @@ def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
         reason = "無法換算 1 K 飽和壓差"
     else:
         eligible = {i for i, line in liquid.items() if isinstance(line, LineSolution)
-                    and line.min_margin_k > MIN_SC_K and line.dp_friction_with_elbows_pa <= result.liquid_limit_pa}
+                    and not design_issues(line, result.liquid_limit_pa)}
         eligible_suction = {i for i, line in suction.items() if isinstance(line, LineSolution)
-                            and line.dp_friction_with_elbows_pa <= result.suction_limit_pa}
+                            and not design_issues(line, result.suction_limit_pa)}
         for pair in valid:
             if pair.liquid_size_id in eligible and pair.suction_size_id in eligible_suction:
                 return AutoSizing(pair, previous)

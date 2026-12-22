@@ -20,17 +20,17 @@ from domain.engineering.piping_design.common import LIQUID_ROLE, SUCTION_ROLE, P
 from domain.engineering.piping_design.cycle import solve_baseline, solve_boundary
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import FluidModel, PipingPropertyProvider
-from domain.engineering.piping_design.results import ValidCombination
-from domain.engineering.piping_design.study import combine, solve_line
+from domain.engineering.piping_design.results import ValidCombination, design_issues
+from domain.engineering.piping_design.study import combine, one_kelvin_drop, solve_line
 
 from .plain import plain_number
 from .presentation import STATUS_LABELS, Fmt, failure_message, oil_assessment_at, size_label, status_of
 
 MODES = {
-    "diameter": "管徑", "length": "管路總長", "vertical": "垂直比例", "subcooling": "過冷度 SC₄",
+    "diameter": "管徑", "capacity": "能力", "length": "總長", "vertical": "垂直比例", "subcooling": "出口 SC",
 }
 MAX_POINTS = 60
-MODE_UNITS = {"diameter": "", "length": "m", "vertical": "%", "subcooling": "K"}
+MODE_UNITS = {"capacity": "kW", "diameter": "", "length": "m", "vertical": "%", "subcooling": "K"}
 """掃描軸的內部（SI）單位；``vertical`` 為垂直長度占總長的百分比。"""
 
 
@@ -71,6 +71,8 @@ class SweepRequest:
         values = [self.start + i * self.step for i in range(count)]
         if abs(values[-1] - self.stop) > 1e-9 * max(1.0, abs(self.stop)):
             values.append(self.stop)  # 端點規則：終點一定納入
+        if self.mode == "capacity" and values[0] <= 0:
+            raise PipingDesignInputError("冷凍能力起點必須大於 0")
         if self.mode == "length" and values[0] <= 0:
             raise PipingDesignInputError("總長起點必須大於 0（無管路參考請看基準）")
         if self.mode == "vertical" and (values[0] < 0 or values[-1] > 100):
@@ -128,6 +130,10 @@ class SweepPoint:
     oil_ratio: float | None = None
     """需求比例（1.0 = 100%）；無上升段時為 None 且 ``oil_applicable`` 為 False。"""
     oil_met: bool | None = None
+    liquid_dt_k: float | None = None
+    suction_dt_k: float | None = None
+    delta_power_w: float | None = None
+    design_status: str = "無法判定"
 
 
 @dataclass(frozen=True)
@@ -142,6 +148,8 @@ class SweepResult:
 
 def _point_conditions(request: SweepRequest, value: float) -> StudyConditions:
     base = request.base
+    if request.mode == "capacity":
+        return replace(base, capacity_w=value * 1000)
     if request.mode == "length":
         return replace(base, total_length_m=value, vertical_length_m=value * base.vertical_ratio)
     if request.mode == "vertical":
@@ -172,7 +180,14 @@ def _solve_point(provider: PipingPropertyProvider, request: SweepRequest, index:
     perf = combo.cycle.performance
     oil, item = oil_assessment_at(combo, request.oil_reference_m_s)
     applicable = bool(oil is not None and oil.applicable and item is not None)
+    limits = (one_kelvin_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0),
+              one_kelvin_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0))
+    issues = [name + issue for name, line, limit in zip(("液管", "吸氣管"), (liquid, suction), limits, strict=True)
+              for issue in design_issues(line, limit)]
     return SweepPoint(
+        liquid_dt_k=liquid.profile[-1].friction_delta_t_k, suction_dt_k=suction.profile[-1].friction_delta_t_k,
+        delta_power_w=perf.compressor_power_w - baseline.cycle.performance.compressor_power_w,
+        design_status="、".join(issues) or "符合條件",
         status="valid", reason="", cop=perf.cop, baseline_cop=baseline.cycle.performance.cop,
         delta_cop=combo.delta_cop,
         delta_cop_percent=combo.delta_cop_percent, capacity_w=perf.capacity_w, power_w=perf.compressor_power_w,
@@ -212,7 +227,7 @@ def run_sweep(provider: PipingPropertyProvider, request: SweepRequest,
         jobs = [(None, size_label(sid), request.base,
                  selection.liquid_size_id if request.role == SUCTION_ROLE else sid,
                  sid if request.role == SUCTION_ROLE else selection.suction_size_id) for sid in SIZE_IDS]
-    elif request.mode in ("length", "vertical", "subcooling"):
+    elif request.mode in ("length", "vertical", "subcooling", "capacity"):
         jobs = [(v, plain_number(v, 6), _point_conditions(request, v), selection.liquid_size_id, selection.suction_size_id)
                 for v in request.axis_values()]
     else:
@@ -250,6 +265,9 @@ def default_range(mode: str, base: StudyConditions, ip: bool) -> dict[str, str]:
     start／stop／step 的文字。"""
     from domain.units import engineering_units as eu
 
+    if mode == "capacity":
+        return {key: plain_number(eu.w_to_btu_h(v * 1000) if ip else v, 10)
+                for key, v in (("start", 2), ("stop", 20), ("step", 2))}
     if mode == "length":
         lo, hi, step = 5.0, 40.0, 5.0
         return {k: plain_number(eu.m_to_ft(v) if ip else v) for k, v in (("start", lo), ("stop", hi), ("step", step))}
@@ -259,6 +277,24 @@ def default_range(mode: str, base: StudyConditions, ip: bool) -> dict[str, str]:
         lo, hi, step = 0.0, 10.0, 1.0
         return {k: plain_number(eu.delta_k_to_delta_f(v) if ip else v) for k, v in (("start", lo), ("stop", hi), ("step", step))}
     return {"start": "", "stop": "", "step": ""}
+
+
+def convert_range_texts(mode, texts, to_ip):
+    """Convert valid draft fields independently and keep unfinished edits visible."""
+    from domain.units import engineering_units as eu
+
+    factor = {"capacity": eu.w_to_btu_h(1000), "length": eu.m_to_ft(1),
+              "subcooling": eu.delta_k_to_delta_f(1)}.get(mode)
+    converted = dict(texts)
+    if factor:
+        for key, raw in texts.items():
+            try:
+                value = float(raw)
+            except ValueError:
+                continue
+            if math.isfinite(value):
+                converted[key] = plain_number(value * factor if to_ip else value / factor, 14)
+    return converted
 
 
 def parse_range(mode: str, texts: dict[str, str], ip: bool) -> tuple[float, float, float]:
@@ -285,6 +321,8 @@ def parse_range(mode: str, texts: dict[str, str], ip: bool) -> tuple[float, floa
         if not math.isfinite(value):
             raise PipingDesignInputError(f"{name}請輸入有限數值")
         values.append(value)
+    if ip and mode == "capacity":
+        return tuple(value / eu.w_to_btu_h(1000) for value in values)
     if not ip or mode in ("vertical", "diameter"):
         return values[0], values[1], values[2]
     convert = eu.ft_to_m if mode == "length" else eu.delta_f_to_delta_k
@@ -303,13 +341,38 @@ def sweep_rows(result: SweepResult, fmt: Fmt) -> list[list[str]]:
     rows = []
     for p in result.points:
         if p.status != "valid":
-            rows.append([p.label, status_label(p), p.reason, "—", "—", "—", "—", "—", "—"])
+            rows.append([axis_label(result, p, fmt), status_label(p), p.reason, "—", "—", "—", "—", "—", "—"])
             continue
         oil = "不適用（無上升段）" if not p.oil_applicable else (
             f"{fmt.velocity(p.riser_min_velocity_m_s)}；{p.oil_ratio * 100.0:.1f}%（{'達到' if p.oil_met else '未達'}參考）")
         rows.append([
-            p.label, "可計算", "", fmt.number(p.cop, 4), fmt.percent(p.delta_cop_percent),
+            axis_label(result, p, fmt), "可計算", "", fmt.number(p.cop, 4), fmt.percent(p.delta_cop_percent),
             fmt.pressure_difference(p.liquid_dp_total_pa, 2), fmt.pressure_difference(p.suction_dp_total_pa, 2),
             f"{fmt.delta_t(p.min_subcooling_k)} @ {fmt.length(p.min_subcooling_position_m)}", oil,
         ])
     return rows
+
+
+def axis_label(result, point, fmt):
+    mode = result.request.mode
+    if mode == "length":
+        return fmt.length(point.x)
+    if mode == "subcooling":
+        return fmt.delta_t(point.x)
+    if mode == "capacity":
+        return fmt.power(point.x * 1000)
+    return point.label + ("%" if mode == "vertical" else "")
+
+
+def scan_summary(result, fmt):
+    """Only describe sampled points, without assuming a monotonic constraint."""
+    points = result.points
+    good = [p for p in points if p.design_status == "符合條件"]
+    bad = next((p for p in points if p.design_status != "符合條件"), None)
+    parts = [f"符合選型條件 {len(good)} / {len(points)} 點"]
+    if result.request.mode in ("length", "capacity") and good:
+        parts.append(f"掃描內最大達標值 {axis_label(result, good[-1], fmt)}（未插值）")
+    if bad:
+        why = bad.design_status if bad.status == "valid" else bad.reason
+        parts.append(f"首個未通過點 {axis_label(result, bad, fmt)} · {why}")
+    return "｜".join(parts)

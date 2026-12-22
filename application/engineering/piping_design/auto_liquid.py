@@ -1,7 +1,9 @@
 """冷凍循環與管路頁共用的雙管選型說明。"""
 
 from domain.engineering.piping_design.inputs import PRIMARY_THRESHOLD_M_S
-from domain.engineering.piping_design.results import LineSolution, LiquidFlash, ValidCombination
+from domain.engineering.piping_design.results import LineSolution, LiquidFlash, ValidCombination, design_issues
+
+from domain.engineering.piping_design.catalog import SIZE_IDS
 
 from .presentation import Fmt, failure_message, size_label
 from .session import MIN_SC_K, PipingDesignSession
@@ -47,3 +49,72 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
             notes.append("最低負載回油仍須另核對")
     kind = "w" if warnings or auto.reason or session.selection_is_manual else "info" if auto.changed else "ok"
     return kind, "。".join(notes + warnings) + "。"
+
+
+def dt_text(value, fmt):
+    if value is None:
+        return "無法換算"
+    number, unit = fmt.delta_t_value(value)
+    return f"{number:.3f} {unit}"
+
+
+def sizing_facts(line, limit, fmt):
+    loss = line.dp_friction_with_elbows_pa
+    dt = line.profile[-1].friction_delta_t_k
+    ratio = f"{loss / limit:.1%}" if limit else "—"
+    return (f"摩擦含彎頭 {fmt.pressure_difference(loss, 2)} ／ {fmt.pressure_difference(limit, 2)}（{ratio}）",
+            f"等效 ΔTsat {dt_text(dt, fmt)} ／ {fmt.delta_t(1)}",
+            f"溫差餘量 {dt_text(None if dt is None else 1 - dt, fmt)}")
+
+
+def sizing_status(session, line, limit):
+    issues = design_issues(line, limit)
+    if issues:
+        return "、".join(issues), "w" if limit is not None else ""
+    if not session.selection_is_manual and session.auto_sizing and not session.auto_sizing.reason:
+        selected = getattr(session.auto_sizing.selection, line.role + "_size_id")
+        if selected == line.tube.size_id:
+            return "自動選型", "ok"
+    return "符合條件", "ok"
+
+
+def selection_reasons(session, fmt):
+    """Explain the immediately smaller size, without attributing a pair failure to a valid line."""
+    auto, study = session.auto_sizing, session.result
+    if not auto or not study or auto.reason or session.selection_is_manual:
+        return []
+    notes = []
+    for name, sid, lines, limit in (
+        ("液管", auto.selection.liquid_size_id, study.liquid_lines, study.liquid_limit_pa),
+        ("吸氣管", auto.selection.suction_size_id, study.suction_lines, study.suction_limit_pa),
+    ):
+        index = SIZE_IDS.index(sid)
+        if index == 0:
+            continue
+        smaller = SIZE_IDS[index - 1]
+        candidate = lines[smaller]
+        if not isinstance(candidate, LineSolution):
+            why = "沿程閃蒸" if isinstance(candidate, LiquidFlash) else failure_message(candidate, fmt)
+        else:
+            details = []
+            for issue in design_issues(candidate, limit):
+                if issue == "壓降超限":
+                    details.append(f"摩擦壓降 {fmt.pressure_difference(candidate.dp_friction_with_elbows_pa, 2)} 超限"
+                                   f"（{dt_text(candidate.profile[-1].friction_delta_t_k, fmt)}）")
+                elif issue == "過冷裕量不足":
+                    details.append(f"最低 SC {fmt.delta_t(candidate.min_margin_k)} 裕量不足")
+                else:
+                    details.append(issue)
+            why = "、".join(details) or "未形成符合條件的有效組合"
+        notes.append(f"{name} {size_label(smaller)} {why}，選用 {size_label(sid)}。")
+    return notes
+
+
+def performance_values(combo, study, fmt):
+    states = combo.cycle.states
+    delta = combo.cycle.performance.compressor_power_w - study.baseline.cycle.performance.compressor_power_w
+    return fmt.power(delta), f"{states['2'].pressure_pa / states['1'].pressure_pa:.3f}"
+
+
+def margin_reserve(line, fmt):
+    return fmt.delta_t(line.min_margin_k - MIN_SC_K)

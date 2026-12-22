@@ -5,9 +5,10 @@ from __future__ import annotations
 import flet as ft
 
 from application.engineering.piping_design import comparison
-from application.engineering.piping_design.chart_scene import profile_scene
+from application.engineering.piping_design.auto_liquid import dt_text, margin_reserve, performance_values, sizing_facts, sizing_status
+from application.engineering.piping_design.chart_scene import PROFILE_COLORS, profile_scene
 from application.engineering.piping_design.presentation import (
-    energy_closed, energy_tolerance_w, failure_message, oil_rows, pressure_waterfall, sci_or_zero, size_label,
+    share_of, energy_closed, energy_tolerance_w, failure_message, oil_rows, pressure_waterfall, sci_or_zero, size_label,
 )
 from domain.engineering.piping_design.inputs import IndoorPosition
 from domain.engineering.piping_design.results import ValidCombination
@@ -15,7 +16,7 @@ from domain.engineering.piping_design.results import ValidCombination
 from . import spec as ds
 from .context import PipingTab
 from .kit import W5, box, callout, card, hint, kpi, kpi_row, seg, tag, txt
-from .kit_table import Col, table
+from .kit_table import Col, legend_item, scroll_table, table
 from .scene_view import render_scene
 from .spec import C
 from .tab_sweep import SweepPanel
@@ -73,7 +74,19 @@ class AnalysisTab(PipingTab):
                         fact("最大流速：", fmt.velocity(line.max_velocity_m_s))], spacing=18, run_spacing=4, wrap=True)
         header = ft.Row([txt(name, ds.BODY, C.ink, W5, selectable=False),
                          tag(f"{compact_size(size_label(line.tube.size_id))}・ID {fmt.diameter(line.tube.inner_diameter_m)}")], spacing=8)
-        return box(ft.Column([header, facts], spacing=4, tight=True), C.prs if on else C.sf, C.pr if on else C.bd, radius=8,
+        session = self.ctx.session
+        limit = session.result.liquid_limit_pa if role == "liquid" else session.result.suction_limit_pa
+        header.controls.append(tag(*sizing_status(session, line, limit)))
+        header.wrap = True
+        details = [hint(v, C.ink2) for v in sizing_facts(line, limit, fmt)]
+        if session.selection_is_manual:
+            header.controls.append(tag("手動選擇"))
+        if limit:
+            used = share_of(line.dp_friction_with_elbows_pa, limit)
+            details.insert(1, ft.ProgressBar(value=min(used, 1), color=C.ok if used <= 1 else C.hi, bgcolor=C.bd, height=4))
+        if role == "liquid":
+            details.append(hint(f"相對設計下限的過冷裕量 {margin_reserve(line, fmt)}"))
+        return box(ft.Column([header, facts, *details], spacing=4, tight=True), C.prs if on else C.sf, C.pr if on else C.bd, radius=8,
                    pad=(9 if on else 10, 13 if on else 14), bd_width=2 if on else 1, expand=1, on_click=pick)
 
     # ----- 壓降瀑布與回油 -----
@@ -96,7 +109,7 @@ class AnalysisTab(PipingTab):
 
     def _oil(self, line) -> list[ft.Control]:
         if line is None:
-            return [ft.Container(hint("液管只做閃蒸檢查，不做回油評估。"), margin=ft.Margin.only(top=8))]
+            return [ft.Container(hint("液管檢查過冷裕量與摩擦壓降，不做回油評估。"), margin=ft.Margin.only(top=8))]
         oil = line.oil_return
         out: list[ft.Control] = [ft.Container(txt("回油評估（只在吸氣上升段）", 13, C.ink, W5), margin=ft.Margin.only(top=12, bottom=4))]
         if oil is None:
@@ -106,7 +119,7 @@ class AnalysisTab(PipingTab):
             out.append(callout("info", "i", txt(reason, 13, C.lo)))
         rows = oil_rows(line, self.ctx.fmt)
         out.append(ft.Container(table((Col("項目", 1.4, True), Col("內容", 3, True)), rows), margin=ft.Margin.only(top=6)))
-        out.append(ft.Container(hint("門檻為研究判定依據（主 7.62 m/s，敏感度 6.0 與 8.0 m/s），不代表實機回油合規。"), margin=ft.Margin.only(top=8)))
+        out.append(ft.Container(hint("門檻為研究判定依據（主 7.62 m/s，敏感度 6.0 與 8.0 m/s），部分負載流速可能降低，仍須核對實機回油條件。"), margin=ft.Margin.only(top=8)))
         return out
 
     def _line_card(self, role: str, combo: ValidCombination) -> ft.Control:
@@ -148,10 +161,10 @@ class AnalysisTab(PipingTab):
         step = max(1, len(line.profile) // 20)
         rows = [[fmt.length(s.position_m), fmt.absolute_pressure(s.pressure_pa), fmt.temperature(s.temperature_k),
                  fmt.delta_t(s.margin_k), fmt.velocity(s.velocity_m_s), f"{s.reynolds:.0f}", f"{s.darcy_factor:.4f}"]
-                for s in line.profile[::step]]
+                for s in (*line.profile[:-1:step], line.profile[-1])]
         suction = self.which == "suction"
         cols = (Col("位置", 1), Col("壓力", 1.4), Col("溫度", 1), Col("過熱" if suction else "過冷", 1), Col("流速", 1), Col("Re", 1), Col("f", 1))
-        return table(cols, rows)
+        return scroll_table(cols, rows, self._widths()[1], 840)
 
     def _profile_card(self, combo: ValidCombination) -> ft.Control:
         role = self.which
@@ -168,15 +181,26 @@ class AnalysisTab(PipingTab):
             self.ctx.refresh()
 
         items = tuple((k, label or ("過熱度" if role == "suction" else "過冷度")) for k, label in PROFILE)
+        extra = (("cumulative", "累計壓差"), ("equivalent", "等效 ΔTsat"), ("density", "密度"),
+                 ("reynolds", "Re"), ("darcy", "f"))
+        spec = comparison.profile_spec(line, self.metric, role, self.ctx.fmt)
+        legend = [legend_item(s.name, getattr(C, color)) for s, color in zip(spec.series, PROFILE_COLORS)]
         flow = "蒸發器出口 → 垂直段 → 水平段 → 壓縮機" if role == "suction" else "冷凝器出口 → 水平段 → 垂直段 → 膨脹閥"
-        summary = ft.Container(ft.Row([txt("▾" if self.table_open else "▸", 12, C.mu),
-                                       txt("展開沿程表格（約 20 點；完整資料到「案例與報告」匯出 CSV）", ds.TABLE, C.ink2)], spacing=6),
+        summary = ft.Container(ft.Row([txt("−" if self.table_open else "+", 12, C.mu),
+                                       txt("收合沿程表格" if self.table_open else "展開沿程表格（完整資料可匯出 CSV）", ds.TABLE, C.ink2)], spacing=6),
                                padding=ft.Padding.symmetric(vertical=8), on_click=toggle, margin=ft.Margin.only(top=6))
-        body: list[ft.Control] = [ft.Container(hint(f"流向：{flow}。虛線是水平／垂直交接點。"), margin=ft.Margin.only(bottom=4)),
-                                  render_scene(self._profile_scene(line, role, right)), summary]
+        body = [ft.Row([seg(items, self.metric, pick, small=True), seg(extra, self.metric, pick, small=True)], wrap=True),
+                hint(f"流向：{flow}。垂直段以底色標示，交接處為垂直虛線。"),
+                *([ft.Row(legend, wrap=True)] if len(legend) > 1 else []),
+                render_scene(self._profile_scene(line, role, right))]
+        if self.metric == "equivalent":
+            body.append(hint("從入口累計直管與彎頭損失，排除高差。× 表示無法換算。"))
+        if self.metric == "temperature":
+            body.append(hint("當地 Tsat 依實際壓力換算，包含高差。兩線之差為過冷度或過熱度。"))
+        body.append(summary)
         if self.table_open:
             body.append(self._profile_table(line))
-        return card("沿程剖面", *body, right=seg(items, self.metric, pick, small=True), sub=name)
+        return card("沿程剖面", *body, sub=name)
 
     def _diagnostic(self, combo) -> ft.Control:
         """無效組合的診斷：失效管別、原因，以及失效前的有效前綴取樣（沒有 COP 與下游狀態）。"""
@@ -202,21 +226,27 @@ class AnalysisTab(PipingTab):
         performance = combo.cycle.performance
         baseline = session.result.baseline.cycle.performance.cop
         closed = energy_closed(performance.energy_balance_residual_w, max(performance.capacity_w, performance.compressor_power_w))
-        note_main = ft.Row([txt(f"ΔCOP {fmt.percent(combo.delta_cop_percent)}", 12, C.hi), txt(f"（相對無管路 {baseline:.3f}）", 12, C.mu)],
-                           spacing=0, wrap=True)
+        note_main = f"無管路基準 {baseline:.3f}"
         residual = sci_or_zero(performance.energy_balance_residual_w, energy_tolerance_w(max(performance.capacity_w, performance.compressor_power_w)))
+        power_delta, ratio = performance_values(combo, session.result, fmt)
         kpis = kpi_row(
             kpi("COP", fmt.number(performance.cop, 3), note=note_main, main=True),
-            kpi("能量平衡殘差 Q<sub>c</sub> − Q<sub>e</sub> − W", residual, "W",
-                ft.Row([tag("✓ 封閉" if closed else "未封閉", "ok" if closed else "er"), txt("（容許 1 × 10⁻⁹ × 規模）", 12, C.mu)],
-                       spacing=4, wrap=True)),
-            kpi("液管總壓降", *split_unit(fmt.pressure_difference(combo.liquid.dp_total_pa, 2))),
-            kpi("吸氣管總壓降", *split_unit(fmt.pressure_difference(combo.suction.dp_total_pa, 2))))
+            kpi("壓縮機理論功率", *split_unit(fmt.power(performance.compressor_power_w))),
+            kpi("冷凍能力", *split_unit(fmt.power(performance.capacity_w))),
+            kpi("壓縮比", ratio))
+        losses = kpi_row(
+            kpi("ΔCOP", fmt.percent(combo.delta_cop_percent), note="相對無管路"),
+            kpi("ΔW", *split_unit(power_delta), note="相對無管路"),
+            kpi("液管摩擦等效 ΔTsat", *split_unit(dt_text(combo.liquid.profile[-1].friction_delta_t_k, fmt))),
+            kpi("吸氣管摩擦等效 ΔTsat", *split_unit(dt_text(combo.suction.profile[-1].friction_delta_t_k, fmt))))
+        quality = ft.ExpansionTile(title=txt("計算品質 · " + ("能量平衡封閉" if closed else "能量平衡未封閉"), 14,
+                                             C.ok if closed else C.er),
+                                   controls=[hint(f"管路求解完成。能量平衡殘差 Qc − Qe − W = {residual} W（容許 1 × 10⁻⁹ × 規模）")])
         cards = ft.Row([self._pipe_card("liquid", combo), self._pipe_card("suction", combo)], spacing=10,
                        vertical_alignment=ft.CrossAxisAlignment.START)
         detail = ft.Row([ft.Container(self._line_card(self.which, combo), expand=5), ft.Container(self._profile_card(combo), expand=7)],
                         spacing=ds.GRID_GAP, vertical_alignment=ft.CrossAxisAlignment.START)
-        return ft.Column([*([banner] if banner else []), kpis, cards, detail], spacing=ds.VIEW_GAP,
+        return ft.Column([*([banner] if banner else []), kpis, losses, cards, detail, quality], spacing=ds.VIEW_GAP,
                          horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
     def render(self) -> ft.Control:

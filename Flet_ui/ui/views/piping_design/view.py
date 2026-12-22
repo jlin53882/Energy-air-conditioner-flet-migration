@@ -76,6 +76,7 @@ class PipingDesignView(ft.Column):
         self.header = ft.Container()
         self.controls = [self.header, self.progress, self.status_line, self.tab_row,
                          ft.Container(self.body, expand=True, padding=ft.Padding.only(top=ds.VIEW_GAP))]
+        self.show_terms = False
         self._build()
 
     # ----- 外部（AppShell）介面 -----
@@ -206,7 +207,11 @@ class PipingDesignView(ft.Column):
     def _header(self) -> ft.Control:
         """計算／儲存按鈕列（頁面圖示、標題與說明由應用外框的頁首提供，這裡不重複）。"""
         busy = self.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
-        return ft.Container(ft.Row([ft.Container(expand=True),
+        def toggle(_e):
+            self.show_terms = not self.show_terms
+            self.refresh()
+
+        return ft.Container(ft.Row([button("收合名詞" if self.show_terms else "工程名詞", toggle, small=True), ft.Container(expand=True),
                                     button("計算", lambda _e: self.perform_calculation(), "pri", busy, kbd="Ctrl ↵"),
                                     button("儲存", lambda _e: self.perform_save(), kbd="Ctrl S")], spacing=8,
                                    vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=ft.Padding.only(bottom=4))
@@ -262,6 +267,7 @@ class PipingDesignView(ft.Column):
         self.tab_row.content = self._tabs()
         self.header.content = self._header()
         try:
-            self.body.controls = [self._tab(self.current).render()]
+            from .design_help import glossary
+            self.body.controls = [*([glossary()] if self.show_terms else []), self._tab(self.current).render()]
         except PipingDesignInputError as error:
             self.body.controls = [text(str(error), color=C.er)]

@@ -201,7 +201,7 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
     if y0 < 0 < y1:
         items.append(Poly(((m["l"], sy(0)), (width - m["r"], sy(0))), "bd2"))
     for index, (_label, value) in enumerate(refs):
-        items.append(Poly(((m["l"], sy(value)), (width - m["r"], sy(value))), (ref_colors or REF_COLORS)[index % 3], 1.5, (6, 4)))
+        items.append(Poly(((m["l"], sy(value)), (width - m["r"], sy(value))), (ref_colors or REF_COLORS)[index % len(ref_colors or REF_COLORS)], 1.5, (6, 4)))
     if refs:
         items += _ref_legend(refs, width, m["r"], ref_colors or REF_COLORS)
     items += [Label((width + m["l"] - m["r"]) / 2, height - 6, spec.xlabel, 12, "ink2", 500, mono=False, anchor="middle"),
@@ -222,7 +222,8 @@ def line_scene(spec: ChartSpec, width: float, height: float, colors: Sequence[st
             dots.append((sx(x), sy(v)))
         if len(run) > 1:
             items.append(Poly(tuple(run), color, 2.2))
-        items += [Dot(px, py, dot_r, color, color, 1.5) for px, py in dots]
+        if dot_r or len(dots) == 1:
+            items += [Dot(px, py, dot_r or 2, color, color, 1.5) for px, py in dots]
     return Scene(width, height, (m["l"], m["t"], plot_w, plot_h), (), tuple(items))
 
 
@@ -243,11 +244,14 @@ def tube_scene(width: float) -> Scene:
     return Scene(width, 170, (0, 0, width, 170), (), tuple(items))
 
 
+PROFILE_COLORS = ("pr", "lo", "wa", "hi")
+
+
 def profile_scene(spec: ChartSpec, width: float, height: float, *, shade: tuple[float, float], joint: float, labels: Sequence[tuple[str, float]],
                   total: float, show_min: bool = False, y_decimals: int = 2) -> Scene:
     """沿程剖面（樣稿 ``drawProf``）：垂直段底色、水平／垂直交接虛線、區段名稱、最低點標示。"""
-    ref_colors = ("er",)
-    base = line_scene(spec, width, height, ("pr",), x_range=(0.0, total), dot_r=2.4, ref_colors=ref_colors,
+    ref_colors = ("er", "wa")
+    base = line_scene(spec, width, height, PROFILE_COLORS, x_range=(0.0, total), dot_r=0 if len(spec.xs) > 40 else 1.6, ref_colors=ref_colors,
                       x_ticks=nice_ticks(0.0, total, 6), y_text=lambda v: f"{v:.{y_decimals}f}", margins={"t": 14, "b": 40})
     left, right = base.plot[0], 14.0
     bottom = height - base.plot[1] - base.plot[3]  # 下邊距（含換行後多出的一行）
@@ -259,7 +263,11 @@ def profile_scene(spec: ChartSpec, width: float, height: float, *, shade: tuple[
     head = Poly(((sx(shade[0]), 14), (sx(shade[1]), 14), (sx(shade[1]), height - bottom), (sx(shade[0]), height - bottom)), "sf2", fill=True,
                 closed=True, stroke=False)
     tail: list = [Poly(((sx(joint), 14), (sx(joint), height - bottom)), "ink2", 1, (4, 3))]
-    tail += [Label(sx(x), 28, text, 11, "ink2", mono=False, anchor="middle") for text, x in labels]
+    if not 0 < joint < total:
+        tail = []
+    for text, x in labels:
+        if min(sx(x) - left, width - right - sx(x)) > len(text) * 6:
+            tail.append(Label(sx(x), base.plot[1] + 12, text, 11, "ink2", mono=False, anchor="middle"))
     values = spec.series[0].values
     if show_min:
         index = min(range(len(values)), key=lambda i: values[i])

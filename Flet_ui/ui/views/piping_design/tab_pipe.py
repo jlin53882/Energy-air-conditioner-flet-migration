@@ -12,7 +12,7 @@ from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
 from domain.engineering.piping_design.inputs import IndoorPosition, PipeSelection
 from domain.engineering.piping_design.results import ValidCombination
 
-from application.engineering.piping_design.auto_liquid import auto_liquid_notice
+from application.engineering.piping_design.auto_liquid import auto_liquid_notice, dt_text
 from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .context import PipingTab
@@ -242,6 +242,8 @@ class PipeTab(PipingTab):
         rows = [("COP", f"{fmt.number(combo.cycle.performance.cop, 3)}（ΔCOP {fmt.percent(combo.delta_cop_percent)}）", True),
                 ("液管壓差", fmt.pressure_difference(combo.liquid.dp_total_pa, 2), True),
                 ("吸氣管壓差", fmt.pressure_difference(combo.suction.dp_total_pa, 2), True),
+                ("液管摩擦等效 ΔTsat", dt_text(combo.liquid.profile[-1].friction_delta_t_k, fmt), True),
+                ("吸氣管摩擦等效 ΔTsat", dt_text(combo.suction.profile[-1].friction_delta_t_k, fmt), True),
                 ("液管最低 SC", f"{fmt.delta_t(combo.liquid.min_margin_k)} @ {fmt.length(combo.liquid.min_margin_position_m)}", True),
                 (f"回油需求比例（{plain_number(ref, 6)} m/s）", ratio, ratio != "不適用")]
         return ft.Column([ft.Row([txt(k, ds.TABLE, C.mu), ft.Container(txt(v, ds.TABLE, C.ink, mono=mono), expand=True,

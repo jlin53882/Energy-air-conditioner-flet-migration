@@ -76,3 +76,11 @@ def legend_item(label: str, color: str, style: str = "solid") -> ft.Control:
 def sub_card(content: ft.Control) -> ft.Control:
     """sf2 底、8px 圓角、內距 9/12 的小卡（進出口卡）。"""
     return box(content, C.sf2, radius=8, pad=(9, 12), expand=True)
+
+
+def scroll_table(cols, rows, width, minimum, **kwargs):
+    """Keep numeric cells readable when the available width shrinks."""
+    grid = table(cols, rows, **kwargs)
+    if width >= minimum:
+        return grid
+    return ft.Row([ft.Container(grid, width=minimum)], scroll=ft.ScrollMode.AUTO)

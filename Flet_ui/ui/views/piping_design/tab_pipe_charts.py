@@ -10,17 +10,18 @@ from dataclasses import replace
 import flet as ft
 
 from application.engineering.piping_design import comparison
+from application.engineering.piping_design.auto_liquid import dt_text, sizing_status
 from application.engineering.piping_design.chart_scene import tube_scene, vbars_scene
 from application.engineering.piping_design.presentation import (
     OIL_REFERENCES, failure_message, minimum_liquid_size, share_of, size_label,
 )
 from domain.engineering.piping_design.catalog import SIZE_IDS
-from domain.engineering.piping_design.results import LineSolution
+from domain.engineering.piping_design.results import LineSolution, ValidCombination
 
 from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .kit import W5, button, callout, card, hint, num, rich, seg, tag, txt
-from .kit_table import Col, legend_item, table
+from .kit_table import Col, legend_item, scroll_table, table
 from .scene_view import render_scene
 from .spec import C
 from .units import compact_size, split_unit
@@ -96,15 +97,16 @@ class ChartsSection:
                              alignment=ft.MainAxisAlignment.END, vertical_alignment=ft.CrossAxisAlignment.CENTER)
                 gain = "—" if previous is None else fmt.delta_t(line.min_margin_k - previous)
                 rows.append([name, bar, fmt.length(line.min_margin_position_m), fmt.pressure_difference(line.dp_total_pa, 2),
-                             tag("可計算", "ok"), gain])
+                             fmt.pressure_difference(line.dp_friction_with_elbows_pa, 2), dt_text(line.profile[-1].friction_delta_t_k, fmt),
+                             tag(*sizing_status(session, line, result.liquid_limit_pa)), gain])
                 previous = line.min_margin_k
             else:
-                rows.append([name, "—", "—", "—", tag(failure_message(line, fmt), "er"), "—"])
+                rows.append([name, "—", "—", "—", "—", "—", hint(failure_message(line, fmt), C.er), "—"])
         on = {i for i, sid in enumerate(SIZE_IDS) if sid == session.selection.liquid_size_id}
-        cols = (Col("液管", 1.6, True), Col("沿程最低 SC", 2.2), Col("最低位置", 1.2), Col("總壓差", 1.4), Col("狀態", 1.8, True),
-                Col("較前一有效尺寸", 1.4))
+        cols = (Col("液管", 1.6, True), Col("沿程最低 SC", 2.2), Col("最低位置", 1.2), Col("總壓差", 1.4), Col("摩擦含彎頭", 1.6), Col("等效 ΔTsat", 1.5), Col("設計狀態", 2.6, True),
+                Col("SC 增量", 1.3))
         return card("液管檢查：沿程最低過冷度", ft.Container(txt(head, ds.BODY, C.ink, W5), margin=ft.Margin.only(bottom=8)),
-                    table(cols, rows, on=on),
+                    scroll_table(cols, rows, self.ctx.content_width() - 36, 1380 if fmt.ip else 1220, on=on),
                     sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；自動選型另檢查過冷裕量與兩管摩擦壓降。")
 
     # ----- 吸氣管 -----
@@ -131,22 +133,41 @@ class ChartsSection:
             self._bars(dp, ("pr", "lo", "wa"), mark=dp_mark, labels=False, totals_last=True),
             ft.Row([legend_item("直管摩擦", C.pr), legend_item("彎頭", C.lo), legend_item("靜壓（負＝回升）", C.wa),
                     legend_item("總壓差", C.ink)], spacing=14, run_spacing=6, wrap=True)], spacing=4, tight=True)
+        dt = comparison.friction_chart(session.result, self.dp_role, fmt)
+        dt_cell = ft.Column([_title(dt.title + "（含彎頭，不含高差）"),
+                             self._bars(dt, ("ok",), mark=dp_mark, ref_colors=("wa",),
+                                        color_of=lambda v: "ok" if v <= dt.ref_lines[0][1] else "hi",
+                                        label_fmt=lambda v: f"{v:.3f}")], spacing=4, tight=True)
         grid = ft.Column([
             self._pair(ft.Column([_title("理論 COP"), self._bars(cop, ("pr",), mark=mark, label_fmt=lambda v: f"{v:.3f}",
                                                                  ref_colors=("hi",))], spacing=4, tight=True),
                        ft.Column([_title("ΔCOP（相對無管路）"), self._bars(delta, ("hi",), mark=mark)], spacing=4, tight=True)),
-            self._pair(dp_cell, ft.Column([_title("吸氣管最大流速"), self._bars(speed, ("lo",), mark=mark)], spacing=4, tight=True)),
+            self._pair(dp_cell, dt_cell),
+            self._pair(ft.Column([_title("吸氣管最大流速"), self._bars(speed, ("lo",), mark=mark)], spacing=4, tight=True),
+                       ft.Column([_title("如何看選型與效率"), tag("自動選型", "ok"), hint("有效循環中，先液管再吸氣管，由小到大取第一組達標尺寸。"),
+                                  tag("最高 COP", "lo"), hint("固定液管比較可計算組合，未必符合摩擦或過冷限制。"),
+                                  hint("上方壓差與等效溫差共用管別切換。設計檢查只計摩擦與彎頭。")])),
         ], spacing=10, tight=True)
         marginal = comparison.marginal_rows(session.result, liquid_id, fmt)
         rows = []
-        for row in marginal:
+        for sid, row in zip(SIZE_IDS, marginal, strict=True):
             name, _, best = row[0].partition("（")
-            rows.append([ft.Row([rich(name.strip(), ds.TABLE, C.ink), *([tag("有效候選中最高 COP")] if best else [])], spacing=6,
-                                tight=True), row[1], row[2], row[3]])
-        cols = (Col("吸氣管", 2.2, True), Col("比較基準", 2, True), Col("COP 差", 1), Col("相對改善", 1))
+            pair = session.result.combination(liquid_id, sid)
+            line = session.result.suction_lines[sid]
+            valid = isinstance(pair, ValidCombination)
+            status = tag(*sizing_status(session, line, session.result.suction_limit_pa)) if valid else hint(row[1], C.er)
+            friction, equivalent = "—", "—"
+            if isinstance(line, LineSolution):
+                friction = fmt.pressure_difference(line.dp_friction_with_elbows_pa, 2)
+                equivalent = dt_text(line.profile[-1].friction_delta_t_k, fmt)
+            rows.append([ft.Row([rich(name.strip(), ds.TABLE, C.ink), *([tag("最高 COP", "lo")] if best else [])],
+                                spacing=6, wrap=True), friction, equivalent, fmt.number(pair.cycle.performance.cop, 4) if valid else "—",
+                         status, row[1] if valid else "—", row[2], row[3]])
+        cols = (Col("吸氣管", 2, True), Col("摩擦含彎頭", 1.6), Col("等效 ΔTsat", 1.5), Col("COP", 1),
+                Col("吸氣管判定", 1.5, True), Col("比較基準", 2, True), Col("COP 差", 1), Col("相對改善", 1))
         return card("吸氣管並列比較", grid,
                     ft.Container(txt("邊際效益（相鄰有效尺寸）", 13, C.ink, W5), margin=ft.Margin.only(top=14, bottom=4)),
-                    table(cols, rows, on={mark}),
+                    scroll_table(cols, rows, self.ctx.content_width() - 36, 1300 if fmt.ip else 1120, on={mark}),
                     sub=f"液管固定 {_name(liquid_id)}，吸氣管 5 個尺寸並列；自動選型以有效循環及兩管設計條件為準。")
 
     # ----- 回油 -----

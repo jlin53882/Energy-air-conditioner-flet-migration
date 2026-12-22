@@ -341,6 +341,8 @@ class CycleTab(PipingTab):
                                  txt(notice[1], 13, {"er": C.er, "w": C.wa, "info": C.lo}[kind])))
         parts.append(self._kpis(result, combo))
         if isinstance(combo, ValidCombination):
+            from .design_help import sizing_card
+            parts.append(sizing_card(session, combo, fmt))
             parts.append(self.diagram.render())
         else:
             parts.append(card(None, ft.Row([txt("目前管徑組合無法計算", ds.H2, C.ink, W5), tag("物理無效", "er")], spacing=12),
