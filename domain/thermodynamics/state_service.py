@@ -94,7 +94,12 @@ class ThermodynamicStateService:
         for blend in DESIGN_BLENDS:
             if name.strip().upper() == blend:
                 return blend
-        return self.resolve_pure_fluid(name)
+        try:
+            return self.resolve_pure_fluid(name)
+        except ValueError as error:
+            if "混合" not in str(error):
+                raise
+            raise ValueError(f"混合冷媒目前只支援 {'、'.join(DESIGN_BLENDS)}") from error
 
     def is_fluid_valid(self, fluid_name: str) -> bool:
         """回傳 CoolProp 是否辨識指定的流體識別字。

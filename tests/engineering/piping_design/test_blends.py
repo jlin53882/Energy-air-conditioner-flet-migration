@@ -33,6 +33,12 @@ def test_design_fluid_rejects_unsupported(provider, name):
         provider.resolve_design_fluid(name)
 
 
+@pytest.mark.parametrize("name", ["R404A", "R32&R125"])
+def test_unsupported_blend_message_names_supported_blends(provider, name):
+    with pytest.raises(ValueError, match="R410A、R407C"):
+        provider.resolve_design_fluid(name)
+
+
 def test_pure_only_resolver_is_unchanged(provider):
     with pytest.raises(ValueError):
         provider.resolve_pure_fluid("R410A")

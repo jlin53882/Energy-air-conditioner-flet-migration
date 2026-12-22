@@ -149,9 +149,15 @@ function anaTab(){const c=(t,y)=>card(t,`<div style="height:150px;border:1px das
 const OEM={xz:{name:'Panasonic CU-XZ9（北美・R32）',ref:'R32',free:7.5,rate:10,max:20,src:'Panasonic CU-XZ9 安裝資料（北美版）'},
  mxm:{name:'Daikin 2MXM56YVLT（台灣・R32）',ref:'R32',free:20,rate:20,max:30,src:'大金台灣型錄 PCRTW2327B'},
  hit:{name:'日立：無充填資料',ref:'R32'}};
-function oemCard(){const m=OEM[S.oem],L=15,ok=m.rate&&m.ref===S.ref&&S.state!=='missing';
+function oemCard(){const m=OEM[S.oem],multi=S.mode==='multi',box=multi&&S.box==='box';
+ // 一對一型號不套用到一對多；一對多長度取畫面上各支路合計
+ const L=multi?[10,15,7,12,5,9,6,8].slice(0,S.br).reduce((a,b)=>a+b,0):15;
+ const fit=S.oem==='hit'||(S.oem==='mxm')===multi&&!box,ok=m.rate&&m.ref===S.ref&&S.state!=='missing';
  const sel=`<select class="fld" id="oem">${Object.entries(OEM).map(([k,v])=>`<option value="${k}" ${S.oem===k?'selected':''}>${v.name}</option>`).join('')}</select>`;
  if(S.state==='over')return sel+note('超過原廠最大長度：不提供追加量','er');
+ if(!fit)return sel+note('所選型號不適用目前的系統型式：不提供追加量','wa');
+ if(ok&&L>m.max)return sel+note('全部液管 '+L+' m 超過最大 '+m.max+' m：不提供追加量','er');
+ if(multi&&S.br>2&&ok)return sel+note('此型號只能接 2 台室內機：不提供追加量','er');
  if(!ok)return sel+note(m.ref!==S.ref?'所選型號不是 '+S.ref+' 機型：不提供追加量':'沒有這個型號的充填資料：不提供追加量','wa');
  return sel+table(['項目','值'],[['免追加長度',m.free+' m'],['超過後每公尺',m.rate+' g'],['本案長度',L+' m'],['追加量',Math.max(0,L-m.free)*m.rate+' g']])+`<span class="cap">來源：${m.src}。寫入規則檔前須覆核。</span>`}
 
