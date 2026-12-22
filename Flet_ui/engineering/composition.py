@@ -208,7 +208,9 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
     EngineeringSession。"""
     from application.engineering.exploration import scan_csv
     from application.engineering.session import EngineeringSession
-    from infrastructure.engineering_reports.figures import FIGURES, formula_png_bytes, render_figure, scan_png
+    from infrastructure.engineering_reports.figures import FIGURES, render_figure, scan_png
+    from .formula_service import formula_service
+    from application.engineering.formula_image import DEFAULT_STYLE
     from infrastructure.engineering_reports.comparison_report import write_comparison
     from infrastructure.engineering_reports.writer import write_run
 
@@ -247,7 +249,7 @@ def build_session(store: Any = None, output_root: Path | None = None) -> Any:
         return render_figure(name, outcomes, cycle_diagram)
 
     session = EngineeringSession(params, cases, run, verify, export, store, figure_fn=figure, uncertainty_fn=uncertainty,
-                                 figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=formula_png_bytes,
+                                 figure_deps={k: v[1] for k, v in FIGURES.items()}, formula_image_fn=lambda latex: formula_service().image(latex, DEFAULT_STYLE),
                                  studies_fn=studies)
     session.model_version = MODEL_VERSION  # 比較基準相容性檢查用
     session.comparison_export_fn = lambda cmp: write_comparison(cmp, root)

@@ -1,0 +1,13 @@
+{
+  "R32": {"fluid": "R32"},
+  "R134a": {"fluid": "R134a"},
+  "R717": {"fluid": "R717"},
+  "R600a": {"fluid": "R600a"},
+  "R290": {"fluid": "R290"},
+  "R22": {"fluid": "R22"},
+  "R1234yf": {"fluid": "R1234yf"},
+  "R152A": {"fluid": "R152A"},
+  "R125": {"fluid": "R125"},
+  "R123": {"fluid": "R123", "capacity_w": 2000, "subcooling_k": 10, "vertical_length_m": 0},
+  "R245fa": {"fluid": "R245fa", "capacity_w": 2000, "subcooling_k": 10, "vertical_length_m": 0}
+}
