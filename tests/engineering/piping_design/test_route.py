@@ -231,9 +231,15 @@ def test_switching_to_segments_starts_from_the_draft_and_ignores_hidden_fields(v
     tab.route._pick("route")
     assert [(r["length"], r["dz"]) for r in tab.route.rows] == [("25", "0"), ("5", "-5")]
     tab.route._set(0, "loss_k", "3")
+    tab.route._pick("route")  # 重按已選的「多段」不可清掉草稿
+    assert tab.route.rows[0]["loss_k"] == "3"
     tab.route._pick("simple")
     tab.route._pick("route")
     assert tab.route.rows[0]["loss_k"] == "3"  # 沒改兩段式欄位：保留已填的路徑
+    tab.route._pick("simple")
+    tab._on_change("length", "20.0004")  # 小幅修改也要重新展開
+    tab.route._pick("route")
+    assert [r["length"] for r in tab.route.rows] == ["15.0004", "5"]
     tab.route._pick("simple")
     tab._on_change("length", "20")
     tab.route._pick("route")
@@ -257,6 +263,23 @@ def test_local_loss_in_a_short_last_segment_does_not_break_the_next_one(provider
     line = solve_study(provider, c).liquid_lines["acr_1_4"]
     assert isinstance(line, LineSolution)
     assert line.dp_total_pa == pytest.approx(216_079.6, rel=2e-2 if segments == 2 else 1e-4)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_vertical_segment_typed_from_the_displayed_length_is_valid(sign):
+    rows = convert_route_rows(route_rows(with_route(BASE, (RouteSegment(1.0),)), SI), SI, IP)
+    rows[0]["dz"] = str(sign * float(rows[0]["length"]))
+    parts, error = parse_route(rows, IP)
+    assert not error and parts[0].length_m == 1.0 and parts[0].dz_m == sign
+    with_route(BASE, parts).validate()
+
+
+def test_a_slowly_converging_step_is_not_reported_as_impossible(provider):
+    parts = (RouteSegment(10, 0, 0, 510), RouteSegment(0.01, 0, 0, 10))
+    c = with_route(replace(BASE, metering=Metering.OUTDOOR, segments=2), parts)
+    line = solve_study(provider, c).liquid_lines["acr_1_4"]
+    assert isinstance(line, LineSolution)
+    assert line.dp_total_pa == pytest.approx(1_213_978.96, rel=1e-6)
 
 
 def test_impossible_thin_pipe_still_reports_the_physical_reason(provider):

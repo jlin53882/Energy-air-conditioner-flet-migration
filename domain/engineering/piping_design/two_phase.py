@@ -25,7 +25,9 @@ from .properties import FluidModel
 from .results import InvalidPhysicalState, LineEvent, LineSolution, ProfileSample, SectionVelocity, SolverFailure
 
 CANCEL_CHECK_EVERY = 10
-MAX_ITERATIONS = 60
+MAX_ITERATIONS = 120
+FIXED_POINT_ITERATIONS = 30
+"""固定點迭代的次數上限；仍未收斂時改用區間對分。"""
 PRESSURE_TOLERANCE = 1e-8
 """每小段入口壓力的相對收斂容差。"""
 
@@ -88,23 +90,29 @@ def _step_back(model: FluidModel, conditions: StudyConditions, diameter: float, 
                outlet: TwoPhasePoint, gradient: float) -> _Step:
     """由小段出口反推入口（固定點迭代，以前一小段的壓力梯度起算）。不收斂代表加速壓降主導，流動接近壅塞。
 
-    前一小段可能是另一管段或帶局部損失，外推值不一定落在兩相區；猜測越界時往上一個可算的壓力折半，
-    折半後仍找不到解才回報原因，避免把猜測失敗當成物理無解。"""
+    前一小段可能是另一管段或帶局部損失，外推值不一定落在兩相區。推進時記住解的上下界（越界的猜測是上界或下界），
+    下一個猜測超出界線或收斂太慢就取中點；區間縮到容差仍越界才算無解，避免把猜測失敗當成物理無解。"""
     h_in = outlet.enthalpy_j_kg + GRAVITY * segment.dz_m
     h_mid = outlet.enthalpy_j_kg + GRAVITY * segment.dz_m / 2.0
     p_in = outlet.pressure_pa + gradient * segment.length_m
-    good, failure = outlet.pressure_pa, None
-    for _ in range(MAX_ITERATIONS):
+    low = high = failure = None
+    for count in range(MAX_ITERATIONS):
         try:
             mid = two_phase_point(model, (p_in + outlet.pressure_pa) / 2.0, h_mid)
             inlet = two_phase_point(model, p_in, h_in)
         except _Failure as error:
             failure = error
-            if abs(p_in - good) <= PRESSURE_TOLERANCE * outlet.pressure_pa:
-                break
-            p_in = (p_in + good) / 2.0
+            if p_in > outlet.pressure_pa:
+                high = p_in
+            else:
+                low = p_in
+            start = outlet.pressure_pa if low is None or high is None else low
+            end = high if high is not None else low
+            if abs(end - start) <= PRESSURE_TOLERANCE * outlet.pressure_pa:
+                raise
+            p_in = (start + end) / 2.0
             continue
-        good = p_in
+        failure = None
         friction, _ = darcy_friction(flux * diameter / mid.viscosity_pa_s, conditions.roughness_m / diameter, None)
         head = friction * flux**2 / (2.0 * mid.density_kg_m3)
         straight = head * segment.length_m / diameter
@@ -114,7 +122,13 @@ def _step_back(model: FluidModel, conditions: StudyConditions, diameter: float, 
         following = outlet.pressure_pa + straight + elbows + elevation + acceleration
         if abs(following - p_in) <= PRESSURE_TOLERANCE * outlet.pressure_pa:
             return _Step(replace(inlet, pressure_pa=following), straight, elbows, elevation, acceleration)
-        p_in = following
+        if following > p_in:
+            low = p_in
+        else:
+            high = p_in
+        inside = (low is None or following > low) and (high is None or following < high)
+        bounded = low is not None and high is not None
+        p_in = (low + high) / 2.0 if bounded and (not inside or count >= FIXED_POINT_ITERATIONS) else following
     if failure is not None:
         raise failure
     raise _Failure(FailureCode.CHOKED_FLOW, "細管流速過高，流動接近壅塞，算不出穩定的壓力分布。")

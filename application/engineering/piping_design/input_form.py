@@ -249,6 +249,11 @@ def parse_route(rows: list[dict[str, Any]], system: UnitSystem) -> tuple[tuple[R
                 values[key] = original
             elif key in ("length", "dz"):
                 values[key] = _from_display("length", values[key], ip)
+        if abs(float(row["dz"])) == float(row["length"]) > 0:  # 畫面上相等就是垂直段，不讓單位換算的尾數變成高差大於長度
+            if _original(row, "dz") is None:
+                values["dz"] = math.copysign(values["length"], values["dz"])
+            elif _original(row, "length") is None:
+                values["length"] = abs(values["dz"])
         parts.append(RouteSegment(values["length"], values["dz"], values["elbows"], values["loss_k"]))
     return tuple(parts), ""
 

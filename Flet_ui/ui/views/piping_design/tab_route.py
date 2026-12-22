@@ -41,8 +41,8 @@ class RouteEditor:
         conditions = self.tab.ctx.session.conditions
         self.active = bool(conditions.route)
         self.rows = route_rows(conditions, self.tab.ctx.fmt.system) if self.active else []
-        self._left = None
-        """離開多段時的兩段式幾何；回來時若已改過，路徑列要重新展開。"""
+        self.outdated = not self.active
+        """兩段式欄位在路徑列展開後又改過；切換到多段時要重新展開。"""
 
     def convert(self, old, new) -> None:
         """切換顯示單位時換算草稿。"""
@@ -59,12 +59,11 @@ class RouteEditor:
             self.tab.ctx.refresh()
 
     def _pick(self, mode: str) -> None:
+        if self.active == (mode == "route"):  # 重按已選的模式不可動到草稿
+            return
         tab = self.tab
-        shape = geometry_preview(tab.values, tab.ctx.fmt.system, tab.position)  # 用畫面上的草稿，不是上次提交的條件
-        key = None if shape is None else (round(shape["horizontal_m"], 3), round(shape["net_height_m"], 3))
-        if mode == "simple":
-            self._left = key
-        elif not self.rows or key != self._left:  # 由目前的水平＋垂直展開，再讓使用者細分
+        if mode == "route" and (self.outdated or not self.rows):  # 由目前的水平＋垂直展開，再讓使用者細分
+            shape = geometry_preview(tab.values, tab.ctx.fmt.system, tab.position)  # 用畫面上的草稿，不是上次提交的條件
             if shape is None:
                 tab.errors["length"] = "請先填有效的總長與垂直長度，再切換多段"
                 tab.ctx.refresh()
@@ -72,6 +71,7 @@ class RouteEditor:
             draft = replace(with_route(tab.ctx.session.conditions, ()), vertical_length_m=shape["vertical_m"],
                             total_length_m=shape["horizontal_m"] + shape["vertical_m"], indoor_position=tab.position)
             self.rows = route_rows(draft, tab.ctx.fmt.system)
+            self.outdated = False
         self.active = mode == "route"
         tab.errors.pop("length", None)
         self._changed()
