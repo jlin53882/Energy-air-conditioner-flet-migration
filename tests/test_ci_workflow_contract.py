@@ -1,6 +1,10 @@
 """Regression checks for event-specific CI whitespace ranges."""
 
+import copy
 from pathlib import Path
+
+import pytest
+import yaml
 
 ROOT = Path(__file__).parents[1]
 
@@ -31,47 +35,100 @@ def test_whitespace_gate_covers_pull_request_push_and_manual_ranges() -> None:
     assert "git diff --check HEAD^1 HEAD" not in whitespace_step
 
 
-def _workflow() -> str:
-    return (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+def _jobs() -> dict:
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)["jobs"]
 
 
-def test_every_test_file_runs_in_exactly_one_group() -> None:
+def _selected(name: str, group: list[str]) -> bool:
+    """此測試檔是否會被一組 pytest 參數（路徑與 --ignore=）選到。"""
+
+    def inside(path: str) -> bool:
+        return name == path or name.startswith(path + "/")
+
+    ignored = [arg.removeprefix("--ignore=") for arg in group if arg.startswith("--ignore=")]
+    wanted = [arg for arg in group if not arg.startswith("-")]
+    return any(map(inside, wanted)) and not any(map(inside, ignored))
+
+
+def _problems(jobs: dict) -> list[str]:
+    """拆組後會讓測試漏跑、或失敗卻仍是綠燈的設定；空清單表示沒有問題。"""
+    problems = []
+    gate, groups_job = jobs["tests"], jobs["test-groups"]
+
+    # 分支保護看的是「Tests」：任何分組失敗、取消或略過，它都不能是綠的。
+    if gate.get("name") != "Tests" or gate.get("needs") != "test-groups" or "always()" not in str(gate.get("if")):
+        problems.append("Tests 必須保留原名、依賴 test-groups，並以 always() 執行")
+    step = gate["steps"][0]
+    if len(gate["steps"]) != 1 or step.get("env") != {"GROUPS_RESULT": "${{ needs.test-groups.result }}"} or (
+            step["run"].strip().splitlines()[-1].strip() != 'test "$GROUPS_RESULT" = "success"'):
+        problems.append("Tests 必須以分組結果等於 success 作為最後判斷")
+    for job in (gate, groups_job):
+        if any("continue-on-error" in part for part in (job, *job["steps"])):
+            problems.append("測試工作不可使用 continue-on-error")
+    if "if" in groups_job or any("if" in part for part in groups_job["steps"]):
+        problems.append("測試分組不可有條件略過")
+
+    runs = [part["run"].strip() for part in groups_job["steps"] if "pytest" in part.get("run", "")]
+    if runs != ["uv run pytest -q -rs --durations=15 ${{ matrix.paths }}"]:
+        problems.append(f"分組必須只以 matrix.paths 執行 pytest：{runs}")
+
+    matrix = groups_job["strategy"]["matrix"]
+    if set(matrix) != {"include"}:
+        problems.append("matrix 只能用 include 列出分組")
+    groups = [entry["paths"].split() for entry in matrix["include"]]
+    for arg in (arg for group in groups for arg in group):
+        if arg.startswith("-") and not arg.startswith("--ignore="):
+            problems.append(f"分組只能用路徑與 --ignore=：{arg}")
+        elif not (ROOT / arg.removeprefix("--ignore=")).exists():
+            problems.append(f"分組路徑不存在：{arg}")
+    files = {path for pattern in ("test_*.py", "*_test.py") for path in (ROOT / "tests").rglob(pattern)}
+    for name in sorted(path.relative_to(ROOT).as_posix() for path in files):
+        count = sum(_selected(name, group) for group in groups)
+        if count != 1:
+            problems.append(f"{name} 在 {count} 個分組執行（必須剛好 1 個；0＝漏跑）")
+    return problems
+
+
+def test_every_test_file_runs_once_and_failures_block_the_gate() -> None:
     """拆組後漏掉的測試檔不會讓 CI 變紅，因此在這裡擋下。"""
-    groups = [
-        line.split("paths:", maxsplit=1)[1].split()
-        for line in _workflow().splitlines()
-        if line.strip().startswith("paths:")
-    ]
-    assert groups, "ci.yml 找不到測試分組（paths:）"
-
-    def selected(name: str, group: list[str]) -> bool:
-        def inside(path: str) -> bool:
-            return name == path or name.startswith(path + "/")
-
-        ignored = [arg.removeprefix("--ignore=") for arg in group if arg.startswith("--ignore=")]
-        wanted = [arg for arg in group if not arg.startswith("-")]
-        return any(map(inside, wanted)) and not any(map(inside, ignored))
-
-    for group in groups:
-        for arg in group:
-            assert not arg.startswith("-") or arg.startswith("--ignore="), f"分組只能用路徑與 --ignore=：{arg}"
-            assert (ROOT / arg.removeprefix("--ignore=")).exists(), f"分組路徑不存在：{arg}"
-
-    files = [path for pattern in ("test_*.py", "*_test.py") for path in (ROOT / "tests").rglob(pattern)]
-    assert files
-    counts = {
-        name: sum(selected(name, group) for group in groups)
-        for name in (path.relative_to(ROOT).as_posix() for path in files)
-    }
-    wrong = {name: count for name, count in counts.items() if count != 1}
-    assert not wrong, f"每個測試檔必須剛好在 ci.yml 的一個分組執行（0＝漏跑，2＝重複）：{wrong}"
+    assert _problems(_jobs()) == []
 
 
-def test_required_tests_check_depends_on_every_group() -> None:
-    """分支保護看的是「Tests」；分組失敗、取消或略過時它都不能是綠的。"""
-    gate = _workflow().split("\n  tests:\n", maxsplit=1)[1].split("\n  test-groups:\n", maxsplit=1)[0]
-    assert "name: Tests\n" in gate
-    assert "needs: test-groups" in gate
-    assert "if: ${{ always() }}" in gate
-    assert "${{ needs.test-groups.result }}" in gate
-    assert 'test "$GROUPS_RESULT" = "success"' in gate
+def _drop_group(jobs):
+    jobs["test-groups"]["strategy"]["matrix"]["include"].pop()
+
+
+def _fixed_path(jobs):
+    jobs["test-groups"]["steps"][-1]["run"] = "uv run pytest -q tests/engineering"
+
+
+def _swallow_exit_code(jobs):
+    jobs["test-groups"]["steps"][-1]["run"] += " || true"
+
+
+def _continue_on_error(jobs):
+    jobs["test-groups"]["steps"][-1]["continue-on-error"] = True
+
+
+def _conditional_groups(jobs):
+    jobs["test-groups"]["if"] = "github.event_name == 'push'"
+
+
+def _gate_accepts_skipped(jobs):
+    jobs["tests"]["steps"][0]["run"] = 'test "$GROUPS_RESULT" != "failure"'
+
+
+def _gate_without_groups(jobs):
+    del jobs["tests"]["needs"]
+
+
+@pytest.mark.parametrize("weaken", [
+    _drop_group, _fixed_path, _swallow_exit_code, _continue_on_error, _conditional_groups, _gate_accepts_skipped,
+    _gate_without_groups,
+])
+def test_weakened_workflow_is_rejected(weaken) -> None:
+    jobs = copy.deepcopy(_jobs())
+    weaken(jobs)
+    assert _problems(jobs)

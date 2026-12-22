@@ -53,6 +53,24 @@ def test_current_policy_follows_the_active_reference_state(provider):
     assert abs(ashrae - iir) > 1000
 
 
+def test_reused_query_leaves_the_same_active_reference_state(provider):
+    expected = provider.calculate_state_si("R32", STATE, "ASHRAE")["H"]
+    provider.calculate_state_si("R32", STATE, "IIR")
+    provider.calculate_state_si("R32", STATE, "ASHRAE")  # 重用結果，也必須切回 ASHRAE
+    assert provider.calculate_state_si("R32", STATE, "CURRENT")["H"] == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("code", ["H", "Hmass"])
+def test_transport_by_enthalpy_is_never_reused(provider, code):
+    def viscosity(policy):
+        provider.reference_state.set("R32", policy)
+        return provider.transport_properties_si("R32", [("P", 1_000_000.0), (code, 540_000.0)])["VISCOSITY"]
+
+    first, second = viscosity("ASHRAE"), viscosity("IIR")
+    provider.reference_state.set("R32", "DEF")
+    assert first != second
+
+
 def test_failed_queries_still_fail_every_time(provider):
     for _attempt in range(2):
         with pytest.raises(RuntimeError):

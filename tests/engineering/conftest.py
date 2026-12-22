@@ -9,16 +9,16 @@ import pytest
 from domain.thermodynamics.state_service import ThermodynamicStateService
 from Flet_ui.engineering.composition import build_service, load_inputs, run_phase1
 
-# 輸送性質查詢不指定 reference state；以這些性質為已知條件時結果會受目前基準影響，因此不重用。
-_REFERENCE_DEPENDENT = {"H", "S", "U"}
+# 輸送性質查詢不指定 reference state；只有以這些與基準無關的性質為已知條件時才重用。
+_REFERENCE_FREE = {"P", "T", "D", "Q"}
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="package", autouse=True)
 def reused_property_queries():
-    """同一個測試程序內，完全相同的 CoolProp 查詢只算一次。
+    """``tests/engineering`` 內，完全相同的 CoolProp 查詢只算一次；離開此資料夾即還原，不影響其他測試。
 
     每個不同的查詢仍由真實 CoolProp 計算，輸入必須逐位元相同才會重用，且回傳複本；失敗的查詢不保存。
-    ``CURRENT`` 取決於當下的全域基準，一律重算。
+    ``CURRENT`` 取決於當下的全域基準，一律重算；重用時仍把全域基準設成該次要求，與真實查詢的副作用相同。
     """
     real_state = ThermodynamicStateService.calculate_state_si
     real_transport = ThermodynamicStateService.transport_properties_si
@@ -31,11 +31,14 @@ def reused_property_queries():
         key = (fluid, tuple(map(tuple, known_si)), policy)
         if key not in states:
             states[key] = real_state(self, fluid, known_si, reference_state)
+        elif self.reference_state.current(fluid) != policy:
+            with self.reference_state.calculation_scope(fluid, policy):
+                pass
         return dict(states[key])
 
     def transport_properties_si(self, fluid, known_si):
         known = tuple(map(tuple, known_si))
-        if _REFERENCE_DEPENDENT & {code for code, _value in known}:
+        if not {code for code, _value in known} <= _REFERENCE_FREE:
             return real_transport(self, fluid, known_si)
         key = (fluid, known)
         if key not in transports:
@@ -48,8 +51,8 @@ def reused_property_queries():
         yield real_state, real_transport
 
 
-@pytest.fixture(scope="session")
-def service():
+@pytest.fixture(scope="package")
+def service(reused_property_queries):
     """application service（真實 CoolProp）。"""
     return build_service()
 
@@ -60,7 +63,7 @@ def inputs():
     return load_inputs()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def full_run(service, inputs):
     """完整執行一次 C01–C08 與驗證矩陣。"""
     params, cases = copy.deepcopy(inputs[0]), copy.deepcopy(inputs[1])
