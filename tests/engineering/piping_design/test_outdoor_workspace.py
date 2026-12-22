@@ -9,13 +9,17 @@ from dataclasses import replace
 import pytest
 
 from application.engineering.piping_design import ab, cases, comparison, presentation, sweep
+from application.engineering.piping_design.auto_liquid import MIXED_THIN_TEXT, auto_liquid_notice
 from application.engineering.piping_design.component_detail import component_detail, component_order
 from application.engineering.piping_design.loop_scene import loop_scene
 from application.engineering.piping_design.services import convergence_verdict
+from application.engineering.piping_design.session import PipingDesignSession
 from application.engineering.piping_design.thermo_scene import thermo_scene
 from domain.engineering.piping_design.common import Metering
-from domain.engineering.piping_design.inputs import PipeSelection
+from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.results import ValidCombination
+from domain.thermodynamics.state_service import ThermodynamicStateService
+from domain.units.converter import CanonicalUnitConverter
 from Flet_ui.engineering.piping_design_composition import build_piping_design
 from Flet_ui.ui.calculation_runner import run_work
 from Flet_ui.ui.views.piping_design import PipingDesignView
@@ -256,3 +260,27 @@ def test_overloaded_thin_pipe_explains_itself(view, result):
     message = presentation.failure_message(combo, FMT)
     assert message.startswith("細管無效") and "液管" not in message
     assert presentation.status_of(combo) == "invalid"
+
+
+@pytest.mark.parametrize("fluid, capacity_kw, limit, mixed", (
+    ("R410A", 8.0, "48%", True), ("R410A", 9.2, "48%", True), ("R410A", 5.0, "48%", False), ("R32", 8.0, "43%", False)))
+def test_thin_limit_and_maker_notice_follow_the_fluid( fluid, capacity_kw, limit, mixed):
+    session = PipingDesignSession(ThermodynamicStateService(CanonicalUnitConverter()))
+    session.set_conditions(StudyConditions(fluid=fluid, capacity_w=capacity_kw * 1000, metering=Metering.OUTDOOR, segments=10))
+    session.run_blocking()
+    text = auto_liquid_notice(session, FMT)[1]
+    assert f"壓差的 {limit}" in text and (MIXED_THIN_TEXT in text) is mixed
+    line = session.result.liquid_lines["acr_1_4"]
+    assert presentation.thin_check(line, FMT)[2] == f"（上限 {limit}）"
+    assert [label for label, _value in comparison.thin_chart(session.result, "k", "").ref_lines] == [f"上限 {limit}"]
+
+
+def test_ab_chart_draws_both_limits_when_the_fluids_differ():
+    slots = []
+    for name, fluid in (("A", "R32"), ("B", "R410A")):
+        session = PipingDesignSession(ThermodynamicStateService(CanonicalUnitConverter()))
+        session.set_conditions(StudyConditions(fluid=fluid, metering=Metering.OUTDOOR, segments=10))
+        session.run_blocking()
+        slots.append(ab.make_slot(session, name))
+    chart = next(x for x in ab.compare_chart_specs(*slots, FMT) if x.key == "ab_sc")
+    assert [label for label, _value in chart.ref_lines] == ["上限 43%", "上限 48%"]

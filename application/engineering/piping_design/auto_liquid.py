@@ -2,9 +2,9 @@
 
 from domain.engineering.piping_design.inputs import PRIMARY_THRESHOLD_M_S
 from domain.engineering.piping_design.results import (
-    FRICTION_NOTICE, LOW_SC_NOTICE, MAX_SUCTION_DT_K, REFERENCE_DT_K, REFERENCE_SC_K, MAX_THIN_DP_SHARE, LineSolution, LiquidFlash,
+    FRICTION_NOTICE, LOW_SC_NOTICE, MAX_SUCTION_DT_K, REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, LiquidFlash,
     ValidCombination,
-    design_issues, design_notices, friction_threshold_k,
+    design_issues, design_notices, friction_threshold_k, max_thin_dp_share, thin_sizes_vary_by_maker,
 )
 
 from domain.engineering.piping_design.catalog import SIZE_IDS
@@ -13,6 +13,7 @@ from .presentation import Fmt, failure_message, is_outdoor, size_label, thin_che
 from .session import MIN_SC_K, PipingDesignSession
 
 ALL_FLASH_TEXT = "2～6 分液管都會閃蒸，沒有可用的液管尺寸。"
+MIXED_THIN_TEXT = "這個能力的 R410A 機型，各廠細管 2 分、3 分都有，請以原廠說明書為準"
 
 
 def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str] | None:
@@ -40,11 +41,13 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
         old = result.liquid_lines[auto.previous.liquid_size_id]
         if not isinstance(old, LineSolution):
             status += f"（原 {size_label(auto.previous.liquid_size_id)} {failure_message(old, fmt)}）"
-    rule = (f"細管壓降最多占冷凝與蒸發壓差的 {MAX_THIN_DP_SHARE:.0%}，其餘留給膨脹閥" if is_outdoor(result.conditions)
+    rule = (f"細管壓降最多占冷凝與蒸發壓差的 {max_thin_dp_share(result.conditions.fluid):.0%}，其餘留給膨脹閥" if is_outdoor(result.conditions)
             else f"液管沿程最低 SC 須高於 {fmt.delta_t(MIN_SC_K)}")
     limits = (f"{rule}，吸氣管摩擦含彎頭上限 {fmt.pressure_difference(result.suction_limit_pa)}"
               f"（等效 {fmt.delta_t(MAX_SUCTION_DT_K)}）")
     notes = [status, limits]
+    if is_outdoor(result.conditions) and thin_sizes_vary_by_maker(result.conditions.fluid, result.conditions.capacity_w):
+        notes.append(MIXED_THIN_TEXT)
     warnings = []
     if isinstance(combo, ValidCombination):
         notes.append(f"目前最低 SC {fmt.delta_t(combo.liquid.min_margin_k)}" if not combo.liquid.two_phase
@@ -78,7 +81,7 @@ def dt_text(value, fmt):
 def sizing_limit(line, result):
     """管徑檢查用的 (實際壓降, 參考或上限)，單位 Pa；兩相細管看總壓降占用的膨脹閥壓差。"""
     if line.two_phase:
-        return line.dp_total_pa, MAX_THIN_DP_SHARE * line.available_dp_pa
+        return line.dp_total_pa, line.max_dp_share * line.available_dp_pa
     return line.dp_friction_with_elbows_pa, result.liquid_reference_pa if line.role == "liquid" else result.suction_limit_pa
 
 

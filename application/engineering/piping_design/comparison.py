@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 from domain.engineering.piping_design.catalog import IN_TO_M, SIZE_IDS, catalog_entry
 from domain.engineering.piping_design.results import (
-    MAX_THIN_DP_SHARE, REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, ValidCombination, friction_threshold_k,
+    REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, ValidCombination, friction_threshold_k, max_thin_dp_share,
 )
 from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
@@ -147,9 +147,9 @@ def marginal_rows(result: StudyResult, liquid_id: str, fmt: Fmt) -> list[list[st
     return rows
 
 
-def thin_refs() -> tuple[tuple[str, float], ...]:
-    """細管占比圖的上限線（%）。"""
-    return ((f"上限 {MAX_THIN_DP_SHARE:.0%}", MAX_THIN_DP_SHARE * 100),)
+def thin_refs(*fluids: str) -> tuple[tuple[str, float], ...]:
+    """細管占比圖的上限線（%）；比較的冷媒上限不同時各畫一條。"""
+    return tuple((f"上限 {x:.0%}", x * 100) for x in sorted({max_thin_dp_share(fluid) for fluid in fluids}))
 
 
 def thin_chart(result: StudyResult, key: str, note: str) -> ChartSpec:
@@ -157,7 +157,8 @@ def thin_chart(result: StudyResult, key: str, note: str) -> ChartSpec:
     lines = [result.liquid_lines[sid] for sid in SIZE_IDS]
     return ChartSpec(key, "細管占可用壓差", "占比（%）", _categories(),
                      (ChartSeries("占比", tuple(x.dp_share * 100 if isinstance(x, LineSolution) else None for x in lines)),),
-                     tuple("" if isinstance(x, LineSolution) else STATUS_LABELS[status_of(x)] for x in lines), thin_refs(), note)
+                     tuple("" if isinstance(x, LineSolution) else STATUS_LABELS[status_of(x)] for x in lines),
+                     thin_refs(result.conditions.fluid), note)
 
 
 def liquid_chart(result: StudyResult, fmt: Fmt, tag: str = "") -> ChartSpec:
@@ -342,7 +343,7 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
             ChartSeries("吸氣管", tuple(fmt.pressure_difference_value(p.suction_dp_total_pa)[0] if p.status == "valid" else None
                                        for p in points))), gaps, (("0", 0.0),), tag, zero_based=False, signed=True, kind=kind,
             xs=xs, xlabel=xlabel),
-        spec("sw_sc", "細管占可用壓差", "占比（%）", lambda p: p.thin_dp_share * 100, (("0", 0.0), *thin_refs()), True)
+        spec("sw_sc", "細管占可用壓差", "占比（%）", lambda p: p.thin_dp_share * 100, (("0", 0.0), *thin_refs(request.base.fluid)), True)
         if outdoor else
         spec("sw_sc", "液管最低過冷度", f"最低 SC（{fmt.delta_t_value(0.0)[1]}）",
              lambda p: fmt.delta_t_value(p.min_subcooling_k)[0], sc_refs(fmt), True),

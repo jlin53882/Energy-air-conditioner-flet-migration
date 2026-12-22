@@ -287,7 +287,7 @@ def compare_chart_specs(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_re
             ChartSeries("吸氣管", pair("dp_suction", lambda v: fmt.pressure_difference_value(v)[0]))), gaps,
             (("0", 0.0),), tag, zero_based=False, signed=True),
         ChartSpec("ab_sc", "細管占可用壓差", "占比（%）", cats, (ChartSeries("占比", pair("thin_share")),), gaps,
-                  thin_refs(), tag) if any(m.get("thin_share") is not None for m in (ma, mb)) else
+                  thin_refs(*(s.conditions.fluid for s, m in ((a, ma), (b, mb)) if m.get("thin_share") is not None)), tag) if any(m.get("thin_share") is not None for m in (ma, mb)) else
         ChartSpec("ab_sc", "液管最低過冷度", f"最低 SC（{fmt.delta_t_value(0.0)[1]}）", cats,
                   (ChartSeries("最低 SC", pair("min_sc", lambda v: fmt.delta_t_value(v)[0])),), gaps,
                   (("SC = 0", 0.0),), tag, signed=True),

@@ -12,7 +12,7 @@ from domain.engineering.piping_design.common import FailureCode, IndoorPosition,
 from domain.engineering.piping_design.cycle import solve_boundary
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import FluidModel
-from domain.engineering.piping_design.results import InvalidPhysicalState, LineSolution, ValidCombination
+from domain.engineering.piping_design.results import InvalidPhysicalState, LineSolution, ValidCombination, max_thin_dp_share
 from domain.engineering.piping_design.study import solve_line, solve_study
 from domain.thermodynamics.state_service import ThermodynamicStateService
 from domain.units.converter import CanonicalUnitConverter
@@ -147,9 +147,15 @@ def test_default_sizing_against_hitachi_np(provider, capacity_kw, thin_fen, _oem
     assert (FEN[picked.selection.liquid_size_id], FEN[picked.selection.suction_size_id]) == (thin_fen, tool_gas)
 
 
-def test_r410a_7_1_kw_matches_rac_71nb(provider):
-    result = solve_study(provider, replace(OUTDOOR, fluid="R410A", capacity_w=7100.0, segments=20))
-    assert choose_pipes(result, PipeSelection()).selection == PipeSelection("acr_1_4", "acr_5_8")
+@pytest.mark.parametrize("capacity_kw, thin_size", ((7.1, "acr_1_4"), (8.0, "acr_1_4"), (8.8, "acr_3_8")))
+def test_r410a_sizing_against_maker_data(provider, capacity_kw, thin_size):
+    """日立 7.1、8 kW 用 2／5 分，大金北美 8.8 kW 用 3／5 分；各廠差異見 docs/split_ac/reference_digest.md。"""
+    result = solve_study(provider, replace(OUTDOOR, fluid="R410A", capacity_w=capacity_kw * 1000, segments=20))
+    assert choose_pipes(result, PipeSelection()).selection == PipeSelection(thin_size, "acr_5_8")
+
+
+def test_only_r410a_has_its_own_thin_limit():
+    assert [max_thin_dp_share(x) for x in ("R410A", " r410a ", "R32", "R407C", "R22")] == [0.48, 0.48, 0.43, 0.43, 0.43]
 
 
 def test_all_thin_pipes_over_the_limit_keep_a_reason(provider):

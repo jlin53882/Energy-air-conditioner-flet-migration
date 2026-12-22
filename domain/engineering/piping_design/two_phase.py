@@ -22,7 +22,9 @@ from .common import GRAVITY, LIQUID_ROLE, FailureCode
 from .geometry import SubSegment, build_subsegments
 from .inputs import StudyConditions
 from .properties import FluidModel
-from .results import InvalidPhysicalState, LineEvent, LineSolution, ProfileSample, SectionVelocity, SolverFailure
+from .results import (
+    InvalidPhysicalState, LineEvent, LineSolution, ProfileSample, SectionVelocity, SolverFailure, max_thin_dp_share,
+)
 
 CANCEL_CHECK_EVERY = 10
 MAX_ITERATIONS = 120
@@ -225,4 +227,5 @@ def march_two_phase(model: FluidModel, tube: ResolvedTube, conditions: StudyCond
         min_margin_position_m=0.0, max_velocity_m_s=max(p.velocity_m_s for p in profile),
         section_velocities=velocities, profile=tuple(profile), segments=conditions.segments,
         two_phase=True, dp_acceleration_pa=sums[3], available_dp_pa=available_dp_pa,
+        max_dp_share=max_thin_dp_share(conditions.fluid),
     )

@@ -16,7 +16,7 @@ from application.engineering.piping_design.presentation import (
     OIL_REFERENCES, failure_message, is_outdoor, minimum_liquid_size, share_of, size_label, thin_check, thin_name,
 )
 from domain.engineering.piping_design.catalog import SIZE_IDS
-from domain.engineering.piping_design.results import MAX_THIN_DP_SHARE, LineSolution, ValidCombination, design_issues
+from domain.engineering.piping_design.results import LineSolution, ValidCombination, design_issues, max_thin_dp_share
 
 from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
@@ -132,10 +132,10 @@ class ChartsSection:
         on = {i for i, sid in enumerate(SIZE_IDS) if sid == session.selection.liquid_size_id}
         cols = (Col("細管", 1.4, True), Col("占可用壓差", 2.2), Col("總壓降", 1.4), Col("膨脹閥剩餘壓差", 1.6), Col("乾度 入口→出口", 1.8),
                 Col("最大流速", 1.2), Col("設計狀態", 2, True))
-        head = f"細管壓降最多占冷凝與蒸發壓差的 {MAX_THIN_DP_SHARE:.0%}，其餘留給膨脹閥；取符合的最小管徑。"
+        head = f"細管壓降最多占冷凝與蒸發壓差的 {max_thin_dp_share(session.result.conditions.fluid):.0%}，其餘留給膨脹閥；取符合的最小管徑。"
         return card("細管檢查：膨脹閥後的兩相壓降", ft.Container(txt(head, ds.BODY, C.ink, W5), margin=ft.Margin.only(bottom=8)),
                     scroll_table(cols, rows, self.ctx.content_width() - 36, 1220, on=on),
-                    sub="上限以日立 R32 與 R410A 機型的實際管徑校準，是專案設定，不是標準規定。兩相壓降為均相流估算；實際管徑仍以原廠為準。")
+                    sub="上限參考原廠機型的實際管徑，是專案設定，不是標準規定。兩相壓降為均相流估算；實際管徑仍以原廠為準。")
 
     # ----- 吸氣管 -----
     def suction(self) -> ft.Control:

@@ -126,14 +126,30 @@ R32，冷凝 45 °C、蒸發 7 °C、SC 5 K，2 分軟管（本次以 CoolProp �
 - 水平圓柱自然對流：Churchill–Chu 型式（ASHRAE Fundamentals 第 4 章）。
 - 戶外風場強制對流與輻射的適用式：待核對。
 
-## 8. 缺口（需使用者提供）
+## 8. R410A 一對一壁掛機的細管尺寸
 
-1. 台灣實售機型（大金、日立、三菱、Panasonic）的一對一與一對多安裝手冊、室外機銘牌照片。日立完全沒有資料。
+2026-12-22 蒐集。占比是本工具計算 2 分管（6.35 mm）在 15 m、上升 5 m、Te 7 °C、Tc 45 °C 時，總壓降占冷凝與蒸發壓差的比例，不是原廠數據。
+
+| 額定冷房 | 占比 | 細管 2 分 | 細管 3 分 |
+|---|---|---|---|
+| 7.1 kW | 41% | 日立 RAC-71NB（使用者提供）、三菱重工 SRK71ZMA（P1）、富士通 24 級（P2） | 三菱電機 MUZ-GE71（P3，能力由型號推定） |
+| 約 7.6 kW | 45% | Panasonic CU-E28NKE，7.65 kW（P4） | 大金 FTN80，26,000 Btu/h（P5） |
+| 8.0 kW | 47% | 日立 RAC-81NK（使用者提供，賣場頁一致，二手）、三菱重工 SRK80ZMA（P1） | 富士通 30 級（P2） |
+| 8.8 kW | 53% | — | 大金 FTXS30，30,000 Btu/h（P6） |
+| 9.2 kW | 56% | 三菱重工 SRK92ZMA（P1） | — |
+
+- 同樣能力各廠尺寸不同，沒有一個占比能對上全部 11 台：上限 43% 有 5 台不符，48% 有 4 台不符。James 於 2026-12-22 同意 R410A 用 48%，R32 維持 43%。
+- 占比不是物理極限：三菱重工 8.0 kW 用 2 分可配到 30 m（P1），同模型在 30 m 算出約 69%。管子較長時，本工具會比原廠更早改用 3 分。
+- 沒有找到膨脹閥後兩相細管的壓降設計標準。液管（膨脹閥前過冷液）的壓降建議值不適用。
+
+## 9. 缺口（需使用者提供）
+
+1. 台灣實售機型（大金、日立、三菱、Panasonic）的一對一與一對多安裝手冊、室外機銘牌照片。日立只有使用者提供的管徑，沒有原廠文件。
 2. 冷凍工程設計講義第 27–47 頁原件（需求文件提到，本機沒找到）。
 3. 若要驗證細管相態與壓降：同一工況下的量測（閥後、管末壓力溫度，負載，運轉支路）。
 4. 一對多逐組同開能力表。
 
-## 9. 來源代號
+## 10. 來源代號
 
 | 代號 | 文件 |
 |---|---|
@@ -146,5 +162,11 @@ R32，冷凝 45 °C、蒸發 7 °C、SC 5 K，2 分軟管（本次以 CoolProp �
 | AE | [Copeland AE-104](https://media.copeland.com/2c65d92c-bb4b-48e1-96e4-b1aa011847e5/AE104-System%20Design.pdf) |
 | ASHRAE | [2026 Refrigeration 第 1 章](https://handbook.ashrae.org/handbooks/R26/SI/R26_Ch01/r26_ch01_si.aspx) |
 | CoolProp | [Mixtures](https://coolprop.org/fluid_properties/Mixtures.html)、[High-Level API](https://coolprop.org/coolprop/HighLevelAPI.html) |
+| P1 | [三菱重工 SRK63–92ZMA-S 技術手冊](https://media.truelocal.com.au/7/7/7F47955D-D7CB-4105-B2EF-8928E7CD8D47/1507255185582_Mitsubishiheavyindustrymanual.pdf) |
+| P2 | [富士通 ASYG30LFCA 設計技術手冊](https://www.viacomvs.com/wf-doc/fujitsu-klima-uredjaj-zidni-inverter-asyg30lfca-aoyg30lft-design-technical-manual.pdf) |
+| P3 | [三菱電機 MUZ-GE25–71VA 維修手冊 OBH516](http://www.mitsubishitech.co.uk/Data/M-Series/MSZ/2012/MUZ-GE-VA/MUZ-GE25-71VA_SM_%28OBH516revC%29.pdf) |
+| P4 | [Panasonic CS-E24／E28NKES 維修手冊](https://www.csportal.panasonic-la.com/descargaspla/PLA/ACON.%20AIRE/ACON.%20AIRE/SPLIT%2024/CS-E24NKES/DOCUMENTO/MANUAL%20DE%20SERVICIO/CS-E24NKES.pdf) |
+| P5 | [大金 R410A 壁掛機型錄（J 系列）](http://macsons-me.com/cms/assets/files/pdf/r410a_wall_mounted.pdf) |
+| P6 | [大金 FTXS30LVJU 規格表](https://cdn.daikincloud.io/PIM/Assets/Documents/SDS-DC_FTXS30LVJU.pdf) |
 
 完整清單、下載檔與雜湊見 Obsidian 的 `資料索引.md`。

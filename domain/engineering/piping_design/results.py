@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from .catalog import ResolvedTube
@@ -101,6 +102,8 @@ class LineSolution:
     dp_acceleration_pa: float = 0.0
     available_dp_pa: float | None = None
     """兩相細管與膨脹閥共用的壓差 P_c − P_e；其他管路為 None。"""
+    max_dp_share: float | None = None
+    """兩相細管的壓降占比上限，依冷媒而定；其他管路為 None。"""
 
     @property
     def dp_total_pa(self) -> float:
@@ -274,9 +277,24 @@ MAX_SUCTION_DT_K = 1.5
 MAX_THIN_DP_SHARE = 0.43
 """室外節流細管總壓降占冷凝與蒸發壓差的上限，其餘留給膨脹閥（專案設定，不是標準規定值）。
 
-以日立 R32 NP 系列與 R410A RAC-71NB 的實際細管校準：8.7 kW 用 2 分（0.33）、R410A 7.1 kW 用 2 分（0.41）、
-R32 11 kW 改用 3 分（2 分時為 0.45）。條件為 15 m、上升 5 m、Te 7 °C、Tc 45 °C。
+以日立 R32 NP 系列的實際細管校準：8.7 kW 用 2 分（0.33），11 kW 改用 3 分（2 分時為 0.45）。
+條件為 15 m、上升 5 m、Te 7 °C、Tc 45 °C。
 """
+MAX_THIN_DP_SHARE_BY_FLUID = {"R410A": 0.48}
+"""另行校準的冷媒。R410A 8 kW 有日立與三菱重工用 2 分（0.475）；各廠並不一致，見 docs/split_ac/reference_digest.md。"""
+MIXED_THIN_CAPACITY_W = {"R410A": (7000.0, 9200.0)}
+"""查到的原廠機型中，同級能力有 2 分也有 3 分細管的範圍。"""
+
+
+def max_thin_dp_share(fluid: str) -> float:
+    """該冷媒的細管壓降占比上限；沒有另行校準的冷媒沿用 R32 的數值。"""
+    return MAX_THIN_DP_SHARE_BY_FLUID.get(fluid.strip().upper(), MAX_THIN_DP_SHARE)
+
+
+def thin_sizes_vary_by_maker(fluid: str, capacity_w: float) -> bool:
+    """此冷媒與能力是否落在各廠細管尺寸不一致的範圍。"""
+    low, high = MIXED_THIN_CAPACITY_W.get(fluid.strip().upper(), (math.inf, -math.inf))
+    return low <= capacity_w <= high
 
 
 def friction_threshold_k(role: str) -> float:
@@ -291,7 +309,7 @@ def design_issues(line: LineSolution, limit_pa: float | None) -> tuple[str, ...]
     室外節流的兩相細管看總壓降是否超過上限，因為它占用膨脹閥的可用壓差。
     吸氣管看摩擦（含彎頭、不含高差）是否超過上限。"""
     if line.two_phase:
-        return ("壓降超限",) if line.dp_share is None or line.dp_share > MAX_THIN_DP_SHARE else ()
+        return ("壓降超限",) if line.dp_share is None or line.dp_share > line.max_dp_share else ()
     if line.role == "liquid":
         return ("過冷裕量不足",) if line.min_margin_k <= MIN_SC_K else ()
     if limit_pa is None:

@@ -12,7 +12,7 @@ from enum import StrEnum
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
 from domain.engineering.piping_design.common import DataMissing, FailureCode, IndoorPosition, Metering
 from domain.engineering.piping_design.results import (
-    MAX_THIN_DP_SHARE, InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
+    InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
 )
 from domain.engineering.piping_design.study import StudyResult
 from domain.thermodynamics.state_service import DESIGN_BLENDS
@@ -440,7 +440,7 @@ def side_name(combo: InvalidCombination) -> str:
 def thin_check(line: LineSolution, fmt: Fmt) -> tuple[str, str, str]:
     """選細管時看的指標：(名稱, 數值, 補充)。液管看沿程最低過冷度，兩相細管看占用多少膨脹閥壓差。"""
     if line.two_phase:
-        return "細管占可用壓差", f"{line.dp_share * 100:.1f}%", f"（上限 {MAX_THIN_DP_SHARE:.0%}）"
+        return "細管占可用壓差", f"{line.dp_share * 100:.1f}%", f"（上限 {line.max_dp_share:.0%}）"
     return "液管最低 SC", fmt.delta_t(line.min_margin_k), f" @ {fmt.length(line.min_margin_position_m)}"
 
 
