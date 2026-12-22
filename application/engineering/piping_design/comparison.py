@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from domain.engineering.piping_design.catalog import IN_TO_M, SIZE_IDS, catalog_entry
-from domain.engineering.piping_design.results import MIN_SC_K, REFERENCE_DT_K, LineSolution, ValidCombination, friction_threshold_k
+from domain.engineering.piping_design.results import REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, ValidCombination, friction_threshold_k
 from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
 
@@ -346,8 +346,8 @@ PROFILE_METRICS = ("pressure", "margin", "velocity", "temperature")
 
 
 def sc_refs(fmt):
-    value, unit = fmt.delta_t_value(MIN_SC_K)
-    return (("飽和液 0", 0.0), (f"SC > {plain_number(value)} {unit}", value))
+    value, unit = fmt.delta_t_value(REFERENCE_SC_K)
+    return (("飽和液 0", 0.0), (f"SC 參考 {plain_number(value)} {unit}", value))
 
 
 def dt_refs(fmt, role):

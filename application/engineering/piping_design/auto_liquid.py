@@ -2,7 +2,8 @@
 
 from domain.engineering.piping_design.inputs import PRIMARY_THRESHOLD_M_S
 from domain.engineering.piping_design.results import (
-    MAX_SUCTION_DT_K, REFERENCE_DT_K, LineSolution, LiquidFlash, ValidCombination, design_issues, design_notices, friction_threshold_k,
+    FRICTION_NOTICE, LOW_SC_NOTICE, MAX_SUCTION_DT_K, REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, LiquidFlash, ValidCombination,
+    design_issues, design_notices, friction_threshold_k,
 )
 
 from domain.engineering.piping_design.catalog import SIZE_IDS
@@ -44,10 +45,12 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
         for name, line in (("液管", combo.liquid), ("吸氣管", combo.suction)):
             if line.dp_total_pa > 100_000:
                 warnings.append(f"{name}總壓降超過 {fmt.pressure_difference(100_000)}，請檢查高差與壓降")
-            if design_notices(line):
+            if LOW_SC_NOTICE in design_notices(line):
+                warnings.append(f"液管最低 SC 低於參考值 {fmt.delta_t(REFERENCE_SC_K)}，管長或高差增加時可能閃蒸")
+            if FRICTION_NOTICE in design_notices(line):
                 warnings.append(f"{name}摩擦等效 {dt_text(line.profile[-1].friction_delta_t_k, fmt)}，"
                                 f"參考值 {fmt.delta_t(REFERENCE_DT_K)}")
-        if design_notices(combo.suction):
+        if FRICTION_NOTICE in design_notices(combo.suction):
             warnings.append(f"COP 相對無管路 {combo.delta_cop_percent:+.1f}%，可改選大一級吸氣管比較")
         oil = combo.suction.oil_return
         if oil and oil.applicable:
@@ -127,4 +130,4 @@ def performance_values(combo, study, fmt):
 
 
 def margin_reserve(line, fmt):
-    return fmt.delta_t(line.min_margin_k - MIN_SC_K)
+    return fmt.delta_t(line.min_margin_k - REFERENCE_SC_K)

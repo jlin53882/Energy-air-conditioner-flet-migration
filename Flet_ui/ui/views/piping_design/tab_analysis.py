@@ -85,7 +85,7 @@ class AnalysisTab(PipingTab):
             used = share_of(line.dp_friction_with_elbows_pa, limit)
             details.insert(1, ft.ProgressBar(value=min(used, 1), color=C.ok if used <= 1 else C.wa if role == "liquid" else C.hi, bgcolor=C.bd, height=4))
         if role == "liquid":
-            details.append(hint(f"相對設計下限的過冷裕量 {margin_reserve(line, fmt)}"))
+            details.append(hint(f"相對參考值的過冷裕量 {margin_reserve(line, fmt)}"))
         return box(ft.Column([header, facts, *details], spacing=4, tight=True), C.prs if on else C.sf, C.pr if on else C.bd, radius=8,
                    pad=(9 if on else 10, 13 if on else 14), bd_width=2 if on else 1, expand=1, on_click=pick)
 

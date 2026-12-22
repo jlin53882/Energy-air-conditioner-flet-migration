@@ -8,7 +8,7 @@
 
 | 規則 | 維護位置 |
 |---|---|
-| R32 10 kW 預設其他條件應選液管 3 分、吸氣管 5 分。手動更改後重算須恢復選型。家用容量對照表固定 R410A 5 kW 選 2／4 分。檢查吸氣管 1.5 K 上限、液管 1 K 只提醒、SC 嚴格大於 2 K、高差與無解處理 | [選型測試](../../tests/engineering/piping_design/test_auto_liquid.py) |
+| R32 10 kW 預設其他條件應選液管 2 分、吸氣管 5 分。手動更改後重算須恢復選型。家用容量對照表固定 R410A 5 kW 選 2／4 分，7.1、8 kW 選 2／5 分。檢查吸氣管 1.5 K 上限、液管 1 K 只提醒、SC 嚴格大於 0.5 K、低於 2 K 只提醒、高差與無解處理 | [選型測試](../../tests/engineering/piping_design/test_auto_liquid.py) |
 | 飽和兩支在臨界點相接，溫度遞增且取樣間距受限。全圖包含臨界點、完整循環和基準線。放大圖保留兩端點，限制圖框外路徑。縱軸刻度不可重複 | [圖表測試](../../tests/engineering/piping_design/test_chart_scene.py) |
 | 壓差合計對齊欄位，收斂圖能呈現極小正值與零值 | 同上 |
 | 冷媒輸入、重算、掃描與匯出流程 | [UI 元件測試](../../tests/engineering/piping_design/test_ui.py) |
