@@ -13,6 +13,7 @@ from application.engineering.piping_design.loop_scene import route_scene
 
 from domain.engineering.piping_design.inputs import with_route
 
+from ..engineering.widgets import safe_update
 from . import spec as ds
 from .kit import W5, border, button, hint, seg, txt
 from .scene_view import render_scene
@@ -34,6 +35,7 @@ class RouteEditor:
 回傳：
     無。"""
         self.tab = tab
+        self.summary, self.drawing = ft.Container(), ft.Container()
         self.reset()
 
     def reset(self) -> None:
@@ -83,8 +85,19 @@ class RouteEditor:
         self._changed()
 
     def _set(self, index: int, key: str, value: str) -> None:
+        """改一格：只更新合計與示意圖。重建整頁會讓下一格失去游標，打的字就不見了。"""
         self.rows[index][key] = value
         self._changed(rebuild=False)
+        self._preview()
+        safe_update(self.summary)
+        safe_update(self.drawing)
+
+    def _preview(self) -> None:
+        fmt, error = self.tab.ctx.fmt, self.tab.errors.get("route")
+        preview = route_preview(self.rows, fmt.system)
+        self.summary.content = txt(error or (preview.text(fmt) if preview else "各段需為有效數值，且高差不超過該段長度。"), 12.5,
+                                   C.er if error else C.ink2)
+        self.drawing.content = render_scene(route_scene(preview.points)) if preview else None
 
     def _add(self, _event=None) -> None:
         self.rows.append(dict(NEW_ROW))
@@ -103,8 +116,7 @@ class RouteEditor:
         entry = ft.TextField(value=self.rows[index][key], dense=True, border=ft.InputBorder.NONE, text_size=13,
                              content_padding=ft.Padding.symmetric(vertical=0, horizontal=0), cursor_color=C.pr,
                              text_style=ft.TextStyle(font_family=ds.MONO, size=13, color=C.ink),
-                             on_change=lambda e: self._set(index, key, e.control.value),
-                             on_blur=lambda _e: self.tab.ctx.refresh(), on_submit=self.tab.calculate)
+                             on_change=lambda e: self._set(index, key, e.control.value), on_submit=self.tab.calculate)
         return ft.Container(entry, height=32, padding=ft.Padding.symmetric(horizontal=8), bgcolor=C.sf, border=border(C.bd2),
                             border_radius=ft.BorderRadius.all(6), alignment=ft.Alignment.CENTER_LEFT, expand=1)
 
@@ -126,11 +138,9 @@ class RouteEditor:
         lines = [ft.Row([ft.Container(txt(str(i + 1), 12, C.mu, mono=True), width=22), *[self._cell(i, key) for key, _label in ROUTE_COLUMNS],
                          ft.Container(button("刪除", lambda _e, n=i: self._remove(n), "ghost", len(self.rows) < 2), width=60)], spacing=6,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER) for i in range(len(self.rows))]
-        error = self.tab.errors.get("route")
-        preview = route_preview(self.rows, fmt.system)
-        foot = ft.Row([button("＋ 加一段", self._add), txt(error or (preview.text(fmt) if preview else "各段需為有效數值，且高差不超過該段長度。"), 12.5,
-                                                         C.er if error else C.ink2)], spacing=10, wrap=True,
+        self._preview()
+        foot = ft.Row([button("＋ 加一段", self._add), self.summary], spacing=10, wrap=True,
                       vertical_alignment=ft.CrossAxisAlignment.CENTER)
         note = hint("第 1 段接室外機，最後一段接室內機。ΣK 是該段閥件、接頭等零件的局部損失係數合計，請依零件型錄填；沒有就填 0。")
-        return [ft.Container(ft.Column([head, *lines, foot, note, *([render_scene(route_scene(preview.points))] if preview else [])],
+        return [ft.Container(ft.Column([head, *lines, foot, note, self.drawing],
                                        spacing=6, tight=True), width=width)]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -202,6 +203,27 @@ def test_route_is_edited_calculated_shown_and_verified(view):
     checks = view.ctx.services.verification_checks(view.ctx.services.make_request(session))
     assert [x.name for x in checks if not x.passed] == []
     assert cases.parse(cases.snapshot(session, "route"))[0] == c
+
+
+def test_typing_in_a_segment_updates_the_summary_without_rebuilding(view, monkeypatch):
+    """填寫途中重建整頁會讓下一格失去游標，接著打的字就不見了；合計與示意圖要就地更新。"""
+    from Flet_ui.ui.views.piping_design import tab_route
+
+    view.select("cycle")
+    editor = view.tabs["cycle"].route
+    assert editor.active
+    rebuilt = []
+    with monkeypatch.context() as patch:
+        patch.setattr(view.ctx, "refresh", lambda: rebuilt.append(1))
+        cell = editor._cell(0, "length").content
+        cell.on_change(type("E", (), {"control": type("C", (), {"value": "12"})})())
+        assert "總長 18.00 m" in editor.summary.content.value and editor.drawing.content is not None
+        editor._set(0, "length", "x")
+        assert "有效數值" in editor.summary.content.value and editor.drawing.content is None
+        assert cell.on_blur is None and cell.on_focus is None and not rebuilt
+    source = [p.read_text(encoding="utf-8") for p in Path(tab_route.__file__).parent.glob("*.py")]
+    assert not any("on_blur=" in text for text in source)  # 離開欄位就重建，會吃掉下一格的輸入
+    view.tabs["cycle"].discard()
 
 
 def test_bad_row_keeps_the_draft_and_shows_which_segment(view):
