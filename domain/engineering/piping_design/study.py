@@ -9,15 +9,16 @@ from math import isfinite
 from domain.refrigeration.states import StateQueryError
 
 from .catalog import SIZE_IDS, resolve_size
-from .common import LIQUID_ROLE, SUCTION_ROLE, DataMissing, FailureCode
+from .common import LIQUID_ROLE, SUCTION_ROLE, DataMissing, FailureCode, Metering
 from .cycle import CycleAssemblyError, complete_cycle, solve_baseline, solve_boundary
 from .inputs import StudyConditions
 from .marching import march_line
 from .oil_return import assess_oil_return
 from .properties import FluidModel, PipingPropertyProvider
+from .two_phase import march_two_phase
 from .results import (
     Baseline, Boundary, CombinationKey, CombinationResult, InvalidCombination, InvalidPhysicalState, LineResult,
-    LineSolution, SolverFailure, ValidCombination, friction_threshold_k,
+    LineSolution, SolverFailure, ValidCombination, friction_threshold_k, thin_limit,
 )
 
 
@@ -37,6 +38,8 @@ class StudyResult:
     """液管摩擦參考壓差（等效 1 K），只提醒不淘汰。"""
     suction_limit_pa: float | None
     """吸氣管摩擦上限（等效 1.5 K），超過即淘汰。"""
+    thin_limit_pa: float | None = None
+    """室外節流細管的總壓降上限；室內節流時為 None。"""
 
     def combination(self, liquid_id: str, suction_id: str) -> CombinationResult:
         """取得某一組合。
@@ -67,6 +70,10 @@ def solve_line(model: FluidModel, role: str, size_id: str, conditions: StudyCond
     tube = resolve_size(size_id)
     if isinstance(tube, DataMissing):
         return tube
+    if role == LIQUID_ROLE and conditions.metering == Metering.OUTDOOR:
+        # 兩相細管的壓降不影響理論 COP，也沒有過冷裕度；不換算摩擦等效溫差。
+        return march_two_phase(model, tube, conditions, boundary.mass_flow_study_kg_s,
+                               boundary.evaporating_pressure_pa, boundary.h5_j_kg, should_cancel)
     if role == LIQUID_ROLE:
         result = march_line(model, role, tube, conditions, boundary.mass_flow_study_kg_s,
                             boundary.condensing_pressure_pa, boundary.state4.enthalpy_j_kg, should_cancel)
@@ -123,8 +130,10 @@ def combine(model: FluidModel, conditions: StudyConditions, boundary: Boundary, 
     if not isinstance(suction, LineSolution):
         return InvalidCombination(key, SUCTION_ROLE, suction)
     try:
-        cycle = complete_cycle(model, conditions, boundary, liquid.outlet_pressure_pa, suction.outlet_pressure_pa,
-                               boundary.mass_flow_study_kg_s)
+        thin_pa = liquid.inlet_pressure_pa if liquid.two_phase else liquid.outlet_pressure_pa
+        cycle = complete_cycle(model, conditions, boundary, thin_pa, suction.outlet_pressure_pa,
+                               boundary.mass_flow_study_kg_s,
+                               sources=("細管反推", "吸氣管推進") if liquid.two_phase else ("液管推進", "吸氣管推進"))
     except CycleAssemblyError as error:
         tube = liquid.tube
         failure = (InvalidPhysicalState if error.code == FailureCode.INVALID_EXPANSION_PRESSURE else SolverFailure)(
@@ -171,9 +180,10 @@ def solve_study(provider: PipingPropertyProvider, conditions: StudyConditions,
                                          liquid_lines[liquid_id], suction_lines[suction_id])
         for liquid_id in SIZE_IDS for suction_id in SIZE_IDS
     }
-    liquid_reference = saturation_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0,
+    liquid_reference = None if conditions.metering == Metering.OUTDOOR else saturation_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0,
                                        friction_threshold_k(LIQUID_ROLE))
     suction_limit = saturation_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0,
                                     friction_threshold_k(SUCTION_ROLE))
     return StudyResult(conditions, boundary, baseline, liquid_lines, suction_lines, combinations,
-                       model.state_queries, model.transport_queries, liquid_reference, suction_limit)
+                       model.state_queries, model.transport_queries, liquid_reference, suction_limit,
+                       thin_limit(boundary) if conditions.metering == Metering.OUTDOOR else None)

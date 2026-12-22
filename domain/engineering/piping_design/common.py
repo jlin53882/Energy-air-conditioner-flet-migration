@@ -22,6 +22,13 @@ class IndoorPosition(StrEnum):
     BELOW = "below"
 
 
+class Metering(StrEnum):
+    """冷房時膨脹閥的位置，決定細管內是兩相（室外）或過冷液（室內）。"""
+
+    INDOOR = "indoor"
+    OUTDOOR = "outdoor"
+
+
 class FailureCode(StrEnum):
     """沿程推進與循環組裝的失敗或邊界原因。"""
 
@@ -30,6 +37,7 @@ class FailureCode(StrEnum):
     SUCTION_NOT_VAPOR = "suction_not_vapor"
     NONPOSITIVE_PRESSURE = "nonpositive_pressure"
     INVALID_EXPANSION_PRESSURE = "invalid_expansion_pressure"
+    CHOKED_FLOW = "choked_flow"
     PROPERTY_OUT_OF_RANGE = "property_out_of_range"
     NUMERICAL_FAILURE = "numerical_failure"
     DATA_MISSING = "data_missing"

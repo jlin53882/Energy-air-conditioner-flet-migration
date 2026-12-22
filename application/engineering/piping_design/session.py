@@ -99,13 +99,15 @@ def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
         reason = "無法換算吸氣管摩擦上限"
     else:
         eligible = {i for i, line in liquid.items() if isinstance(line, LineSolution)
-                    and not design_issues(line, None)}
+                    and not design_issues(line, result.thin_limit_pa)}
         eligible_suction = {i for i, line in suction.items() if isinstance(line, LineSolution)
                             and not design_issues(line, result.suction_limit_pa)}
         for pair in valid:
             if pair.liquid_size_id in eligible and pair.suction_size_id in eligible_suction:
                 return AutoSizing(pair, previous)
-        if max(line.min_margin_k for line in liquids) <= MIN_SC_K:
+        if result.thin_limit_pa is not None and not eligible:
+            reason = "細管壓降超限"
+        elif result.thin_limit_pa is None and max(line.min_margin_k for line in liquids) <= MIN_SC_K:
             reason = "液管過冷裕量不足"
         elif not eligible_suction:
             reason = "無可計算且摩擦壓降達標的吸氣管"

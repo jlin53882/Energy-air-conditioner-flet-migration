@@ -33,6 +33,10 @@ class ProfileSample:
     margin_k: float
     """液管為局部過冷度 SC，吸氣管為局部過熱度 SH（K）。"""
     friction_delta_t_k: float | None = None
+    quality: float | None = None
+    """兩相細管的局部乾度；單相管為 None。"""
+    dp_acceleration_cum_pa: float = 0.0
+    """兩相細管的累計加速壓降；單相管忽略，固定為 0。"""
 
 
 @dataclass(frozen=True)
@@ -71,7 +75,7 @@ class OilReturnAssessment:
 
 @dataclass(frozen=True)
 class LineSolution:
-    """全程有效（液管全程過冷、吸氣管全程過熱蒸氣）的管路結果。"""
+    """全程有效的管路結果：液管全程過冷、吸氣管全程過熱蒸氣，或室外節流細管全程兩相。"""
 
     role: str
     tube: ResolvedTube
@@ -92,14 +96,17 @@ class LineSolution:
     profile: tuple[ProfileSample, ...]
     segments: int
     oil_return: OilReturnAssessment | None = None
+    two_phase: bool = False
+    """室外節流時的細管：過冷度沒有意義（裕度欄位固定為 0）。"""
+    dp_acceleration_pa: float = 0.0
 
     @property
     def dp_total_pa(self) -> float:
         """總壓降（入口 − 出口，可為負）。
 
 回傳：
-    摩擦＋彎頭＋靜壓，單位 Pa。"""
-        return self.dp_friction_pa + self.dp_elbows_pa + self.dp_elevation_pa
+    摩擦＋彎頭＋靜壓＋加速（只有兩相細管），單位 Pa。"""
+        return self.dp_friction_pa + self.dp_elbows_pa + self.dp_elevation_pa + self.dp_acceleration_pa
 
     @property
     def dp_friction_with_elbows_pa(self) -> float:
@@ -255,21 +262,39 @@ MAX_SUCTION_DT_K = 1.5
 """吸氣管自動選型的摩擦等效溫差上限（專案設定，不是標準規定值）。"""
 
 
+MAX_THIN_DP_SHARE = 0.43
+"""室外節流細管總壓降占冷凝與蒸發壓差的上限，其餘留給膨脹閥（專案設定，不是標準規定值）。
+
+以日立 R32 NP 系列與 R410A RAC-71NB 的實際細管校準：8.7 kW 用 2 分（0.33）、R410A 7.1 kW 用 2 分（0.41）、
+R32 11 kW 改用 3 分（2 分時為 0.45）。條件為 15 m、上升 5 m、Te 7 °C、Tc 45 °C。
+"""
+
+
 def friction_threshold_k(role: str) -> float:
     """畫面與圖表對照的等效溫差：吸氣管是淘汰上限，液管是提醒用參考值。"""
     return MAX_SUCTION_DT_K if role == "suction" else REFERENCE_DT_K
 
 
-def design_issues(line: LineSolution, suction_limit_pa: float | None) -> tuple[str, ...]:
+def design_issues(line: LineSolution, limit_pa: float | None) -> tuple[str, ...]:
     """會淘汰管徑的條件，使用未四捨五入的數值。
 
     液管只看過冷裕量：理論 COP 不受液管壓降影響，只要不閃蒸、也不貼近飽和線即可。
+    室外節流的兩相細管看總壓降是否超過上限，因為它占用膨脹閥的可用壓差。
     吸氣管看摩擦（含彎頭、不含高差）是否超過上限。"""
+    if line.two_phase:
+        if limit_pa is None:
+            return ("無法判定",)
+        return ("壓降超限",) if line.dp_total_pa > limit_pa else ()
     if line.role == "liquid":
         return ("過冷裕量不足",) if line.min_margin_k <= MIN_SC_K else ()
-    if suction_limit_pa is None:
+    if limit_pa is None:
         return ("無法判定",)
-    return ("壓降超限",) if line.dp_friction_with_elbows_pa > suction_limit_pa else ()
+    return ("壓降超限",) if line.dp_friction_with_elbows_pa > limit_pa else ()
+
+
+def thin_limit(boundary: Boundary) -> float:
+    """室外節流細管的總壓降上限，單位 Pa。"""
+    return MAX_THIN_DP_SHARE * (boundary.condensing_pressure_pa - boundary.evaporating_pressure_pa)
 
 
 LOW_SC_NOTICE = "過冷低於參考值"
@@ -277,7 +302,9 @@ FRICTION_NOTICE = "摩擦超過參考值"
 
 
 def design_notices(line: LineSolution) -> tuple[str, ...]:
-    """只提醒、不淘汰的條件。"""
+    """只提醒、不淘汰的條件。兩相細管沒有過冷度，也不影響理論 COP，因此沒有這類提醒。"""
+    if line.two_phase:
+        return ()
     notices = []
     if line.role == "liquid" and line.min_margin_k < REFERENCE_SC_K:
         notices.append(LOW_SC_NOTICE)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 
-from .common import PipingDesignInputError, IndoorPosition
+from .common import IndoorPosition, Metering, PipingDesignInputError
 
 DEFAULT_THRESHOLDS_M_S = (6.0, 7.62, 8.0)
 PRIMARY_THRESHOLD_M_S = 7.62
@@ -36,6 +36,8 @@ class StudyConditions:
     elbow_le_over_d: float = 30.0
     reference_state: str = "DEF"
     oil_thresholds_m_s: tuple[float, ...] = DEFAULT_THRESHOLDS_M_S
+    metering: Metering = Metering.INDOOR
+    """膨脹閥位置。預設室內，讓沒有此欄位的舊案例維持原本的算法；新案例由組合根設為室外。"""
 
     @property
     def horizontal_length_m(self) -> float:
@@ -115,6 +117,7 @@ class StudyConditions:
         data = asdict(self)
         data["indoor_position"] = self.indoor_position.value
         data["oil_thresholds_m_s"] = list(self.oil_thresholds_m_s)
+        data["metering"] = self.metering.value
         return data
 
     @classmethod
@@ -129,6 +132,7 @@ class StudyConditions:
         values = dict(data)
         values["indoor_position"] = IndoorPosition(values["indoor_position"])
         values["oil_thresholds_m_s"] = tuple(values["oil_thresholds_m_s"])
+        values["metering"] = Metering(values.get("metering", Metering.INDOOR))
         return cls(**values)
 
 
