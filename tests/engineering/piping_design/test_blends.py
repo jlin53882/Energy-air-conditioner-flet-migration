@@ -1,6 +1,7 @@
 """近共沸／非共沸混合冷媒（R410A、R407C）在管路設計中的泡點、露點語意。"""
 
 from dataclasses import replace
+from pathlib import Path
 
 import CoolProp.CoolProp as CP
 import pytest
@@ -10,11 +11,11 @@ from domain.engineering.piping_design.inputs import StudyConditions
 from domain.engineering.piping_design.properties import FluidModel
 from domain.engineering.piping_design.results import ValidCombination
 from domain.engineering.piping_design.study import solve_study
-from domain.thermodynamics.state_service import ThermodynamicStateService
+from domain.thermodynamics.state_service import DESIGN_BLENDS, ThermodynamicStateService
 from domain.units.converter import CanonicalUnitConverter
 from tests.engineering.piping_design.test_ui import _texts
 
-BLENDS = ("R410A", "R407C")
+BLENDS = DESIGN_BLENDS
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +38,14 @@ def test_design_fluid_rejects_unsupported(provider, name):
 def test_unsupported_blend_message_names_supported_blends(provider, name):
     with pytest.raises(ValueError, match="R410A、R407C"):
         provider.resolve_design_fluid(name)
+
+
+def test_hint_and_user_guide_list_every_supported_blend():
+    """支援清單改了，欄位提示與使用說明也要一起改，否則使用者看到的範圍是錯的。"""
+    root = Path(__file__).resolve().parents[3]
+    for name in ("Flet_ui/ui/views/piping_design/tab_cycle.py", "docs/piping_design/user_guide.md"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert all(blend in text for blend in DESIGN_BLENDS), f"{name} 沒有列出全部支援的混合冷媒 {DESIGN_BLENDS}"
 
 
 def test_pure_only_resolver_is_unchanged(provider):

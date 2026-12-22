@@ -90,10 +90,12 @@ const TABS=[['sys','冷凍循環模型'],['pipe','管路配置與選型'],['ana'
 const REFS={R32:['正式','ok'],R410A:['研究級','wa'],R407C:['研究級','wa'],R454B:['研究級・黏度估算','wa']};
 const STATES=[['ok','已計算（示意）'],['none','尚無結果'],['run','計算中'],['stale','輸入已變更'],['flash','部分無效'],['missing','資料不足'],['over','超出原廠限制'],['legacy','舊案例載入']];
 const X=()=>S.state==='none'?'—':S.state==='run'?'…':'XX';
+// 無解時停止下游計算，COP 不輸出
+const cop=()=>S.state==='flash'?'無解':X();
 const seg=(k,opts)=>`<div class="seg" role="group">${opts.map(o=>`<button data-k="${k}" data-v="${o[0]}" aria-pressed="${S[k]===o[0]}" ${o[2]?'disabled title="'+o[2]+'"':''}>${o[1]}</button>`).join('')}</div>`;
 const tag=(t,c)=>`<span class="tag t-${c}">${t}</span>`;
 const fld=(l,v,u,h)=>`<label style="display:flex;flex-direction:column;gap:3px;min-width:130px;flex:1"><span class="lbl">${l}${u?'（'+u+'）':''}</span><input class="fld num" value="${v}">${h?`<span class="cap">${h}</span>`:''}</label>`;
-const kpi=a=>`<div class="kpi">${a.map(([k,u])=>`<button><span class="k">${k}</span><span class="val num">${X()}</span><span class="cap">${u}</span></button>`).join('')}</div>`;
+const kpi=a=>`<div class="kpi">${a.map(([k,u])=>`<button><span class="k">${k}</span><span class="val num">${k.includes('COP')?cop():X()}</span><span class="cap">${u}</span></button>`).join('')}</div>`;
 const table=(h,rows)=>`<div class="tw"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>i?`<td class="num">${c}</td>`:`<th scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 const card=(t,body,cap)=>`<section class="card"><div class="hd"><h2>${t}</h2>${cap?`<span class="cap">${cap}</span>`:''}</div>${body}</section>`;
 const note=(t,c='mu')=>`<div class="note n-${c}">${t}</div>`;
@@ -140,8 +142,8 @@ function segTable(n){return `<div class="hd"><h3>${n}</h3><button class="btn">�
 function pipeTab(){const bsel=S.mode==='multi'?`<div class="row">支路 ${'ABCDEFGH'.slice(0,S.br).split('').map((b,i)=>`<span class="chip" aria-pressed="${!i}">${b}</span>`).join('')}</div>`:'';
  const out=S.met==='outdoor';
  return systemRow()+card('管段配置',bsel+segTable('細管（'+(heat()?'過冷液':out?'節流後兩相':'過冷液')+'）')+segTable('粗管（'+(heat()?'高壓熱氣':'吸氣')+'）')+`<div class="row">${fld('原廠型號（選填）','未選','','選了才檢查原廠管徑與上限')}${fld('粗糙度',0.0015,'mm')}</div>`)+
- (heat()?card('暖房管路檢核',table(['管徑組合（細／粗）','液管最低過冷 K','液管摩擦 kPa','熱氣壓降 kPa','熱氣回油','暖房 COP'],['2／4 分','2／5 分','3／5 分'].map(s=>[s,X(),X(),X(),X(),X()]))):out?card('細管指標',table(['管徑','原廠允許','壓降 kPa','質量通量 kg/m²s','出口乾度','EEV 剩餘壓差 kPa','存量 g'],['2 分','3 分','4 分'].map(s=>[s,S.state==='missing'?'無資料':X(),X(),X(),X(),X(),X()]))+note('細管管徑幾乎不改變理論 COP，因此這裡不用過冷度或 1 K 規則選管，未選型號時也不給推薦。HEM 研究級，尚無本尺寸實驗驗證。','wa'),'HEM 均相模型')+
-   card('吸氣管 5 個候選',table(['管徑','摩擦壓降 kPa','1 K 上限 kPa','回油（滿載）','回油（30%）','COP'],['2 分','3 分','4 分','5 分','6 分'].map(s=>[s,X(),X(),X(),X(),X()])))
+ (heat()?card('暖房管路檢核',table(['管徑組合（細／粗）','液管最低過冷 K','液管摩擦 kPa','熱氣壓降 kPa','熱氣回油','暖房 COP'],['2／4 分','2／5 分','3／5 分'].map(s=>[s,X(),X(),X(),X(),cop()]))):out?card('細管指標',table(['管徑','原廠允許','壓降 kPa','質量通量 kg/m²s','出口乾度','EEV 剩餘壓差 kPa','存量 g'],['2 分','3 分','4 分'].map(s=>[s,S.state==='missing'?'無資料':X(),X(),X(),X(),X(),X()]))+note('細管管徑幾乎不改變理論 COP，因此這裡不用過冷度或 1 K 規則選管，未選型號時也不給推薦。HEM 研究級，尚無本尺寸實驗驗證。','wa'),'HEM 均相模型')+
+   card('吸氣管 5 個候選',table(['管徑','摩擦壓降 kPa','1 K 上限 kPa','回油（滿載）','回油（30%）','COP'],['2 分','3 分','4 分','5 分','6 分'].map(s=>[s,X(),X(),X(),X(),cop()])))
   :card('25 組雙管矩陣（沿用現行規則）',table(['液管＼吸氣','2 分','3 分','4 分','5 分','6 分'],['2 分','3 分','4 分','5 分','6 分'].map(s=>[s,X(),X(),X(),X(),X()]))))+card('冷暖皆通過的管徑',table(['細／粗','冷房','暖房','原廠允許'],['2／3 分','2／4 分','3／5 分'].map(s=>[s,X(),X(),S.state==='missing'?'無資料':X()])),'現場只有一組管子')}
 
 function anaTab(){const c=(t,y)=>card(t,`<div style="height:150px;border:1px dashed var(--bd2);border-radius:8px;display:flex;align-items:center;justify-content:center" class="cap">圖：${y} 對沿程位置 m（求解後繪製）</div>`);
@@ -154,21 +156,22 @@ function oemCard(){return `<select class="fld"><option>Daikin 2MXM56YVLT（台�
 
 function invTab(){const out=S.met==='outdoor';
  return note('原廠追加量不是該段管子裝的冷媒量。三欄永久分開，不相加。現場充填依原廠安裝手冊。','wa')+'<div class="row">'+
- `<div style="flex:1 1 340px">${card('① 管路模型存量',table(['管段','冷房 g','暖房 g'],[['細管',out?'XX（HEM～Zivi）':'XX','XX'],['粗管','XX','XX'],['合計',X(),X()]])+note('例：R32、45 °C／7 °C、2 分管每公尺：過冷液約 16.4 g，節流後 HEM 約 2.2 g。'),'沿程密度積分')}</div>`+
+ `<div style="flex:1 1 340px">${card('① 管路模型存量',table(['管段','冷房 g','暖房 g'],[['細管',X()+(out?'（HEM～Zivi）':''),X()],['粗管',X(),X()],['合計',X(),X()]])+note('例：R32、45 °C／7 °C、2 分管每公尺：過冷液約 16.4 g，節流後 HEM 約 2.2 g。'),'沿程密度積分')}</div>`+
  `<div style="flex:1 1 340px">${card('② 原廠追加量',oemCard())}</div>`+
  `<div style="flex:1 1 340px">${card('③ 整機假設存量',`<div class="row">${fld('蒸發器容積','','L')}${fld('冷凝器容積','','L')}</div>`+note('未填容積：不計算。空白不等於 0。')+table(['元件','狀態'],[['蒸發器','未知'],['冷凝器','未知'],['壓縮機與油中溶解','未知']]),'選填・探索用')}</div></div>`}
 
 const same=t=>card(t,'<p>版面沿用現行功能。本次只增加：新欄位進案例與匯出（含資料來源、模型版本、支援級別）。</p>');
 function render(){
- // 暖房與分歧盒的節流位置由系統型式決定
+ // 舊案例、暖房與分歧盒的狀態在這裡統一，不要分散到事件處理
+ if(S.state==='legacy')Object.assign(S,{run:'cool',met:'indoor',mode:'single'});
  if(heat()||boxed())S.met='outdoor';
  const body={sys:sysTab,pipe:pipeTab,ana:anaTab,inv:invTab,man:()=>same('手動計算與查表'),ver:()=>same('工程驗證'),case:()=>card('案例與報告',table(['案例','格式','節流位置','匯出'],[['基準 5 kW','2','室外','CSV／JSON／圖'],['PR #21 舊案例','1 → 2','室內（固定）',S.state==='stale'?'停用':'CSV／JSON／圖']]))}[S.tab];
  $('#main').innerHTML=`<div class="hd"><h1>冷凍循環與冷媒管路設計</h1>${tag('UI 範本・未接求解器','wa')}<span class="cap">XX 代表計算後才有的值</span></div>
  <div class="row" style="align-items:center"><span class="cap">範本情境</span><select class="fld" id="st" style="width:auto">${STATES.map(s=>`<option value="${s[0]}" ${S.state===s[0]?'selected':''}>${s[1]}</option>`).join('')}</select>
  <button class="btn p" ${S.state==='run'?'disabled':''}>${S.state==='run'?'計算中…':'計算'}</button></div>
  <nav class="tabs">${TABS.map(t=>`<button data-k="tab" data-v="${t[0]}" ${S.tab===t[0]?'aria-current="page"':''}>${t[1]}</button>`).join('')}</nav>${notices()}${body()}`}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;S[b.dataset.k]=b.dataset.k==='br'?+b.dataset.v:b.dataset.v;if(S.run==='heat')S.met='outdoor';if(S.state==='legacy')Object.assign(S,{run:'cool',met:'indoor',mode:'single'});render()});
-document.addEventListener('change',e=>{if(e.target.dataset.len){S.len[+e.target.dataset.len]=Number(e.target.value)||0;render()}if(e.target.id==='st'){S.state=e.target.value;if(S.state==='legacy')Object.assign(S,{run:'cool',met:'indoor',mode:'single'});render()}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;S[b.dataset.k]=b.dataset.k==='br'?+b.dataset.v:b.dataset.v;render()});
+document.addEventListener('change',e=>{if(e.target.dataset.len){const v=Number(e.target.value);if(e.target.value.trim()&&v>0)S.len[+e.target.dataset.len]=v;render()}if(e.target.id==='st'){S.state=e.target.value;render()}});
 render();
 </script>
 </body>
