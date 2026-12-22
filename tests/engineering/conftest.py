@@ -6,7 +6,46 @@ import copy
 
 import pytest
 
+from domain.thermodynamics.state_service import ThermodynamicStateService
 from Flet_ui.engineering.composition import build_service, load_inputs, run_phase1
+
+# 輸送性質查詢不指定 reference state；以這些性質為已知條件時結果會受目前基準影響，因此不重用。
+_REFERENCE_DEPENDENT = {"H", "S", "U"}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def reused_property_queries():
+    """同一個測試程序內，完全相同的 CoolProp 查詢只算一次。
+
+    每個不同的查詢仍由真實 CoolProp 計算，輸入必須逐位元相同才會重用，且回傳複本；失敗的查詢不保存。
+    ``CURRENT`` 取決於當下的全域基準，一律重算。
+    """
+    real_state = ThermodynamicStateService.calculate_state_si
+    real_transport = ThermodynamicStateService.transport_properties_si
+    states, transports = {}, {}
+
+    def calculate_state_si(self, fluid, known_si, reference_state="DEF"):
+        policy = str(getattr(reference_state, "value", reference_state)).strip().upper()
+        if policy == "CURRENT":
+            return real_state(self, fluid, known_si, reference_state)
+        key = (fluid, tuple(map(tuple, known_si)), policy)
+        if key not in states:
+            states[key] = real_state(self, fluid, known_si, reference_state)
+        return dict(states[key])
+
+    def transport_properties_si(self, fluid, known_si):
+        known = tuple(map(tuple, known_si))
+        if _REFERENCE_DEPENDENT & {code for code, _value in known}:
+            return real_transport(self, fluid, known_si)
+        key = (fluid, known)
+        if key not in transports:
+            transports[key] = real_transport(self, fluid, known_si)
+        return dict(transports[key])
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ThermodynamicStateService, "calculate_state_si", calculate_state_si)
+        patch.setattr(ThermodynamicStateService, "transport_properties_si", transport_properties_si)
+        yield real_state, real_transport
 
 
 @pytest.fixture(scope="session")

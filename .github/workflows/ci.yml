@@ -35,11 +35,6 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
-      - name: Install CJK font for formula and PDF rendering
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
-
       - name: Check lockfile
         run: uv lock --check
 
@@ -114,9 +109,37 @@ jobs:
           esac
 
   tests:
+    # 分支保護要求名為「Tests」的檢查：所有測試分組都成功才算通過。
     name: Tests
+    needs: test-groups
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require every test group to pass
+        env:
+          GROUPS_RESULT: ${{ needs.test-groups.result }}
+        run: |
+          printf 'Test groups: %s\n' "$GROUPS_RESULT"
+          test "$GROUPS_RESULT" = "success"
+
+  test-groups:
+    name: Tests (${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 以資料夾加 --ignore 劃分，新測試檔會自動落入其中一組；
+        # tests/test_ci_workflow_contract.py 檢查每個測試檔剛好屬於一組。
+        include:
+          - group: general
+            paths: tests --ignore=tests/engineering
+          - group: engineering
+            paths: tests/engineering --ignore=tests/engineering/piping_design
+          - group: piping
+            paths: tests/engineering/piping_design
 
     steps:
       - name: Checkout repository
@@ -129,8 +152,13 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
+      - name: Install CJK font for formula and PDF rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
+
       - name: Sync locked environment
         run: uv sync --locked
 
       - name: Run test suite
-        run: uv run pytest -q
+        run: uv run pytest -q -rs --durations=15 ${{ matrix.paths }}
