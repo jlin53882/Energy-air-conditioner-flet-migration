@@ -98,10 +98,11 @@ const table=(h,rows)=>`<div class="tw"><table><thead><tr>${h.map(x=>`<th>${x}</t
 const card=(t,body,cap)=>`<section class="card"><div class="hd"><h2>${t}</h2>${cap?`<span class="cap">${cap}</span>`:''}</div>${body}</section>`;
 const note=(t,c='mu')=>`<div class="note n-${c}">${t}</div>`;
 const heat=()=>S.run==='heat';
+const boxed=()=>S.mode==='multi'&&S.box==='box';
 
 function notices(){let n='';
  if(S.state==='stale')n+=note('輸入已變更，以下是上一次工況的結果，不能匯出。','wa');
- if(S.state==='flash')n+=note(S.met==='indoor'?'液管在 XX m 處閃蒸：停止下游計算，不輸出 COP。':'EEV 可用壓差 ≤ 0（細管壓降過大）：不輸出 COP。','er');
+ if(S.state==='flash')n+=note(heat()||S.met==='indoor'?'液管在 XX m 處閃蒸：停止下游計算，不輸出 COP。':'EEV 可用壓差 ≤ 0（細管壓降過大）：不輸出 COP。','er');
  if(S.state==='missing')n+=note('缺少原廠資料或已核對內徑：相關欄位留空並列出缺項，不以 0 代替。','wa');
  if(S.state==='over')n+=note('管長超過所選型號上限：物理結果僅供研究，不給原廠追加量，也不建議靠加冷媒解決。','er');
  if(S.state==='legacy')n+=note('舊版案例（格式 1）：已固定為「室內節流」，結果應與原版一致。','pr');
@@ -111,7 +112,7 @@ function notices(){let n='';
 function systemRow(){return `<section class="card"><div class="row">
  <div><div class="lbl">系統</div>${seg('mode',[['single','一對一'],['multi','一對多']])}</div>
  <div><div class="lbl">運轉模式</div>${seg('run',[['cool','冷房'],['heat','暖房']])}</div>
- <div><div class="lbl">節流位置（決定細管是什麼）</div>${seg('met',[['outdoor','室外機（家用常見）'],['indoor','室內機（舊案相容）',heat()?'暖房只支援室外節流':'']])}</div>
+ <div><div class="lbl">節流位置（決定細管是什麼）</div>${seg('met',[['outdoor',boxed()?'分歧盒內':'室外機（家用常見）',''],['indoor','室內機（舊案相容）',boxed()?'分歧盒系統在盒內節流':heat()?'暖房只支援室外節流':'']])}</div>
  <div><div class="lbl">冷媒</div>${seg('ref',Object.keys(REFS).map(r=>[r,r]))}<div style="margin-top:4px">${tag(REFS[S.ref][0],REFS[S.ref][1])} <span class="cap">${S.ref==='R32'?'CoolProp 8.0.0・基準 DEF':'混合冷媒：Te 用露點、Tc 用泡點；兩相段用飽和端點計算'}</span></div></div>
  </div><span class="cap">節流位置請依該型號冷媒流向圖確認；選定有流向圖的型號時自動鎖定。</span></section>`}
 
@@ -122,7 +123,8 @@ function branches(){if(S.mode!=='multi')return '';
  return card('室內機支路',`<div class="row">${seg('box',[['star','星狀直連'],['box','分歧盒']])}</div>${S.box==='box'?'<h3>室外機 → 分歧盒主管</h3>'+table(['管路','長度 m','高差 m','管徑','流量'],[['細管（主管）','<input class="fld num" style="width:70px" value="20">','+5','3 分',X()],['粗管（主管）','<input class="fld num" style="width:70px" value="20">','+5','5 分',X()]])+note('節流在分歧盒內；下表為盒到各室內機的支管。'):''}<div class="row">${seg('input',[['te',h?'各室要求最低 Tc（預設）':'各室允許最高 Te（預設）'],['p',h?'直接給排氣分流壓力':'直接給吸氣匯流壓力']])}<button class="btn" data-k="br" data-v="${S.br+1}" ${S.br>=8?'disabled':''}>＋ 新增室內機</button><button class="btn" data-k="br" data-v="${S.br-1}" ${S.br<=2?'disabled':''}>移除最後一台</button></div>
  ${table(['支路','需求 kW',h?'最低 Tc °C':'最高 Te °C','管長 m','高差 m','狀態',h?'實際 Tc °C':'實際 Te °C','流量 g/s','粗管壓降 kPa',h?'EEV 前過冷 K':'回油'],rows)}
  ${kpi([[h?'共同排氣分流壓力':'共同吸氣匯流壓力','kPa(abs)'],['總流量','g/s'],['室內／室外容量比','%'],['理論 COP','指定需求']])}
- ${note(h?'共同壓力取各支路所需壓力的最大值。停機室內機實機可能微開防積液：預設流量 0，可填旁通假設值。':'共同壓力取各支路所需壓力的最小值。停機支路流量 0，存量標未知。','pr')}
+ ${S.input==='p'?fld(h?'共同排氣分流壓力':'共同吸氣匯流壓力','','kPa(abs)','直接指定時，不由各室溫度限制推算'):''}
+ ${note((S.input==='p'?'由指定的共同壓力反推各室實際溫度。':h?'共同壓力取各支路所需壓力的最大值。':'共同壓力取各支路所需壓力的最小值。')+(h?'停機室內機實機可能微開防積液：預設流量 0，可填旁通假設值。':'停機支路流量 0，存量標未知。'),'pr')}
  <h3>組合檢查</h3>${table(['組合','檢查重點','共同壓力','結果'],combos)}
  ${S.state==='over'?note('超過全機總長或室內機間高差上限：列出超限支路，不給追加量。','er'):''}`,'2～8 台；星狀或單一分歧盒')}
 
@@ -158,6 +160,8 @@ function invTab(){const out=S.met==='outdoor';
 
 const same=t=>card(t,'<p>版面沿用現行功能。本次只增加：新欄位進案例與匯出（含資料來源、模型版本、支援級別）。</p>');
 function render(){
+ // 暖房與分歧盒的節流位置由系統型式決定
+ if(heat()||boxed())S.met='outdoor';
  const body={sys:sysTab,pipe:pipeTab,ana:anaTab,inv:invTab,man:()=>same('手動計算與查表'),ver:()=>same('工程驗證'),case:()=>card('案例與報告',table(['案例','格式','節流位置','匯出'],[['基準 5 kW','2','室外','CSV／JSON／圖'],['PR #21 舊案例','1 → 2','室內（固定）',S.state==='stale'?'停用':'CSV／JSON／圖']]))}[S.tab];
  $('#main').innerHTML=`<div class="hd"><h1>冷凍循環與冷媒管路設計</h1>${tag('UI 範本・未接求解器','wa')}<span class="cap">XX 代表計算後才有的值</span></div>
  <div class="row" style="align-items:center"><span class="cap">範本情境</span><select class="fld" id="st" style="width:auto">${STATES.map(s=>`<option value="${s[0]}" ${S.state===s[0]?'selected':''}>${s[1]}</option>`).join('')}</select>
