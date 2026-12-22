@@ -10,9 +10,9 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
-from domain.engineering.piping_design.common import DataMissing, FailureCode, IndoorPosition
+from domain.engineering.piping_design.common import DataMissing, FailureCode, IndoorPosition, Metering
 from domain.engineering.piping_design.results import (
-    InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
+    MAX_THIN_DP_SHARE, InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
 )
 from domain.engineering.piping_design.study import StudyResult
 from domain.thermodynamics.state_service import DESIGN_BLENDS
@@ -406,9 +406,42 @@ STATUS_LABELS = {
 FAILURE_TEXT = {
     FailureCode.LIQUID_FLASH: "液管閃蒸（已進入兩相）", FailureCode.SATURATION_LIMIT: "入口在飽和邊界",
     FailureCode.SUCTION_NOT_VAPOR: "吸氣管失去單相蒸氣", FailureCode.NONPOSITIVE_PRESSURE: "壓力降到非正值",
-    FailureCode.INVALID_EXPANSION_PRESSURE: "膨脹閥入口壓力不足", FailureCode.PROPERTY_OUT_OF_RANGE: "物性超出範圍",
+    FailureCode.INVALID_EXPANSION_PRESSURE: "膨脹閥可用壓差不足", FailureCode.PROPERTY_OUT_OF_RANGE: "物性超出範圍",
+    FailureCode.CHOKED_FLOW: "細管流速過高（接近壅塞）",
     FailureCode.NUMERICAL_FAILURE: "數值求解失敗", FailureCode.DATA_MISSING: "資料不足",
 }
+
+
+def is_outdoor(conditions) -> bool:
+    """膨脹閥是否在室外機（細管內為兩相流）。"""
+    return conditions.metering == Metering.OUTDOOR
+
+
+def thin_name(conditions) -> str:
+    """較細那條管的名稱：室外節流時裡面是兩相冷媒，不稱液管。"""
+    return "細管" if is_outdoor(conditions) else "液管"
+
+
+def metering_label(conditions) -> str:
+    """膨脹閥位置的顯示名稱。"""
+    return "室外機膨脹" if is_outdoor(conditions) else "室內機膨脹"
+
+
+def line_name(line) -> str:
+    """單條管路結果的管名。"""
+    return "吸氣管" if line.role != "liquid" else "細管" if line.two_phase else "液管"
+
+
+def side_name(combo: InvalidCombination) -> str:
+    """無效組合中失效的管名。"""
+    return "吸氣管" if combo.side != "liquid" else "細管" if getattr(combo.cause, "two_phase", False) else "液管"
+
+
+def thin_check(line: LineSolution, fmt: Fmt) -> tuple[str, str, str]:
+    """選細管時看的指標：(名稱, 數值, 補充)。液管看沿程最低過冷度，兩相細管看占用多少膨脹閥壓差。"""
+    if line.two_phase:
+        return "細管占可用壓差", f"{line.dp_share * 100:.1f}%", f"（上限 {MAX_THIN_DP_SHARE:.0%}）"
+    return "液管最低 SC", fmt.delta_t(line.min_margin_k), f" @ {fmt.length(line.min_margin_position_m)}"
 
 
 def status_of(result) -> str:
@@ -430,7 +463,8 @@ def status_of(result) -> str:
         return "flash"
     if code == FailureCode.SATURATION_LIMIT:
         return "saturation"
-    if code in (FailureCode.NONPOSITIVE_PRESSURE, FailureCode.SUCTION_NOT_VAPOR, FailureCode.INVALID_EXPANSION_PRESSURE):
+    if code in (FailureCode.NONPOSITIVE_PRESSURE, FailureCode.SUCTION_NOT_VAPOR, FailureCode.INVALID_EXPANSION_PRESSURE,
+                FailureCode.CHOKED_FLOW):
         return "invalid"
     return "failure"
 
@@ -445,7 +479,7 @@ def failure_message(result, fmt: Fmt) -> str:
 回傳：
     說明字串。"""
     if isinstance(result, InvalidCombination):
-        side = "液管" if result.side == "liquid" else "吸氣管"
+        side = side_name(result)
         return f"{side}無效：{failure_message(result.cause, fmt)}"
     if isinstance(result, DataMissing):
         return f"{result.reason}（缺少：{'、'.join(result.missing_fields)}；來源 {result.source_id}）"
@@ -472,6 +506,14 @@ MATRIX_METRICS = {
     "min_sc": "液管最低過冷度", "velocity": "吸氣管最大流速",
     "riser_vmin": "吸氣上升段最低流速", "oil_flow": "回油最低質量流率需求", "oil_ratio": "回油需求比例",
 }
+THIN_METRIC_LABELS = {"dp_liquid": "細管總壓降", "min_sc": "細管占可用壓差"}
+
+
+def metric_label(metric: str, conditions) -> str:
+    """矩陣指標名稱；室外節流時細管改看占用的膨脹閥壓差。"""
+    return (THIN_METRIC_LABELS if is_outdoor(conditions) else {}).get(metric, MATRIX_METRICS[metric])
+
+
 METRIC_GROUPS = (
     ("效能", ("cop", "delta_cop")),
     ("壓降與流速", ("dp_liquid", "dp_suction", "min_sc", "velocity")),
@@ -556,7 +598,8 @@ def _metric_number(combo: ValidCombination, metric: str, oil_ref: float) -> floa
                 "oil_ratio": item.demand_ratio}[metric]
     return {"cop": combo.cycle.performance.cop, "delta_cop": combo.delta_cop_percent,
             "dp_liquid": combo.liquid.dp_total_pa, "dp_suction": combo.suction.dp_total_pa,
-            "min_sc": combo.liquid.min_margin_k, "velocity": combo.suction.max_velocity_m_s}[metric]
+            "min_sc": combo.liquid.dp_share if combo.liquid.two_phase else combo.liquid.min_margin_k,
+            "velocity": combo.suction.max_velocity_m_s}[metric]
 
 
 def _shaded(result: StudyResult, rows: list[list[MatrixCell]], metric: str, oil_ref: float, stale: bool):
@@ -629,7 +672,7 @@ def _metric_text(combo: ValidCombination, metric: str, fmt: Fmt) -> str:
     if metric == "dp_suction":
         return fmt.pressure_difference(combo.suction.dp_total_pa)
     if metric == "min_sc":
-        return fmt.delta_t(combo.liquid.min_margin_k)
+        return thin_check(combo.liquid, fmt)[1]
     return fmt.velocity(combo.suction.max_velocity_m_s)
 
 
@@ -647,6 +690,8 @@ def _margin_text(key: str, cycle: PipedCycle, fmt: Fmt, conditions, combo) -> st
         kind, margin = "SH", conditions.superheat_k
     elif key in ("2", "3"):
         kind, margin = "SH", point.temperature_k - cycle.condensing_dew_temperature_k
+    elif key == "5" and conditions.metering == Metering.OUTDOOR:
+        kind, margin = "SC", conditions.subcooling_k
     elif key == "5" and combo is not None and combo.liquid.profile:
         kind, margin = "SC", combo.liquid.profile[-1].margin_k
     elif key == "1" and combo is not None and combo.suction.profile:
@@ -687,6 +732,42 @@ def fluid_label(fluid: str) -> str:
     return f"{fluid}（混合冷媒・研究級）" if fluid in DESIGN_BLENDS else fluid
 
 
+SECTION_LABELS = {"horizontal": "水平段", "vertical": "垂直段", "riser": "上升段", "drop": "下降段"}
+
+
+def route_text(conditions, fmt: Fmt) -> str:
+    """管路路徑的一句話：總長、垂直長度與室內機位置；多段路徑改列段數與淨高差。"""
+    length = fmt.length(conditions.total_length_m)
+    if not conditions.route:
+        return f"L {length}、垂直 {fmt.length(conditions.vertical_length_m)}（{position_label(conditions.indoor_position)}）"
+    net = conditions.net_height_m
+    return f"L {length}、{len(conditions.route)} 段管路、淨高差 {'+' if net >= 0 else '−'}{fmt.length(abs(net))}"
+
+
+def route_short(conditions, fmt: Fmt) -> str:
+    """狀態列用的管路簡稱。"""
+    if conditions.route:
+        return route_text(conditions, fmt).replace("、", "・")
+    where = "室內機在上" if conditions.indoor_position == IndoorPosition.ABOVE else "室內機在下"
+    return f"L {fmt.length(conditions.total_length_m)}・垂直 {fmt.length(conditions.vertical_length_m)} {where}"
+
+
+def share_change(line: LineSolution, reference: LineSolution) -> str:
+    """兩條細管占可用壓差的差（百分點）。"""
+    return f"{(line.dp_share - reference.dp_share) * 100:+.1f} 個百分點"
+
+
+def profile_ranges(line: LineSolution) -> list[tuple[str, float, float]]:
+    """沿程連續區段：(區段, 起點 m, 終點 m)。"""
+    ranges: list[tuple[str, float, float]] = []
+    for before, here in zip(line.profile, line.profile[1:], strict=False):
+        if ranges and ranges[-1][0] == here.section:
+            ranges[-1] = (here.section, ranges[-1][1], here.position_m)
+        else:
+            ranges.append((here.section, before.position_m, here.position_m))
+    return ranges
+
+
 def conditions_summary(conditions, liquid_id: str | None, suction_id: str | None, fmt: Fmt) -> str:
     """結果對應工況的一行摘要（狀態列用；與目前表單無關）。
 
@@ -698,9 +779,8 @@ def conditions_summary(conditions, liquid_id: str | None, suction_id: str | None
 
 回傳：
     摘要文字。"""
-    position = position_label(conditions.indoor_position)
-    pipes = "" if liquid_id is None else f"；液管 {size_label(liquid_id)}／吸氣管 {size_label(suction_id)}"
-    return (f"L {fmt.length(conditions.total_length_m)}、垂直 {fmt.length(conditions.vertical_length_m)}（{position}）、"
+    pipes = "" if liquid_id is None else f"；{thin_name(conditions)} {size_label(liquid_id)}／吸氣管 {size_label(suction_id)}"
+    return (f"{metering_label(conditions)}、{route_text(conditions, fmt)}、"
             f"SC {fmt.delta_t(conditions.subcooling_k)}、SH {fmt.delta_t(conditions.superheat_k)}{pipes}")
 
 
@@ -717,6 +797,7 @@ def pressure_budget_rows(line: LineSolution, fmt: Fmt) -> list[list[str]]:
         ["直管摩擦", fmt.pressure_difference(line.dp_friction_pa, 2)],
         ["彎頭等效長度", fmt.pressure_difference(line.dp_elbows_pa, 2)],
         ["靜壓（正＝壓力下降；負＝壓力回升）", fmt.pressure_difference(line.dp_elevation_pa, 2)],
+        *([["加速（汽化使流速增加）", fmt.pressure_difference(line.dp_acceleration_pa, 2)]] if line.two_phase else []),
         ["總壓降", fmt.pressure_difference(line.dp_total_pa, 2)],
     ]
 
@@ -807,7 +888,7 @@ def position_label(position: IndoorPosition) -> str:
 
 回傳：
     中文名稱。"""
-    return "室內機在上（液管上升、吸氣管下降）" if position == IndoorPosition.ABOVE else "室內機在下（吸氣管上升）"
+    return "室內機在上（細管上升、吸氣管下降）" if position == IndoorPosition.ABOVE else "室內機在下（吸氣管上升）"
 
 
 @dataclass(frozen=True)
@@ -819,7 +900,7 @@ class WaterfallBar:
     start: float
     end: float
     value_text: str
-    kind: str  # friction / elbow / static / total
+    kind: str  # friction / elbow / static / acceleration / total
 
 
 def pressure_waterfall(line: LineSolution, fmt: Fmt) -> list[WaterfallBar]:
@@ -833,6 +914,8 @@ def pressure_waterfall(line: LineSolution, fmt: Fmt) -> list[WaterfallBar]:
     四條 WaterfallBar；位置已依整體最小與最大值換算成 0～1。"""
     parts = [("直管摩擦", "", "friction", line.dp_friction_pa), ("彎頭等效長度", "", "elbow", line.dp_elbows_pa),
              ("靜壓", "正＝壓力下降；負＝回升", "static", line.dp_elevation_pa)]
+    if line.two_phase:
+        parts.append(("加速", "汽化使流速增加", "acceleration", line.dp_acceleration_pa))
     spans, running = [], 0.0
     for _label, _note, _kind, value in parts:
         spans.append((running, running + value))
@@ -845,7 +928,7 @@ def pressure_waterfall(line: LineSolution, fmt: Fmt) -> list[WaterfallBar]:
     for (label, note, kind, value), (a, b) in zip(parts, spans):
         bars.append(WaterfallBar(label, note, (min(a, b) - low) / scale, (max(a, b) - low) / scale,
                                  fmt.pressure_difference(value, 2), kind))
-    bars.append(WaterfallBar("總壓降", "", (spans[3][0] - low) / scale, (spans[3][1] - low) / scale,
+    bars.append(WaterfallBar("總壓降", "", (spans[-1][0] - low) / scale, (spans[-1][1] - low) / scale,
                              fmt.pressure_difference(line.dp_total_pa, 2), "total"))
     return bars
 

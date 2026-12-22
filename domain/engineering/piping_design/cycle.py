@@ -199,7 +199,7 @@ def solve_baseline(model: FluidModel, conditions: StudyConditions, boundary: Bou
 
 回傳：
     Baseline。"""
-    flat = replace(conditions, total_length_m=max(conditions.total_length_m, 1.0), vertical_length_m=0.0)
+    flat = replace(conditions, total_length_m=max(conditions.total_length_m, 1.0), vertical_length_m=0.0, route=())
     boundary = solve_boundary(model, flat) if boundary is None or boundary.net_height_m != 0 else boundary
     cycle = complete_cycle(
         model, conditions, boundary,

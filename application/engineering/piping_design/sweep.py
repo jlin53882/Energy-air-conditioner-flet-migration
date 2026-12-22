@@ -18,13 +18,13 @@ from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
 from domain.engineering.piping_design.common import LIQUID_ROLE, SUCTION_ROLE, PipingDesignInputError
 from domain.engineering.piping_design.cycle import solve_baseline, solve_boundary
-from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
+from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions, with_route
 from domain.engineering.piping_design.properties import FluidModel, PipingPropertyProvider
 from domain.engineering.piping_design.results import MAX_SUCTION_DT_K, ValidCombination, design_issues, design_notices
 from domain.engineering.piping_design.study import combine, saturation_drop, solve_line
 
 from .plain import plain_number
-from .presentation import STATUS_LABELS, Fmt, failure_message, oil_assessment_at, size_label, status_of
+from .presentation import STATUS_LABELS, Fmt, failure_message, oil_assessment_at, size_label, status_of, thin_name
 
 MODES = {
     "diameter": "管徑", "capacity": "能力", "length": "總長", "vertical": "垂直比例", "subcooling": "出口 SC",
@@ -58,6 +58,8 @@ class SweepRequest:
     PipingDesignInputError：範圍、步距、點數或端點不合理時。"""
         if self.mode == "diameter":
             return []
+        if self.mode == "vertical" and self.base.route:
+            raise PipingDesignInputError("多段管路沒有單一的垂直比例，不能掃描；請改掃總長、能力或管徑")
         for name, value in (("起點", self.start), ("終點", self.stop), ("步距", self.step)):
             if not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise PipingDesignInputError(f"{name}請輸入有限數值")
@@ -135,6 +137,8 @@ class SweepPoint:
     delta_power_w: float | None = None
     design_status: str = "無法判定"
     design_notice: str = ""
+    thin_dp_share: float | None = None
+    """室外節流細管占可用壓差的比例；室內節流為 None（改看最低過冷度）。"""
     """只提醒、不影響是否符合條件的項目。"""
 
 
@@ -152,6 +156,9 @@ def _point_conditions(request: SweepRequest, value: float) -> StudyConditions:
     base = request.base
     if request.mode == "capacity":
         return replace(base, capacity_w=value * 1000)
+    if request.mode == "length" and base.route:  # 各段長度與高差等比例縮放，彎頭與零件不變
+        scale = value / base.total_length_m
+        return with_route(base, tuple(replace(s, length_m=s.length_m * scale, dz_m=s.dz_m * scale) for s in base.route))
     if request.mode == "length":
         return replace(base, total_length_m=value, vertical_length_m=value * base.vertical_ratio)
     if request.mode == "vertical":
@@ -183,7 +190,7 @@ def _solve_point(provider: PipingPropertyProvider, request: SweepRequest, index:
     oil, item = oil_assessment_at(combo, request.oil_reference_m_s)
     applicable = bool(oil is not None and oil.applicable and item is not None)
     limit = saturation_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0, MAX_SUCTION_DT_K)
-    named = (("液管", liquid), ("吸氣管", suction))
+    named = ((thin_name(conditions), liquid), ("吸氣管", suction))
     issues = [name + issue for name, line in named for issue in design_issues(line, limit)]
     notices = [name + notice for name, line in named for notice in design_notices(line)]
     return SweepPoint(
@@ -197,7 +204,9 @@ def _solve_point(provider: PipingPropertyProvider, request: SweepRequest, index:
         liquid_dp_elevation_pa=combo.liquid.dp_elevation_pa, liquid_dp_total_pa=combo.liquid.dp_total_pa,
         suction_dp_friction_pa=combo.suction.dp_friction_with_elbows_pa,
         suction_dp_elevation_pa=combo.suction.dp_elevation_pa, suction_dp_total_pa=combo.suction.dp_total_pa,
-        min_subcooling_k=combo.liquid.min_margin_k, min_subcooling_position_m=combo.liquid.min_margin_position_m,
+        min_subcooling_k=None if combo.liquid.two_phase else combo.liquid.min_margin_k,
+        min_subcooling_position_m=None if combo.liquid.two_phase else combo.liquid.min_margin_position_m,
+        thin_dp_share=combo.liquid.dp_share,
         suction_max_velocity_m_s=combo.suction.max_velocity_m_s, oil_applicable=applicable,
         riser_min_velocity_m_s=oil.min_riser_velocity_m_s if applicable else None,
         oil_min_flow_kg_s=item.minimum_mass_flow_kg_s if applicable else None,
@@ -350,7 +359,8 @@ def sweep_rows(result: SweepResult, fmt: Fmt) -> list[list[str]]:
         rows.append([
             axis_label(result, p, fmt), "可計算", "", fmt.number(p.cop, 4), fmt.percent(p.delta_cop_percent),
             fmt.pressure_difference(p.liquid_dp_total_pa, 2), fmt.pressure_difference(p.suction_dp_total_pa, 2),
-            f"{fmt.delta_t(p.min_subcooling_k)} @ {fmt.length(p.min_subcooling_position_m)}", oil,
+            f"{fmt.delta_t(p.min_subcooling_k)} @ {fmt.length(p.min_subcooling_position_m)}" if p.thin_dp_share is None
+            else f"{p.thin_dp_share * 100:.1f}%", oil,
         ])
     return rows
 

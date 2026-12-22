@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION
@@ -16,7 +16,7 @@ from domain.engineering.piping_design.inputs import PipeSelection, StudyConditio
 from domain.engineering.piping_design.results import Baseline, ValidCombination
 
 from .plain import plain_number
-from .presentation import DASH, Fmt, conditions_summary, failure_message, oil_assessment_at, size_label
+from .presentation import DASH, Fmt, conditions_summary, failure_message, oil_assessment_at, size_label, thin_name
 from .session import Freshness, PipingDesignSession
 
 
@@ -78,6 +78,8 @@ def differing_conditions(a: CaseSlot, b: CaseSlot) -> list[str]:
 回傳：
     欄位名稱清單。"""
     names = [f.name for f in fields(StudyConditions) if getattr(a.conditions, f.name) != getattr(b.conditions, f.name)]
+    if "route" in names:  # 總長、高差、彎頭數與位置由路徑推得，不算另外的變因
+        names = [n for n in names if n not in ("total_length_m", "vertical_length_m", "elbows_per_line", "indoor_position")]
     if a.kind == "current" and b.kind == "current":
         if a.selection.liquid_size_id != b.selection.liquid_size_id:
             names.append("liquid_size_id")
@@ -102,7 +104,8 @@ def _metrics(slot: CaseSlot, ref: float) -> dict[str, float | None]:
         "dp_liquid_friction": c.liquid.dp_friction_with_elbows_pa, "dp_liquid_elev": c.liquid.dp_elevation_pa,
         "dp_liquid": c.liquid.dp_total_pa, "dp_suction_friction": c.suction.dp_friction_with_elbows_pa,
         "dp_suction_elev": c.suction.dp_elevation_pa, "dp_suction": c.suction.dp_total_pa,
-        "min_sc": c.liquid.min_margin_k, "velocity": c.suction.max_velocity_m_s,
+        "min_sc": None if c.liquid.two_phase else c.liquid.min_margin_k,
+        "thin_share": None if c.liquid.dp_share is None else c.liquid.dp_share * 100.0, "velocity": c.suction.max_velocity_m_s,
         "riser_vmin": oil.min_riser_velocity_m_s if applicable else None,
         "oil_flow": item.minimum_mass_flow_kg_s if applicable else None,
         "oil_ratio": item.demand_ratio * 100.0 if applicable else None,
@@ -119,10 +122,24 @@ ROWS = (
     ("dp_suction_friction", "吸氣管 摩擦＋彎頭", "pressure_difference", "signed"),
     ("dp_suction_elev", "吸氣管 靜壓（帶號）", "pressure_difference", "signed"),
     ("dp_suction", "吸氣管 總壓差", "pressure_difference", "signed"),
-    ("min_sc", "液管最低過冷度", "delta_t", "x"), ("velocity", "吸氣管最大流速", "velocity", "x"),
+    ("min_sc", "液管最低過冷度", "delta_t", "x"),
+    ("thin_share", "細管占可用壓差（差以 pp 表示）", "percent_points", "pp"), ("velocity", "吸氣管最大流速", "velocity", "x"),
     ("riser_vmin", "上升段最低流速", "velocity", "x"), ("oil_flow", "回油最低質量流率需求", "mass_flow", "x"),
     ("oil_ratio", "回油需求比例（差以 pp 表示）", "percent_points", "pp"),
 )
+
+
+def _rows(ma: dict, mb: dict):
+    """適用的列：過冷度與細管占比依膨脹閥位置擇一，兩案都沒有細管占比時不列，反之亦然。"""
+    share = any(m.get("thin_share") is not None for m in (ma, mb))
+    margin = any(m.get("min_sc") is not None for m in (ma, mb)) or not share
+    return [row for row in ROWS if (row[0] != "thin_share" or share) and (row[0] != "min_sc" or margin)]
+
+
+def _thin(a: CaseSlot | None, b: CaseSlot | None) -> str:
+    """兩案較細那條管的共同名稱。"""
+    names = {thin_name(slot.conditions) for slot in (a, b) if slot is not None} or {"液管"}
+    return names.pop() if len(names) == 1 else "液管／細管"
 
 
 def _show(value: float | None, fn: str, fmt: Fmt) -> str:
@@ -151,7 +168,7 @@ def compare_rows(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: floa
     ma = _metrics(a, oil_ref) if a is not None else {}
     mb = _metrics(b, oil_ref) if b is not None else {}
     rows = []
-    for key, label, fn, kind in ROWS:
+    for key, label, fn, kind in _rows(ma, mb):
         va, vb = ma.get(key), mb.get(key)
         delta = rel = DASH
         if va is not None and vb is not None:
@@ -164,7 +181,7 @@ def compare_rows(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: floa
                     rel = f"{diff / va * 100.0:+.2f}%"
                 elif va != 0:
                     rel = f"{diff / abs(va) * 100.0:+.2f}%"
-        rows.append([label, _cell(va, key, ma, fn, fmt), _cell(vb, key, mb, fn, fmt), delta, rel])
+        rows.append([label if key == "min_sc" else label.replace("液管", _thin(a, b)), _cell(va, key, ma, fn, fmt), _cell(vb, key, mb, fn, fmt), delta, rel])
     return rows
 
 
@@ -195,7 +212,7 @@ def slot_lines(slot: CaseSlot | None, fmt: Fmt) -> list[str]:
         return ["尚未保存"]
     kind = "無管路基準" if slot.kind == "baseline" else "含管路的目前結果"
     pipes = "—" if slot.kind == "baseline" else (
-        f"液管 {size_label(slot.selection.liquid_size_id)}／吸氣管 {size_label(slot.selection.suction_size_id)}")
+        f"{thin_name(slot.conditions)} {size_label(slot.selection.liquid_size_id)}／吸氣管 {size_label(slot.selection.suction_size_id)}")
     lines = [f"類型：{kind}", conditions_summary(slot.conditions, None, None, fmt), f"管徑：{pipes}",
              f"版本：{slot.model_version}／{slot.catalog_version}／指紋 {slot.fingerprint[:8]}"]
     if slot.reason:
@@ -209,7 +226,8 @@ CONDITION_LABELS = {
     "superheat_k": "過熱度", "capacity_w": "製冷量", "evaporating_temperature_k": "蒸發溫度",
     "condensing_temperature_k": "冷凝溫度", "isentropic_efficiency": "等熵效率", "segments": "分段數",
     "roughness_m": "粗糙度", "elbows_per_line": "彎頭數", "elbow_le_over_d": "彎頭 Le/D", "fluid": "冷媒",
-    "reference_state": "基準狀態", "oil_thresholds_m_s": "回油門檻",
+    "reference_state": "基準狀態", "oil_thresholds_m_s": "回油門檻", "metering": "膨脹閥位置",
+    "route": "管路路徑",
 }
 
 
@@ -250,7 +268,7 @@ def compare_chart_specs(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_re
 
 回傳：
     ChartSpec 清單。"""
-    from .comparison import ChartSeries, ChartSpec
+    from .comparison import ChartSeries, ChartSpec, thin_refs
 
     ma = _metrics(a, oil_ref) if a is not None else {}
     mb = _metrics(b, oil_ref) if b is not None else {}
@@ -265,9 +283,11 @@ def compare_chart_specs(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_re
     return [
         ChartSpec("ab_cop", "COP", "COP（無因次）", cats, (ChartSeries("COP", pair("cop")),), gaps, (), tag),
         ChartSpec("ab_dp", "總壓差（帶號）", f"壓差（{pu}）", cats, (
-            ChartSeries("液管", pair("dp_liquid", lambda v: fmt.pressure_difference_value(v)[0])),
+            ChartSeries(_thin(a, b), pair("dp_liquid", lambda v: fmt.pressure_difference_value(v)[0])),
             ChartSeries("吸氣管", pair("dp_suction", lambda v: fmt.pressure_difference_value(v)[0]))), gaps,
             (("0", 0.0),), tag, zero_based=False, signed=True),
+        ChartSpec("ab_sc", "細管占可用壓差", "占比（%）", cats, (ChartSeries("占比", pair("thin_share")),), gaps,
+                  thin_refs(), tag) if any(m.get("thin_share") is not None for m in (ma, mb)) else
         ChartSpec("ab_sc", "液管最低過冷度", f"最低 SC（{fmt.delta_t_value(0.0)[1]}）", cats,
                   (ChartSeries("最低 SC", pair("min_sc", lambda v: fmt.delta_t_value(v)[0])),), gaps,
                   (("SC = 0", 0.0),), tag, signed=True),
@@ -280,7 +300,7 @@ def compare_chart_specs(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_re
 # ----- 畫面用的分組比較表與長條資料（純排版資料；數值與上面的 compare_rows 同源）-----
 ROW_GROUPS = {
     "cop": "性能", "capacity": "性能", "power": "性能", "flow": "性能",
-    "dp_liquid_friction": "液管", "dp_liquid_elev": "液管", "dp_liquid": "液管", "min_sc": "液管",
+    "dp_liquid_friction": "液管", "dp_liquid_elev": "液管", "dp_liquid": "液管", "min_sc": "液管", "thin_share": "液管",
     "dp_suction_friction": "吸氣管", "dp_suction_elev": "吸氣管", "dp_suction": "吸氣管", "velocity": "吸氣管",
     "riser_vmin": "回油", "oil_flow": "回油", "oil_ratio": "回油",
 }
@@ -305,13 +325,14 @@ def compare_table(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: flo
     ma = _metrics(a, oil_ref) if a is not None else {}
     mb = _metrics(b, oil_ref) if b is not None else {}
     out = []
-    for (key, label, _fn, kind), row in zip(ROWS, compare_rows(a, b, fmt, oil_ref)):
+    for (key, label, _fn, kind), row in zip(_rows(ma, mb), compare_rows(a, b, fmt, oil_ref), strict=True):
         va, vb = ma.get(key), mb.get(key)
         share = None
         if va is not None and vb is not None and va != 0 and kind != "pp":
             share = max(-1.0, min(1.0, (vb - va) / abs(va)))
-        out.append(CompareRow(ROW_GROUPS[key], label, row[1], row[2], row[3], row[4], share))
-    return sorted(out, key=lambda r: GROUP_ORDER.index(r.group))  # 穩定排序：同組項目維持原順序
+        out.append(CompareRow(ROW_GROUPS[key], row[0], row[1], row[2], row[3], row[4], share))
+    ordered = sorted(out, key=lambda r: GROUP_ORDER.index(r.group))  # 穩定排序：同組項目維持原順序
+    return [replace(r, group=_thin(a, b)) if r.group == "液管" else r for r in ordered]
 
 
 def differing_pipes(a: CaseSlot | None, b: CaseSlot | None) -> tuple[bool, bool]:
@@ -358,9 +379,11 @@ def compare_bars(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: floa
     if "dp_liquid" in ma and "dp_liquid" in mb:
         top = max(abs(m[k]) for m in (ma, mb) for k in ("dp_liquid", "dp_suction")) or 1.0
         for name, m in (("A", ma), ("B", mb)):
-            dp.append(BarEntry(f"{name} 液管", _show(m["dp_liquid"], "pressure_difference", fmt), abs(m["dp_liquid"]) / top))
+            dp.append(BarEntry(f"{name} {_thin(a, b)}", _show(m["dp_liquid"], "pressure_difference", fmt), abs(m["dp_liquid"]) / top))
             dp.append(BarEntry(f"{name} 吸氣管", _show(m["dp_suction"], "pressure_difference", fmt), abs(m["dp_suction"]) / top))
     return [group("COP", "cop", "number", "其中一案沒有 COP。"),
             BarGroup("總壓差（帶號）", tuple(dp), "" if dp else "無管路基準沒有管路壓降。"),
+            group("細管占可用壓差", "thin_share", "percent_points", "其中一案沒有兩相細管，無法並列。")
+            if any(m.get("thin_share") is not None for m in (ma, mb)) else
             group("液管最低過冷度", "min_sc", "delta_t", "無管路基準沒有液管。"),
             group("回油需求比例", "oil_ratio", "percent_points", oil_note)]

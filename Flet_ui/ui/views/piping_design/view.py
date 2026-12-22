@@ -13,8 +13,9 @@ import logging
 import flet as ft
 
 from application.engineering.piping_design.cases import has_unsaved_changes
-from application.engineering.piping_design.presentation import Fmt, UnitSystem, size_label, to_unit_system
-from domain.engineering.piping_design.common import IndoorPosition
+from application.engineering.piping_design.presentation import (
+    Fmt, UnitSystem, fluid_label, metering_label, route_short, size_label, thin_name, to_unit_system,
+)
 from application.engineering.piping_design.session import Freshness, JobState, PipingDesignSession
 from domain.engineering.piping_design.common import PipingDesignInputError
 
@@ -39,7 +40,6 @@ _LOG = logging.getLogger(__name__)
 FRESH_CHIP = {Freshness.NONE: ("", "尚無結果"), Freshness.FRESH: ("ok", "結果為最新"), Freshness.STALE: ("w", "輸入已變更・結果已過期")}
 JOB_TEXT = {JobState.IDLE: "", JobState.RUNNING: "計算中…", JobState.CANCELLING: "取消中…", JobState.FAILED: "上次計算失敗"}
 TAB_SIZE = 14
-POSITION_SHORT = {IndoorPosition.ABOVE: "室內機在上", IndoorPosition.BELOW: "室內機在下"}
 SIDEBAR_AND_PAD = 256 + 2 * 24
 
 
@@ -74,7 +74,8 @@ class PipingDesignView(ft.Column):
                               horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
         self.progress = ft.ProgressBar(visible=False, color=C.pr, bgcolor=C.bd, height=3)
         self.header = ft.Container()
-        self.controls = [self.header, self.progress, self.status_line, self.tab_row,
+        self.system_row = ft.Container(padding=ft.Padding.only(bottom=4))
+        self.controls = [self.header, self.progress, self.status_line, self.system_row, self.tab_row,
                          ft.Container(self.body, expand=True, padding=ft.Padding.only(top=ds.VIEW_GAP))]
         self.show_terms = False
         self._build()
@@ -216,6 +217,13 @@ class PipingDesignView(ft.Column):
                                     button("儲存", lambda _e: self.perform_save(), kbd="Ctrl S")], spacing=8,
                                    vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=ft.Padding.only(bottom=4))
 
+    def _system(self) -> ft.Control:
+        """系統總覽：目前研究的配置（要更改請到「冷凍循環模型」）。"""
+        c = self.session.conditions
+        items = (("系統", "一對一"), ("模式", "冷房"), ("膨脹閥", metering_label(c)), ("冷媒", fluid_label(c.fluid)))
+        return ft.Row([part for name, value in items for part in (txt(name, 12, C.mu), txt(value, 13, C.ink, ft.FontWeight.W_500))],
+                      spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
     def _tabs(self) -> ft.Control:
         cells = []
         for index, key in enumerate(TAB_KEYS):
@@ -245,8 +253,7 @@ class PipingDesignView(ft.Column):
         result = self.session.result
         if result is not None:
             c, sel = result.conditions, self.session.selection
-            parts.append(chip(trim_number(f"結果對應：{c.fluid}・L {fmt.length(c.total_length_m)}・垂直 {fmt.length(c.vertical_length_m)} "
-                              f"{POSITION_SHORT[c.indoor_position]}・液管 {compact_size(size_label(sel.liquid_size_id))}／"
+            parts.append(chip(trim_number(f"結果對應：{c.fluid}・{route_short(c, fmt)}・{thin_name(c)} {compact_size(size_label(sel.liquid_size_id))}／"
                               f"吸氣管 {compact_size(size_label(sel.suction_size_id))}・"
                               f"SC {fmt.delta_t(c.subcooling_k)}・SH {fmt.delta_t(c.superheat_k)}")))
         if JOB_TEXT[self.session.job_state]:
@@ -264,6 +271,7 @@ class PipingDesignView(ft.Column):
         busy = self.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
         self.status_line.content = self._status_row()
         self.progress.visible = busy
+        self.system_row.content = self._system()
         self.tab_row.content = self._tabs()
         self.header.content = self._header()
         try:

@@ -155,4 +155,5 @@ def test_r410a_7_1_kw_matches_rac_71nb(provider):
 def test_all_thin_pipes_over_the_limit_keep_a_reason(provider):
     result = solve_study(provider, replace(OUTDOOR, segments=20))
     assert all(isinstance(line, LineSolution) for line in result.liquid_lines.values())
-    assert choose_pipes(replace(result, thin_limit_pa=1.0), PipeSelection()).reason == "細管壓降超限"
+    tight = {size: replace(line, available_dp_pa=1.0) for size, line in result.liquid_lines.items()}
+    assert choose_pipes(replace(result, liquid_lines=tight), PipeSelection()).reason == "細管壓降超限"

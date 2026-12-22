@@ -99,6 +99,8 @@ class LineSolution:
     two_phase: bool = False
     """室外節流時的細管：過冷度沒有意義（裕度欄位固定為 0）。"""
     dp_acceleration_pa: float = 0.0
+    available_dp_pa: float | None = None
+    """兩相細管與膨脹閥共用的壓差 P_c − P_e；其他管路為 None。"""
 
     @property
     def dp_total_pa(self) -> float:
@@ -107,6 +109,11 @@ class LineSolution:
 回傳：
     摩擦＋彎頭＋靜壓＋加速（只有兩相細管），單位 Pa。"""
         return self.dp_friction_pa + self.dp_elbows_pa + self.dp_elevation_pa + self.dp_acceleration_pa
+
+    @property
+    def dp_share(self) -> float | None:
+        """細管總壓降占可用壓差的比例；其餘是膨脹閥的壓差。非兩相細管為 None。"""
+        return self.dp_total_pa / self.available_dp_pa if self.available_dp_pa else None
 
     @property
     def dp_friction_with_elbows_pa(self) -> float:
@@ -130,6 +137,8 @@ class LineEvent:
     margin_k: float | None
     message: str
     partial_profile: tuple[ProfileSample, ...] = field(default=(), repr=False)
+    two_phase: bool = False
+    """是否為室外節流的兩相細管。"""
 
 
 @dataclass(frozen=True)
@@ -282,19 +291,12 @@ def design_issues(line: LineSolution, limit_pa: float | None) -> tuple[str, ...]
     室外節流的兩相細管看總壓降是否超過上限，因為它占用膨脹閥的可用壓差。
     吸氣管看摩擦（含彎頭、不含高差）是否超過上限。"""
     if line.two_phase:
-        if limit_pa is None:
-            return ("無法判定",)
-        return ("壓降超限",) if line.dp_total_pa > limit_pa else ()
+        return ("壓降超限",) if line.dp_share is None or line.dp_share > MAX_THIN_DP_SHARE else ()
     if line.role == "liquid":
         return ("過冷裕量不足",) if line.min_margin_k <= MIN_SC_K else ()
     if limit_pa is None:
         return ("無法判定",)
     return ("壓降超限",) if line.dp_friction_with_elbows_pa > limit_pa else ()
-
-
-def thin_limit(boundary: Boundary) -> float:
-    """室外節流細管的總壓降上限，單位 Pa。"""
-    return MAX_THIN_DP_SHARE * (boundary.condensing_pressure_pa - boundary.evaporating_pressure_pa)
 
 
 LOW_SC_NOTICE = "過冷低於參考值"

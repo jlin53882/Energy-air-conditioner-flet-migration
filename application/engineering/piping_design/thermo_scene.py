@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from .component_detail import COMPONENT_IO, ORDER
+from .component_detail import component_io, component_order
 from .diagrams import CycleDiagram, DiagramPath, DiagramPoint, Dome
 from .scene import Dot, Label, Point, Poly, Scene, arrow, decimals, nice_ticks
 
 PATH_PREFIX = {"compressor": "壓縮機", "condenser": "冷凝器", "liquid": "液管", "valve": "膨脹閥", "evaporator": "蒸發器",
                "suction": "吸氣管"}
-OFF_PH = {"1": (14, 20), "2": (10, -10), "4": (-23, -14), "5": (14, 22), "6": (-34, 18), "8": (-18, -16)}
-OFF_TS = {"1": (14, 18), "2": (10, -8), "4": (-22, -12), "5": (-22, 18), "6": (-34, 16), "8": (-20, -14)}
+OFF_PH = {"1": (14, 20), "2": (10, -10), "4": (-23, -14), "5": (14, 22), "6": (-34, 18), "7": (8, 22), "8": (-18, -16)}
+OFF_TS = {"1": (14, 18), "2": (10, -8), "4": (-22, -12), "5": (-22, 18), "6": (-34, 16), "7": (8, 20), "8": (-20, -14)}
 ZOOMABLE = ("liquid", "suction")
 
 
@@ -22,7 +22,8 @@ def _xy(point: DiagramPoint, ph: bool) -> tuple[float, float]:
 
 
 def _path_of(diagram: CycleDiagram, key: str) -> DiagramPath | None:
-    return next((p for p in diagram.paths if p.name.startswith(PATH_PREFIX[key])), None)
+    prefix = "細管" if key == "liquid" and diagram.outdoor else PATH_PREFIX[key]
+    return next((p for p in diagram.paths if p.name.startswith(prefix)), None)
 
 
 def _label_point(diagram: CycleDiagram, name: str) -> DiagramPoint | None:
@@ -97,7 +98,7 @@ def _zoom_box(component: str, current: CycleDiagram, baseline: CycleDiagram, ph:
     if path:
         pts += [_xy(p, ph) for p in path.points]
     for diagram in (current, baseline):
-        for name in COMPONENT_IO[component][1:3]:
+        for name in component_io(diagram.outdoor)[component][1:3]:
             point = _label_point(diagram, name)
             if point:
                 pts.append(_xy(point, ph))
@@ -249,9 +250,9 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
         if crit is not None:
             clip.append(Dot(*scr(crit), 3, "mu"))
             clip.append(Label(scr(crit)[0] + 7, scr(crit)[1] - 7, "臨界點", 11, "mu", mono=False))
-    want = set(point.split(",")) if point else {COMPONENT_IO[component][1], COMPONENT_IO[component][2]}
+    want = set(point.split(",")) if point else set(component_io(current.outdoor)[component][1:3])
     arrows: list = []
-    for key in ORDER:
+    for key in component_order(current.outdoor):
         path = _path_of(current, key)
         if path is None or len(path.points) < 2:
             continue
@@ -275,7 +276,7 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
     clip.extend(arrows)
     if with_baseline:
         seq: list[tuple[float, float]] = []
-        for key in ("compressor", "condenser", "liquid", "valve", "evaporator", "suction"):
+        for key in component_order(baseline.outdoor):
             path = _path_of(baseline, key)
             if path:
                 seq += [scr(p) for p in path.points]
@@ -292,7 +293,7 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
             over.append(Label(m["l"] + 6, y - 6, iso_text[i], 11.5, "ink2", mono=False, halo="sf"))
         else:
             over.append(Label(w - m["r"] - 6, y + 15, iso_text[i], 11.5, "ink2", mono=False, anchor="end", halo="sf"))
-    if zoom and component == "liquid" and dome.liquid:
+    if zoom and component == "liquid" and dome.liquid and not current.outdoor:
         pts = [_label_point(current, "4"), _label_point(current, "5")]
         vals = sorted(_sat_liquid(dome, _xy(q, ph)[1], ph) for q in pts if q)
         if vals and vals[0] > x1 and pw > 275:
@@ -322,8 +323,12 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
 
 
 def baseline_gap(current: CycleDiagram, baseline: CycleDiagram) -> tuple[float, float, float, float, float, float]:
-    """無管路基準與目前案例在吸氣、液管出口壓力的差：(蒸發基準, 吸氣 P1, 冷凝基準, 液管出口 P5, 最小差%, 最大差%)，壓力單位 Pa。"""
+    """無管路基準與目前案例在吸氣、液管出口壓力的差：(蒸發基準, 吸氣 P1, 冷凝基準, 液管出口 P5, 最小差%, 最大差%)，壓力單位 Pa。
+
+    室外節流時第三、四項改為蒸發基準與膨脹閥出口 P6。"""
     p = {name: pt.p for name, pt in current.labelled}
     pe, pc = baseline.evaporating[1], baseline.condensing[1]
+    if current.outdoor:  # 細管在低壓側：比較閥出口 P6 與蒸發壓力
+        pc, p["5"] = pe, p["6"]
     gaps = sorted(abs(a - b) / b * 100 for a, b in ((p["1"], pe), (p["5"], pc)))
     return pe, p["1"], pc, p["5"], gaps[0], gaps[1]

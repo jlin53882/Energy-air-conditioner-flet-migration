@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass, replace
 
 from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
-from domain.engineering.piping_design.inputs import StudyConditions
+from domain.engineering.piping_design.inputs import RouteSegment, StudyConditions, with_route
 from domain.units import engineering_units as eu
 
 from .plain import plain_number
@@ -95,7 +95,7 @@ def _base_si(key: str, c: StudyConditions) -> float:
 
 
 def parse_form(values: dict[str, str], system: UnitSystem, base: StudyConditions, position: IndoorPosition,
-               dirty: frozenset[str] | None = None) -> tuple[StudyConditions | None, dict[str, str]]:
+               dirty: frozenset[str] | None = None, route: tuple[RouteSegment, ...] = ()) -> tuple[StudyConditions | None, dict[str, str]]:
     """表單文字 → 條件；有任何錯誤時回傳 (None, 逐欄錯誤)。
 
 參數：
@@ -105,6 +105,7 @@ def parse_form(values: dict[str, str], system: UnitSystem, base: StudyConditions
     position: 室內機位置。
     dirty: 使用者實際編輯過的欄位；其餘欄位直接沿用 ``base`` 的 SI 值（避免 IP 顯示取捨造成數值漂移、
         讓結果無端過期）。None 表示全部欄位都解析。
+    route: 多段路徑；有值時取代總長、垂直長度與室內機位置。
 
 回傳：
     (條件或 None, 欄位錯誤)。"""
@@ -128,11 +129,12 @@ def parse_form(values: dict[str, str], system: UnitSystem, base: StudyConditions
     if errors:
         return None, errors
     candidate = replace(
-        base, capacity_w=numbers["capacity"], evaporating_temperature_k=numbers["te"],
+        with_route(base, ()), capacity_w=numbers["capacity"], evaporating_temperature_k=numbers["te"],
         condensing_temperature_k=numbers["tc"], superheat_k=numbers["sh"], subcooling_k=numbers["sc"],
         total_length_m=numbers["length"], vertical_length_m=numbers["vertical"], indoor_position=position,
     )
     try:
+        candidate = with_route(candidate, route)
         candidate.validate()
     except PipingDesignInputError as error:
         message = str(error)
@@ -142,6 +144,7 @@ def parse_form(values: dict[str, str], system: UnitSystem, base: StudyConditions
 
 
 _ERROR_FIELDS = {
+    "route": ("段",),
     "capacity": ("Qe",), "te": ("Te",), "tc": ("Tc",), "sh": ("SH",), "sc": ("SC",),
     "vertical": ("垂直",), "length": ("管長", "總長"),
 }
@@ -176,6 +179,80 @@ def _display_of_si(key: str, si_value: float, ip: bool) -> float:
     if key in ("sh", "sc"):
         return eu.delta_k_to_delta_f(si_value) if ip else si_value
     return eu.m_to_ft(si_value) if ip else si_value
+
+
+ROUTE_COLUMNS = (("length", "長度"), ("dz", "高差（往室內向上為正）"), ("elbows", "彎頭數"), ("loss_k", "其他零件 ΣK"))
+
+
+def route_rows(conditions: StudyConditions, system: UnitSystem) -> list[dict[str, str]]:
+    """把目前路徑轉成可編輯的列；兩段式展開成水平段與垂直段（彎頭依長度比例分配，取整數）。"""
+    parts = conditions.route
+    if not parts:
+        total, vertical = conditions.total_length_m, conditions.vertical_length_m
+        lengths = [(v, dz) for v, dz in ((total - vertical, 0.0), (vertical, conditions.net_height_m)) if v > 0]
+        first = round(conditions.elbows_per_line * lengths[0][0] / total)
+        turns = (first, conditions.elbows_per_line - first)
+        parts = tuple(RouteSegment(v, dz, n) for (v, dz), n in zip(lengths, turns, strict=False))
+    ip = system == UnitSystem.IP
+    return [{"length": plain_number(_display_of_si("length", p.length_m, ip), 6), "dz": plain_number(_display_of_si("length", p.dz_m, ip), 6),
+             "elbows": plain_number(p.elbows, 6), "loss_k": plain_number(p.loss_k, 6)} for p in parts]
+
+
+def convert_route_rows(rows: list[dict[str, str]], old: UnitSystem, new: UnitSystem) -> list[dict[str, str]]:
+    """切換單位時換算長度與高差；無法解析的文字原樣保留。"""
+    return [{key: (convert_value("length", text, old, new) or text) if key in ("length", "dz") else text for key, text in row.items()}
+            for row in rows]
+
+
+def parse_route(rows: list[dict[str, str]], system: UnitSystem) -> tuple[tuple[RouteSegment, ...], str]:
+    """路徑表文字 → (各段, 錯誤訊息)；有錯時各段為空。"""
+    ip = system == UnitSystem.IP
+    parts = []
+    if not rows:
+        return (), "多段管路至少要有 1 段"
+    for number, row in enumerate(rows, 1):
+        try:
+            values = {key: float(row[key]) for key, _label in ROUTE_COLUMNS}
+        except ValueError:
+            return (), f"第 {number} 段請輸入數值"
+        if not all(math.isfinite(v) for v in values.values()):
+            return (), f"第 {number} 段請輸入有限的數值"
+        parts.append(RouteSegment(_from_display("length", values["length"], ip), _from_display("length", values["dz"], ip),
+                                  values["elbows"], values["loss_k"]))
+    return tuple(parts), ""
+
+
+@dataclass(frozen=True)
+class RoutePreview:
+    """路徑草稿的預覽（SI）。"""
+
+    conditions: StudyConditions
+    points: list[tuple[float, float]]
+    """各段端點的 (水平投影累計, 高程)，由室外機起算。"""
+
+    def text(self, fmt) -> str:
+        """總長、淨高差、彎頭與零件合計。"""
+        c = self.conditions
+        net = c.net_height_m
+        return (f"總長 {fmt.length(c.total_length_m)}、淨高差 {'+' if net >= 0 else '−'}{fmt.length(abs(net))}、"
+                f"彎頭 {plain_number(c.elbows_per_line, 6)} 個、ΣK {plain_number(sum(s.loss_k for s in c.route), 6)}")
+
+
+def route_preview(rows: list[dict[str, str]], system: UnitSystem) -> RoutePreview | None:
+    """路徑表的預覽；文字無效或不合理時為 None。"""
+    route, error = parse_route(rows, system)
+    if error:
+        return None
+    conditions = with_route(StudyConditions(), route)
+    try:
+        conditions.validate()
+    except PipingDesignInputError:
+        return None
+    points = [(0.0, 0.0)]
+    for part in route:
+        x, z = points[-1]
+        points.append((x + math.sqrt(max(part.length_m**2 - part.dz_m**2, 0.0)), z + part.dz_m))
+    return RoutePreview(conditions, points)
 
 
 def geometry_preview(values: dict[str, str], system: UnitSystem, position: IndoorPosition) -> dict[str, float] | None:

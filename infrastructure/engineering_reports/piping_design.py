@@ -36,7 +36,7 @@ def write_matrix_csv(study: StudyResult, path: Path) -> Path:
     header = ["liquid_size", "suction_size", "status", "COP", "delta_COP_percent", "liquid_dp_Pa", "suction_dp_Pa",
               "liquid_min_subcooling_K", "suction_max_velocity_m_s", "reason",
               "liquid_friction_elbows_Pa", "suction_friction_elbows_Pa", "liquid_dt_K", "suction_dt_K",
-              "delta_power_W", "liquid_design", "suction_design", "liquid_notice", "suction_notice"]
+              "delta_power_W", "liquid_design", "suction_design", "liquid_notice", "suction_notice", "metering", "thin_dp_share"]
     with _open(path) as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(header)
@@ -46,7 +46,8 @@ def write_matrix_csv(study: StudyResult, path: Path) -> Path:
                 if isinstance(combo, ValidCombination):
                     writer.writerow([
                         liquid_id, suction_id, "valid", combo.cycle.performance.cop, combo.delta_cop_percent,
-                        combo.liquid.dp_total_pa, combo.suction.dp_total_pa, combo.liquid.min_margin_k,
+                        combo.liquid.dp_total_pa, combo.suction.dp_total_pa,
+                        "" if combo.liquid.two_phase else combo.liquid.min_margin_k,
                         combo.suction.max_velocity_m_s, "",
                         combo.liquid.dp_friction_with_elbows_pa, combo.suction.dp_friction_with_elbows_pa,
                         combo.liquid.profile[-1].friction_delta_t_k, combo.suction.profile[-1].friction_delta_t_k,
@@ -54,12 +55,13 @@ def write_matrix_csv(study: StudyResult, path: Path) -> Path:
                         "、".join(design_issues(combo.liquid, None)) or "符合條件",
                         "、".join(design_issues(combo.suction, study.suction_limit_pa)) or "符合條件",
                         "、".join(design_notices(combo.liquid)), "、".join(design_notices(combo.suction)),
+                        study.conditions.metering.value, combo.liquid.dp_share,
                     ])
                 else:
                     cause = combo.cause
                     reason = getattr(cause, "message", None) or getattr(cause, "reason", "")
                     writer.writerow([liquid_id, suction_id, getattr(getattr(cause, "code", None), "value", "invalid"),
-                                     "", "", "", "", "", "", reason, *([""] * 9)])
+                                     "", "", "", "", "", "", reason, *([""] * 9), study.conditions.metering.value, ""])
     return path
 
 
@@ -74,15 +76,17 @@ def write_profile_csv(line: LineSolution, path: Path) -> Path:
     輸出檔路徑。"""
     header = ["position_m", "elevation_m", "section", "pressure_Pa", "enthalpy_J_kg", "temperature_K",
               "saturation_temperature_K", "margin_K", "density_kg_m3", "viscosity_Pa_s", "velocity_m_s", "Re",
-              "darcy_f", "dp_straight_cum_Pa", "dp_elbows_cum_Pa", "dp_elevation_cum_Pa", "friction_delta_t_K", "dp_total_cum_Pa"]
+              "darcy_f", "dp_straight_cum_Pa", "dp_elbows_cum_Pa", "dp_elevation_cum_Pa", "friction_delta_t_K", "dp_total_cum_Pa", "quality",
+              "dp_acceleration_cum_Pa"]
     with _open(path) as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(header)
         for s in line.profile:
             writer.writerow([s.position_m, s.elevation_m, s.section, s.pressure_pa, s.enthalpy_j_kg, s.temperature_k,
-                             s.saturation_temperature_k, s.margin_k, s.density_kg_m3, s.viscosity_pa_s, s.velocity_m_s,
+                             s.saturation_temperature_k, "" if line.two_phase else s.margin_k, s.density_kg_m3, s.viscosity_pa_s, s.velocity_m_s,
                              s.reynolds, s.darcy_factor, s.dp_straight_cum_pa, s.dp_elbows_cum_pa, s.dp_elevation_cum_pa,
-                             s.friction_delta_t_k, s.dp_straight_cum_pa + s.dp_elbows_cum_pa + s.dp_elevation_cum_pa])
+                             s.friction_delta_t_k, s.dp_straight_cum_pa + s.dp_elbows_cum_pa + s.dp_elevation_cum_pa
+                             + s.dp_acceleration_cum_pa, s.quality, s.dp_acceleration_cum_pa])
     return path
 
 
@@ -125,8 +129,10 @@ def result_document(study: StudyResult, liquid_id: str, suction_id: str) -> dict
                 "design_issues": list(design_issues(line, limit)),
                 "inner_diameter_m": line.tube.inner_diameter_m, "dp_total_pa": line.dp_total_pa,
                 "dp_friction_pa": line.dp_friction_pa, "dp_elbows_pa": line.dp_elbows_pa,
-                "dp_elevation_pa": line.dp_elevation_pa, "min_margin_k": line.min_margin_k,
-                "min_margin_position_m": line.min_margin_position_m, "max_velocity_m_s": line.max_velocity_m_s,
+                "dp_elevation_pa": line.dp_elevation_pa, "min_margin_k": None if line.two_phase else line.min_margin_k,
+                "min_margin_position_m": None if line.two_phase else line.min_margin_position_m, "max_velocity_m_s": line.max_velocity_m_s,
+                "two_phase": line.two_phase, "dp_acceleration_pa": line.dp_acceleration_pa, "dp_share": line.dp_share,
+                "outlet_quality": line.profile[-1].quality,
             }
     else:
         cause = combo.cause
@@ -206,7 +212,7 @@ SWEEP_COLUMNS = (
     "liquid_dp_total_Pa", "suction_dp_friction_elbows_Pa", "suction_dp_elevation_Pa", "suction_dp_total_Pa",
     "liquid_min_subcooling_K", "liquid_min_subcooling_position_m", "suction_max_velocity_m_s", "oil_applicable",
     "riser_min_velocity_m_s", "oil_reference_m_s", "oil_min_mass_flow_kg_s", "oil_demand_ratio", "oil_reference_met",
-    "liquid_dt_K", "suction_dt_K", "delta_power_W", "design_status", "design_notice",
+    "liquid_dt_K", "suction_dt_K", "delta_power_W", "design_status", "design_notice", "thin_dp_share",
 )
 
 
@@ -242,7 +248,7 @@ def write_sweep_csv(result: Any, path: Path) -> Path:
                 "N/A" if p.oil_applicable is None else ("yes" if p.oil_applicable else "N/A_no_riser"),
                 cell(p.riser_min_velocity_m_s), request.oil_reference_m_s, cell(p.oil_min_flow_kg_s), cell(p.oil_ratio),
                 "" if p.oil_met is None else ("yes" if p.oil_met else "no"),
-                cell(p.liquid_dt_k), cell(p.suction_dt_k), cell(p.delta_power_w), p.design_status, p.design_notice,
+                cell(p.liquid_dt_k), cell(p.suction_dt_k), cell(p.delta_power_w), p.design_status, p.design_notice, cell(p.thin_dp_share),
             ])
     return path
 

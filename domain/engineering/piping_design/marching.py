@@ -115,10 +115,11 @@ class _LineMarcher:
     segment: 小段。
 
 回傳：
-    (直管摩擦, 彎頭, 靜壓)，單位 Pa。"""
+    (直管摩擦, 彎頭與零件, 靜壓)，單位 Pa。"""
         hyd = self.hydraulics(point)
         straight = hyd.friction * segment.length_m / self.diameter * hyd.dynamic_pressure_pa
         elbows = hyd.friction * self.conditions.elbow_le_over_d * segment.elbows * hyd.dynamic_pressure_pa
+        elbows += segment.loss_k * hyd.dynamic_pressure_pa
         elevation = point.density_kg_m3 * GRAVITY * segment.dz_m
         return straight, elbows, elevation
 

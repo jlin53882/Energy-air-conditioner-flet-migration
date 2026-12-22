@@ -1,6 +1,7 @@
-"""案例快照（``piping-design-case/1.0``）：保存輸入、管徑與當時結果摘要，供載入、比較與匯出。
+"""案例快照（``piping-design-case/2.0``）：保存輸入、管徑與當時結果摘要，供載入、比較與匯出。
 
 快照只存「輸入＋摘要」，不存沿程剖面；載入後以輸入重新計算，因此不會把過期物理結果當成最新。
+1.0 版案例沒有膨脹閥位置，載入時一律視為室內機膨脹（當時唯一的算法），結果與原本相同。
 """
 
 from __future__ import annotations
@@ -11,10 +12,12 @@ from typing import Any, Protocol
 
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
+from domain.engineering.piping_design.common import Metering
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from .session import PipingDesignSession, fingerprint
 
-SCHEMA = "piping-design-case/1.0"
+SCHEMA = "piping-design-case/2.0"
+LEGACY_SCHEMA = "piping-design-case/1.0"
 PREFIX = "pipedesign_"
 MAX_NAME = 40
 
@@ -59,8 +62,8 @@ def document_name(name: str) -> str:
     return PREFIX + cleaned
 
 
-EXPORT_FILES = (("矩陣 CSV", "25 組管徑"), ("液管沿程 CSV", ""), ("吸氣管沿程 CSV", ""), ("結果 JSON", "輸入、管徑、摘要"),
-                ("液管沿程圖 PNG", ""), ("吸氣管沿程圖 PNG", ""))
+EXPORT_FILES = (("矩陣 CSV", "25 組管徑"), ("細管沿程 CSV", ""), ("吸氣管沿程 CSV", ""), ("結果 JSON", "輸入、管徑、摘要"),
+                ("細管沿程圖 PNG", ""), ("吸氣管沿程圖 PNG", ""))
 """匯出會產生的檔案（名稱、說明），與 ``PipingServices.export`` 的輸出一致。"""
 
 
@@ -106,7 +109,8 @@ def snapshot(session: PipingDesignSession, title: str) -> dict[str, Any]:
         "summary": None if summary is None or not session.can_export else {
             "valid": summary.valid, "cop": summary.cop, "delta_cop_percent": summary.delta_cop_percent,
             "liquid_dp_pa": summary.liquid_dp_pa, "suction_dp_pa": summary.suction_dp_pa,
-            "liquid_min_subcooling_k": summary.liquid_min_subcooling_k, "reason": summary.reason,
+            "liquid_min_subcooling_k": summary.liquid_min_subcooling_k,
+            "thin_dp_share": summary.thin_dp_share, "reason": summary.reason,
         },
     }
 
@@ -122,10 +126,12 @@ def parse(document: dict[str, Any]) -> tuple[StudyConditions, PipeSelection, str
 
 引發：
     CaseFormatError：schema 不符或欄位無效時。"""
-    if document.get("schema") != SCHEMA:
+    schema = document.get("schema")
+    if schema not in (SCHEMA, LEGACY_SCHEMA):
         raise CaseFormatError(f"不是管路設計案例（schema = {document.get('schema')!r}）")
     try:
-        conditions = StudyConditions.from_dict(document["conditions"])
+        conditions = StudyConditions.from_dict(document["conditions"] if schema == SCHEMA else
+                                               {**document["conditions"], "metering": Metering.INDOOR.value})
         selection = PipeSelection(document["selection"]["liquid"], document["selection"]["suction"])
         conditions.validate()
     except (KeyError, TypeError, ValueError) as error:
@@ -254,6 +260,9 @@ def compare_summaries(old: dict[str, Any] | None, new: dict[str, Any] | None) ->
 
 回傳：
     差異列。"""
-    labels = (("cop", "COP"), ("delta_cop_percent", "ΔCOP（%）"), ("liquid_dp_pa", "液管總壓降（Pa）"),
-              ("suction_dp_pa", "吸氣管總壓降（Pa）"), ("liquid_min_subcooling_k", "液管最低過冷度（K）"))
-    return [MetricDelta(label, (old or {}).get(key), (new or {}).get(key)) for key, label in labels]
+    labels = (("cop", "COP"), ("delta_cop_percent", "ΔCOP（%）"), ("liquid_dp_pa", "液管／細管總壓降（Pa）"),
+              ("suction_dp_pa", "吸氣管總壓降（Pa）"), ("liquid_min_subcooling_k", "液管最低過冷度（K）"),
+              ("thin_dp_share", "細管占可用壓差（比例）"))
+    rows = [MetricDelta(label, (old or {}).get(key), (new or {}).get(key)) for key, label in labels]
+    # 過冷度與細管占比依膨脹閥位置擇一適用，兩案都沒有的那項不列。
+    return [row for row in rows if row.old is not None or row.new is not None or not row.label.startswith(("液管最低", "細管占"))]

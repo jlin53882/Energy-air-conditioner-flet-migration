@@ -12,10 +12,10 @@ from application.engineering.piping_design.input_form import (
     FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
 )
 from application.engineering.piping_design.presentation import (
-    DASH, PRESSURE_UNITS, failure_message, fluid_label, size_label,
+    DASH, PRESSURE_UNITS, failure_message, fluid_label, metering_label, route_text, size_label, thin_name,
 )
 from application.engineering.piping_design.session import Freshness, JobState
-from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
+from domain.engineering.piping_design.common import IndoorPosition, Metering, PipingDesignInputError
 from domain.engineering.piping_design.results import ValidCombination
 
 from application.engineering.piping_design.loop_scene import geometry_scene
@@ -28,7 +28,9 @@ from .scene_view import render_scene
 from .spec import C
 from .units import compact_size, split_unit
 from .tab_cycle_diagram import DiagramPanel
+from .tab_route import RouteEditor
 
+METERINGS = ((Metering.OUTDOOR, "室外機"), (Metering.INDOOR, "室內機"))
 POSITIONS = ((IndoorPosition.ABOVE, "在上"), (IndoorPosition.BELOW, "在下"))
 LABELS = {"capacity": "冷凍能力 Q<sub>e</sub>", "te": "蒸發溫度 T<sub>e</sub>", "tc": "冷凝溫度 T<sub>c</sub>",
           "sh": "過熱度 SH<sub>8</sub>", "sc": "過冷度 SC<sub>4</sub>", "length": "單程總長 L", "vertical": "垂直段長度"}
@@ -56,6 +58,8 @@ class CycleTab(PipingTab):
         self.errors: dict[str, str] = {}
         self.fluid = ctx.session.conditions.fluid
         self.position = ctx.session.conditions.indoor_position
+        self.metering = ctx.session.conditions.metering
+        self.route = RouteEditor(self)
         self.system = ctx.fmt.system
         self._seen = None
         self.diagram = DiagramPanel(ctx)
@@ -67,6 +71,8 @@ class CycleTab(PipingTab):
         self.values = to_form(session.conditions, self.ctx.fmt.system)
         self.fluid = session.conditions.fluid
         self.position = session.conditions.indoor_position
+        self.metering = session.conditions.metering
+        self.route.reset()
         self.system = self.ctx.fmt.system
         self.errors = {}
         self.ctx.form_dirty.clear()
@@ -96,6 +102,7 @@ class CycleTab(PipingTab):
                 self.errors[key] = "請輸入數值（單位已切換，原文字保留）"
             else:
                 self.values[key] = converted
+        self.route.convert(old, new)
         self.system = new
 
     def _mark(self) -> None:
@@ -131,7 +138,10 @@ class CycleTab(PipingTab):
         session = self.ctx.session
         dirty = frozenset(self.ctx.form_dirty) | (
             frozenset({"vertical"}) if self.position != session.conditions.indoor_position else frozenset())
-        parsed, errors = parse_form(self.values, self.ctx.fmt.system, session.conditions, self.position, dirty)
+        route, route_error = self.route.parse()
+        parsed, errors = parse_form(self.values, self.ctx.fmt.system, session.conditions, self.position, dirty, route)
+        if route_error:
+            errors["route"] = route_error
         try:
             fluid = session.provider.resolve_design_fluid(self.fluid)
         except ValueError as error:
@@ -140,7 +150,7 @@ class CycleTab(PipingTab):
         if parsed is None or errors:
             self.ctx.refresh()
             return False
-        session.set_conditions(replace(parsed, fluid=fluid))
+        session.set_conditions(replace(parsed, fluid=fluid, metering=self.metering))
         self._reset_draft()
         return True
 
@@ -196,6 +206,16 @@ class CycleTab(PipingTab):
         return ft.Column([txt("室內機位置", 12, C.ink2), seg(tuple((p.value, label) for p, label in POSITIONS),
                                                           self.position.value, pick)], spacing=3, tight=True)
 
+    def _metering(self) -> ft.Control:
+        def pick(value: str) -> None:
+            self.metering = Metering(value)
+            self._mark()
+            self.ctx.refresh()
+
+        note = ("細管裡是膨脹閥後的兩相冷媒；家用冷氣多屬這種" if self.metering == Metering.OUTDOOR else "細管裡是過冷液，須避免閃蒸")
+        return ft.Row([txt("膨脹閥位置", 12, C.ink2), seg(tuple((m.value, label) for m, label in METERINGS), self.metering.value, pick),
+                       hint(note)], spacing=10, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
     def _geometry(self, half: float) -> ft.Control:
         fmt = self.ctx.fmt
         preview = geometry_preview(self.values, fmt.system, self.position)
@@ -217,8 +237,8 @@ class CycleTab(PipingTab):
         read = ft.Column([
             rich(f"水平 {fmt.length(preview['horizontal_m'])}＋垂直 {fmt.length(preview['vertical_m'])}；"
                  f"淨高差 Z = {'＋' if up else '−'}{net}", 12.5, C.ink2),
-            hint("室內機在上：液管上升、吸氣管下降（吸氣管無上升段，回油檢查不適用）" if up
-                 else "室內機在下：液管下降、吸氣管上升（檢查吸氣上升段回油）")], spacing=0, tight=True)
+            hint("室內機在上：細管上升、吸氣管下降（吸氣管無上升段，回油檢查不適用）" if up
+                 else "室內機在下：細管下降、吸氣管上升（檢查吸氣上升段回油）")], spacing=0, tight=True)
         scene = geometry_scene(preview["horizontal_m"] + preview["vertical_m"], preview["vertical_m"], up, f"{preview['horizontal_m']:.1f} m",
                                f"{preview['vertical_m']:.1f} m")
         left = ft.Column([ft.Row([txt("垂直比例", 12, C.ink2), slider, txt(f"{preview['ratio']:.1%}", 12, C.ink, mono=True)],
@@ -239,15 +259,16 @@ class CycleTab(PipingTab):
                              error=self.errors.get("fluid"), disabled=busy, on_change=self._edit_fluid,
                              on_submit=self.calculate, expand=True)
         thermal = ft.Column([ft.Row([fluid, txt("例如 R32、R410A；混合冷媒 Te 為露點、Tc 為泡點", 12, C.mu)], spacing=12),
-                             self._fields(THERMAL, half)], spacing=8, tight=True)
-        geometry = ft.Column([txt("管路幾何（液管與吸氣管同長）", 12, C.ink2, W5),
+                             self._fields(THERMAL, half), self._metering()], spacing=8, tight=True)
+        simple = [] if self.route.active else [
                               ft.Row([self._fields(GEOMETRY, half * 0.62), self._position()], spacing=10, wrap=True,
                                      vertical_alignment=ft.CrossAxisAlignment.START),
-                              self._geometry(half)], spacing=8, tight=True)
+                              self._geometry(half)]
+        geometry = ft.Column([self.route.switch(), *simple, *self.route.controls(half)], spacing=8, tight=True)
         form = ft.Row([ft.Container(thermal, expand=1), ft.Container(geometry, expand=1)], spacing=22,
                       vertical_alignment=ft.CrossAxisAlignment.START)
         assume = ft.Container(ft.Row([txt("固定假設", 12, C.mu), tag("η<sub>is</sub> 100%"), tag("粗糙度 0.0015 mm"),
-                                      tag("每管 4 個彎頭（L<sub>e</sub>/D = 30）"), tag("200 段")], spacing=6, wrap=True,
+                                      tag("彎頭 L<sub>e</sub>/D = 30" if self.route.active else "每管 4 個彎頭（L<sub>e</sub>/D = 30）"), tag("200 段")], spacing=6, wrap=True,
                                      vertical_alignment=ft.CrossAxisAlignment.CENTER),
                               border=ft.Border.only(top=ft.BorderSide(1, C.bd)), padding=ft.Padding.only(top=10),
                               margin=ft.Margin.only(top=12))
@@ -279,11 +300,12 @@ class CycleTab(PipingTab):
                  item("T<sub>e</sub>", number["te"]),
                  item("T<sub>c</sub>", number["tc"]),
                  item("SH<sub>8</sub>", number["sh"]), item("SC<sub>4</sub>", number["sc"]),
+                 *([item("管路", route_text(c, fmt))] if c.route else [
                  item("管長", f"{number['length']}（水平 {fmt.length(c.total_length_m - c.vertical_length_m)}"
                               f"＋垂直 {number['vertical']}）"),
                  item("位置", f"{'室內機在上' if c.indoor_position == IndoorPosition.ABOVE else '室內機在下'}，Z = "
-                              f"{'+' if c.indoor_position == IndoorPosition.ABOVE else '−'}{number['vertical']}"),
-                 item("液管", size(sel.liquid_size_id)), item("吸氣管", size(sel.suction_size_id))]
+                              f"{'+' if c.indoor_position == IndoorPosition.ABOVE else '−'}{number['vertical']}")]),
+                 item("膨脹閥", metering_label(c)), item(thin_name(c), size(sel.liquid_size_id)), item("吸氣管", size(sel.suction_size_id))]
         return card("研究條件", ft.Row(items, wrap=True, spacing=22, run_spacing=6,
                                        vertical_alignment=ft.CrossAxisAlignment.CENTER),
                     sub="已計算的條件", right=button("編輯條件", self._open_editor))
@@ -329,7 +351,7 @@ class CycleTab(PipingTab):
             self.ctx.refresh()
 
         head = ft.Row([txt("結果", ds.H2, C.ink, W5),
-                       ft.Container(txt(f"{result.conditions.fluid}　液管 {compact_size(size_label(sel.liquid_size_id))}／吸氣管 "
+                       ft.Container(txt(f"{result.conditions.fluid}　{thin_name(result.conditions)} {compact_size(size_label(sel.liquid_size_id))}／吸氣管 "
                            f"{compact_size(size_label(sel.suction_size_id))}（換管徑到「管路配置與選型」）", 12, C.mu), expand=True),
                        txt("壓力單位", 12, C.mu),
                        seg(PRESSURE_UNITS, self.ctx.pressure_unit, pick, True)], spacing=12,

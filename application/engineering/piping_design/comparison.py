@@ -9,12 +9,14 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from domain.engineering.piping_design.catalog import IN_TO_M, SIZE_IDS, catalog_entry
-from domain.engineering.piping_design.results import REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, ValidCombination, friction_threshold_k
+from domain.engineering.piping_design.results import (
+    MAX_THIN_DP_SHARE, REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, ValidCombination, friction_threshold_k,
+)
 from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
 
 from .plain import plain_number
-from .presentation import DASH, STATUS_LABELS, Fmt, oil_assessment_at, size_label, status_of
+from .presentation import DASH, STATUS_LABELS, Fmt, is_outdoor, oil_assessment_at, size_label, status_of, thin_name
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,7 @@ def _categories() -> tuple[str, ...]:
 
 def _context(result: StudyResult, liquid_id: str, tag: str) -> str:
     c = result.conditions
-    return (f"液管 {size_label(liquid_id)}｜L={plain_number(c.total_length_m, 6)} m、垂直 {c.vertical_ratio:.0%}、"
+    return (f"{thin_name(c)} {size_label(liquid_id)}｜L={plain_number(c.total_length_m, 6)} m、垂直 {c.vertical_ratio:.0%}、"
             f"室內機在{'上' if c.net_height_m > 0 else ('下' if c.net_height_m < 0 else '同高')}｜{tag[:8]}")
 
 
@@ -145,6 +147,19 @@ def marginal_rows(result: StudyResult, liquid_id: str, fmt: Fmt) -> list[list[st
     return rows
 
 
+def thin_refs() -> tuple[tuple[str, float], ...]:
+    """細管占比圖的上限線（%）。"""
+    return ((f"上限 {MAX_THIN_DP_SHARE:.0%}", MAX_THIN_DP_SHARE * 100),)
+
+
+def thin_chart(result: StudyResult, key: str, note: str) -> ChartSpec:
+    """室外節流：各細管總壓降占可用壓差（P_c − P_e）的比例。"""
+    lines = [result.liquid_lines[sid] for sid in SIZE_IDS]
+    return ChartSpec(key, "細管占可用壓差", "占比（%）", _categories(),
+                     (ChartSeries("占比", tuple(x.dp_share * 100 if isinstance(x, LineSolution) else None for x in lines)),),
+                     tuple("" if isinstance(x, LineSolution) else STATUS_LABELS[status_of(x)] for x in lines), thin_refs(), note)
+
+
 def liquid_chart(result: StudyResult, fmt: Fmt, tag: str = "") -> ChartSpec:
     """液管沿程最低過冷度（SC＝0 為閃蒸邊界）。
 
@@ -154,6 +169,8 @@ def liquid_chart(result: StudyResult, fmt: Fmt, tag: str = "") -> ChartSpec:
 
 回傳：
     ChartSpec。"""
+    if is_outdoor(result.conditions):
+        return thin_chart(result, "liquid_min_sc", f"固定工況｜{tag[:8]}｜均相流估算，不代表實機合規")
     values, gaps = [], []
     for sid in SIZE_IDS:
         line = result.liquid_lines[sid]
@@ -182,21 +199,26 @@ def pressure_chart(result: StudyResult, role: str, fmt: Fmt, tag: str = "") -> C
     lines = result.liquid_lines if role == "liquid" else result.suction_lines
     unit = fmt.pressure_difference_value(0.0)[1]
     cols: dict[str, list] = {"直管摩擦": [], "彎頭": [], "靜壓（負＝回升）": [], "總壓差": []}
+    outdoor = role == "liquid" and is_outdoor(result.conditions)
+    if outdoor:
+        cols = {"直管摩擦": [], "彎頭": [], "靜壓（負＝回升）": [], "加速": [], "總壓差": []}
     gaps = []
     for sid in SIZE_IDS:
         line = lines[sid]
         if isinstance(line, LineSolution):
-            for name, pa in zip(cols, (line.dp_friction_pa, line.dp_elbows_pa, line.dp_elevation_pa, line.dp_total_pa)):
+            for name, pa in zip(cols, (
+                    line.dp_friction_pa, line.dp_elbows_pa, line.dp_elevation_pa,
+                    *((line.dp_acceleration_pa,) if outdoor else ()), line.dp_total_pa), strict=True):
                 cols[name].append(fmt.pressure_difference_value(pa)[0])
             gaps.append("")
         else:
             for name in cols:
                 cols[name].append(None)
             gaps.append(STATUS_LABELS[status_of(line)])
-    name = "液管" if role == "liquid" else "吸氣管"
+    name = thin_name(result.conditions) if role == "liquid" else "吸氣管"
     return ChartSpec(f"dp_{role}", f"{name}壓差分解（ΔP＝P_in−P_out）", f"壓差（{unit}）", _categories(),
                      tuple(ChartSeries(n, tuple(v)) for n, v in cols.items()), tuple(gaps), (("0", 0.0),),
-                     f"{tag[:8]}｜總壓差＝直管＋彎頭＋靜壓；不是絕對壓力", zero_based=False, signed=True)
+                     f"{tag[:8]}｜總壓差＝直管＋彎頭＋靜壓{'＋加速' if outdoor else ''}；不是絕對壓力", zero_based=False, signed=True)
 
 
 def oil_charts(result: StudyResult, liquid_id: str, ref: float, fmt: Fmt, tag: str = "") -> list[ChartSpec]:
@@ -289,8 +311,9 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
     gaps = tuple("" if p.status == "valid" else status_label(p) for p in points)
     tag = f"{MODES[request.mode]}掃描｜{result.fingerprint[:8]}｜其餘條件固定為基準案例"
     kind = "line" if numeric else "bar"
+    outdoor, thin = is_outdoor(request.base), thin_name(request.base)
     if request.mode == "diameter":
-        tag = f"{tag}｜掃{'吸氣管' if request.role == 'suction' else '液管'}，另一管固定"
+        tag = f"{tag}｜掃{'吸氣管' if request.role == 'suction' else thin}，另一管固定"
 
     def spec(key, title, ylabel, getter, ref=(), signed=False, name=None):
         values = tuple(getter(p) if p.status == "valid" else None for p in points)
@@ -313,12 +336,14 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
     return [
         spec("sw_cop", "理論 COP", "COP（無因次）", lambda p: p.cop),
         spec("sw_dcop", "ΔCOP（對同熱力輸入的無管路基準）", "ΔCOP（%）", lambda p: p.delta_cop_percent, (("0", 0.0),), True),
-        ChartSpec("sw_dp", "液管／吸氣管總壓差（帶號）", f"壓差（{pu}）", cats, (
-            ChartSeries("液管", tuple(fmt.pressure_difference_value(p.liquid_dp_total_pa)[0] if p.status == "valid" else None
+        ChartSpec("sw_dp", f"{thin}／吸氣管總壓差（帶號）", f"壓差（{pu}）", cats, (
+            ChartSeries(thin, tuple(fmt.pressure_difference_value(p.liquid_dp_total_pa)[0] if p.status == "valid" else None
                                      for p in points)),
             ChartSeries("吸氣管", tuple(fmt.pressure_difference_value(p.suction_dp_total_pa)[0] if p.status == "valid" else None
                                        for p in points))), gaps, (("0", 0.0),), tag, zero_based=False, signed=True, kind=kind,
             xs=xs, xlabel=xlabel),
+        spec("sw_sc", "細管占可用壓差", "占比（%）", lambda p: p.thin_dp_share * 100, (("0", 0.0), *thin_refs()), True)
+        if outdoor else
         spec("sw_sc", "液管最低過冷度", f"最低 SC（{fmt.delta_t_value(0.0)[1]}）",
              lambda p: fmt.delta_t_value(p.min_subcooling_k)[0], sc_refs(fmt), True),
         _oil_spec("sw_vmin", "吸氣上升段最低流速", f"流速（{vu}）", points, gaps, cats, tag, kind, xs, xlabel,
@@ -326,7 +351,7 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
                   ((f"參考 {ref_v[0]:.2f} {vu}", ref_v[0]),)),
         _oil_spec("sw_oil", "回油需求比例", "最低質量流率需求 ÷ 研究質量流率（%）", points, gaps, cats, tag, kind, xs, xlabel,
                   lambda p: p.oil_ratio * 100.0 if p.oil_applicable else None, (("100%", 100.0),)),
-        dt_spec("liquid", "液管"), dt_spec("suction", "吸氣管"),
+        *(() if outdoor else (dt_spec("liquid", "液管"),)), dt_spec("suction", "吸氣管"),
         spec("sw_power", "相對無管路的功率變化", "ΔW（BTU/h）" if fmt.ip else "ΔW（W）",
              lambda p: eu.w_to_btu_h(p.delta_power_w) if fmt.ip else p.delta_power_w, signed=True),
         _oil_spec("sw_flow", "回油最低質量流率需求", f"質量流率（{mu}）", points, gaps, cats, tag, kind, xs, xlabel,
@@ -366,6 +391,8 @@ def friction_grade(value, refs):
 
 
 def friction_chart(result, role, fmt):
+    if role == "liquid" and is_outdoor(result.conditions):
+        return thin_chart(result, "dt_liquid", "總壓降 ÷（冷凝壓力 − 蒸發壓力）")
     lines = result.liquid_lines if role == "liquid" else result.suction_lines
     values, gaps = [], []
     for sid in SIZE_IDS:
@@ -392,6 +419,8 @@ def profile_spec(line, metric: str, role: str, fmt: Fmt) -> ChartSpec:
     if metric == "pressure":
         label = f"壓力（{p_unit}）"
         curves = (series("壓力", lambda s: s.pressure_pa / 1000 * factor),)
+    elif metric == "margin" and line.two_phase:
+        label, curves = "乾度 x", (series("乾度 x", lambda s: s.quality),)
     elif metric == "margin":
         label = f"{'過冷度 SC' if role == 'liquid' else '過熱度 SH'}（{unit}）"
         curves = (series(label, lambda s: fmt.delta_t_value(s.margin_k)[0]),)
@@ -411,10 +440,13 @@ def profile_spec(line, metric: str, role: str, fmt: Fmt) -> ChartSpec:
         label = f"累計壓差（{fmt.pressure_difference_value(0)[1]}）"
         def dp(pa):
             return fmt.pressure_difference_value(pa)[0]
+        def total(s):
+            return s.dp_straight_cum_pa + s.dp_elbows_cum_pa + s.dp_elevation_cum_pa + s.dp_acceleration_cum_pa
         curves = (series("直管", lambda s: dp(s.dp_straight_cum_pa)),
                   series("彎頭", lambda s: dp(s.dp_elbows_cum_pa)),
                   series("高差", lambda s: dp(s.dp_elevation_cum_pa)),
-                  series("總壓差", lambda s: dp(s.dp_straight_cum_pa + s.dp_elbows_cum_pa + s.dp_elevation_cum_pa)))
+                  *((series("加速", lambda s: dp(s.dp_acceleration_cum_pa)),) if line.two_phase else ()),
+                  series("總壓差", lambda s: dp(total(s))))
     elif metric == "equivalent":
         label = f"摩擦等效 ΔTsat（{unit}）"
         curves = (series("ΔTsat", lambda s: None if s.friction_delta_t_k is None else fmt.delta_t_value(s.friction_delta_t_k)[0]),)

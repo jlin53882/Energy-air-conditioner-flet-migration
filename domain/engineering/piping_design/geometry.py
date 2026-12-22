@@ -1,4 +1,4 @@
-"""單程管路的幾何：水平段、單調垂直段、小段切分、彎頭分配與高程。
+"""單程管路的幾何（兩段式或多段路徑）：水平段、單調垂直段、小段切分、彎頭分配與高程。
 
 座標：沿流向位置遞增，向上為正。液管 室外機→水平→垂直→室內機；吸氣管 室內機→垂直→水平→室外機。
 室外機高程為 0，室內機高程為淨高差 Z。
@@ -9,10 +9,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .common import LIQUID_ROLE, SUCTION_ROLE
-from .inputs import StudyConditions
+from .inputs import RouteSegment, StudyConditions
 
 HORIZONTAL = "horizontal"
 VERTICAL = "vertical"
+RISER = "riser"
+DROP = "drop"
+"""多段路徑依流向分成水平、上升與下降段；兩段式沿用 ``vertical``。"""
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class SubSegment:
     elevation_in_m: float
     elevation_out_m: float
     elbows: float
+    loss_k: float = 0.0
 
     @property
     def dz_m(self) -> float:
@@ -54,6 +58,7 @@ class SubSegment:
         return SubSegment(
             self.index, self.section, self.start_m, self.length_m * fraction, self.elevation_in_m,
             self.elevation_in_m + self.dz_m * fraction, self.elbows * fraction,
+            self.loss_k * fraction,
         )
 
     def split(self) -> tuple[SubSegment, SubSegment]:
@@ -63,9 +68,10 @@ class SubSegment:
     (前半, 後半)。"""
         half = self.length_m / 2
         mid_z = (self.elevation_in_m + self.elevation_out_m) / 2
-        first = SubSegment(self.index, self.section, self.start_m, half, self.elevation_in_m, mid_z, self.elbows / 2)
+        first = SubSegment(self.index, self.section, self.start_m, half, self.elevation_in_m, mid_z, self.elbows / 2,
+                           self.loss_k / 2)
         second = SubSegment(self.index, self.section, self.start_m + half, half, mid_z, self.elevation_out_m,
-                            self.elbows / 2)
+                            self.elbows / 2, self.loss_k / 2)
         return first, second
 
 
@@ -90,6 +96,42 @@ def section_segment_counts(conditions: StudyConditions) -> tuple[int, int]:
     return n - n_v, n_v
 
 
+def _route_counts(route: tuple[RouteSegment, ...], segments: int) -> list[int]:
+    """依長度把小段數分給各段：每段至少 1 個，合計等於 ``segments``（最大餘數法）。"""
+    total = sum(part.length_m for part in route)
+    spare = segments - len(route)
+    shares = [spare * part.length_m / total for part in route]
+    counts = [1 + int(share) for share in shares]
+    order = sorted(range(len(route)), key=lambda i: int(shares[i]) - shares[i])
+    for i in order[:segments - sum(counts)]:
+        counts[i] += 1
+    return counts
+
+
+def _route_subsegments(role: str, conditions: StudyConditions) -> tuple[SubSegment, ...]:
+    """多段路徑：液管由室外往室內，吸氣管反向（高差變號）。"""
+    if role not in (LIQUID_ROLE, SUCTION_ROLE):
+        raise ValueError(f"未知的管別：{role}")
+    parts = list(zip(conditions.route, _route_counts(conditions.route, conditions.segments), strict=True))
+    sign, elevation = 1.0, 0.0
+    if role == SUCTION_ROLE:
+        parts.reverse()
+        sign, elevation = -1.0, conditions.net_height_m
+    result: list[SubSegment] = []
+    position = 0.0
+    for part, count in parts:
+        rise = sign * part.dz_m
+        section = HORIZONTAL if rise == 0 else RISER if rise > 0 else DROP
+        for i in range(count):
+            result.append(SubSegment(
+                len(result), section, position + part.length_m * i / count, part.length_m / count,
+                elevation + rise * i / count, elevation + rise * (i + 1) / count, part.elbows / count, part.loss_k / count,
+            ))
+        position += part.length_m
+        elevation += rise
+    return tuple(result)
+
+
 def build_subsegments(role: str, conditions: StudyConditions) -> tuple[SubSegment, ...]:
     """建立某一管路的所有計算小段。
 
@@ -99,6 +141,8 @@ def build_subsegments(role: str, conditions: StudyConditions) -> tuple[SubSegmen
 
 回傳：
     依流向排列的小段；彎頭數總和等於 ``elbows_per_line``。"""
+    if conditions.route:
+        return _route_subsegments(role, conditions)
     n_h, n_v = section_segment_counts(conditions)
     z_net = conditions.net_height_m
     total = conditions.total_length_m

@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import flet as ft
 
-from application.engineering.piping_design.component_detail import COMPONENT_IO, ORDER, ComponentDetail, component_detail
-from application.engineering.piping_design.loop_scene import HITS, VIEW_H, VIEW_W, loop_scene
-from application.engineering.piping_design.presentation import state_rows
+from application.engineering.piping_design.component_detail import ComponentDetail, component_detail, component_io, component_order
+from application.engineering.piping_design.loop_scene import HITS, OUTDOOR_HITS, VIEW_H, VIEW_W, loop_scene
+from application.engineering.piping_design.presentation import is_outdoor, state_rows, thin_name
 from application.engineering.piping_design.thermo_scene import ZOOMABLE, baseline_gap, thermo_scene
 from domain.engineering.piping_design.results import ValidCombination
 
@@ -21,12 +21,14 @@ from .units import split_unit
 from .spec import C
 
 POINT_KEYS = ("1", "2,3", "4", "5", "6,7", "8")
-BAR_COLORS = (C.pr, C.lo, C.wa)
+OUTDOOR_POINT_KEYS = ("1", "2,3", "4,5", "6", "7", "8")
+BAR_COLORS = (C.pr, C.lo, C.wa, C.ok)
 BAR_RESOLUTION = 1_000  # 壓降長條的比例解析度（Row 內的 expand 權重）
 CHART_HEIGHT = 430
 LOOP_MAX_HEIGHT = 330
 ZOOM_HINTS = {
     "liquid": "紅色虛線是無管路基準：4 直接在冷凝壓力進膨脹閥，不經液管壓降。",
+    "thin": "紅色虛線是無管路基準：膨脹閥直接降到蒸發壓力，沒有細管壓降。",
     "suction": "紅色虛線是無管路基準：壓縮機直接從 8 吸氣，沒有吸氣管壓降，所以壓縮線從 8 出發；青色線先降到 1 才壓縮。蒸發段兩者相同。",
 }
 STATE_COLS = (Col("點", 0.5, True), Col("位置／來源", 2.5, True), Col("壓力", 1.9), Col("溫度（°C）", 1.1), Col("比焓（kJ/kg）", 1.3),
@@ -51,6 +53,14 @@ class DiagramPanel:
         self.baseline = True
         self.point = ""
         self.host = ft.Container()
+
+    @property
+    def _outdoor(self) -> bool:
+        return is_outdoor(self.ctx.session.result.conditions)
+
+    @property
+    def _thin(self) -> str:
+        return thin_name(self.ctx.session.result.conditions)
 
     # ----- 事件（只換本面板內容） -----
     def _redraw(self) -> None:
@@ -77,8 +87,8 @@ class DiagramPanel:
     # ----- 元件按鈕與示意圖 -----
     def _component_bar(self) -> ft.Control:
         buttons = []
-        for key in ORDER:
-            name, _a, _b, out = COMPONENT_IO[key]
+        for key in component_order(self._outdoor):
+            name, _a, _b, out = component_io(self._outdoor)[key]
             on = key == self.component and not self.point
             buttons.append(ft.Container(
                 ft.Column([txt(name, ds.SEG, C.pr if on else C.ink, 400), txt(f"出口 {out}", 11, C.pr if on else C.mu, mono=True)],
@@ -90,9 +100,9 @@ class DiagramPanel:
 
     def _loop(self, width: float) -> ft.Control:
         scale = min(width / VIEW_W, LOOP_MAX_HEIGHT / VIEW_H)
-        scene = loop_scene(self.component if not self.point else "", scale)
+        scene = loop_scene(self.component if not self.point else "", scale, self._outdoor)
         hits = [ft.Container(left=x * scale, top=y * scale, width=w * scale, height=h * scale,
-                             on_click=lambda _e, k=key: self._pick_component(k)) for key, (x, y, w, h) in HITS.items()]
+                             on_click=lambda _e, k=key: self._pick_component(k)) for key, (x, y, w, h) in (OUTDOOR_HITS if self._outdoor else HITS).items()]
         stack = ft.Stack([render_scene(scene), *hits], width=scene.width, height=scene.height)
         return ft.Container(stack, alignment=ft.Alignment.CENTER, margin=ft.Margin.only(top=8))
 
@@ -131,8 +141,8 @@ class DiagramPanel:
             share = abs(value) / total_abs
             segments.append(ft.Container(txt(name if share > 0.14 else "", 11, "#FFFFFF", no_wrap=True),
                                          alignment=ft.Alignment.CENTER, expand=max(1, round(share * BAR_RESOLUTION)),
-                                         bgcolor=BAR_COLORS[index % 3], opacity=0.65 if value < 0 else 1.0))
-            legend.append(ft.Row([ft.Container(width=10, height=10, bgcolor=BAR_COLORS[index % 3],
+                                         bgcolor=BAR_COLORS[index % len(BAR_COLORS)], opacity=0.65 if value < 0 else 1.0))
+            legend.append(ft.Row([ft.Container(width=10, height=10, bgcolor=BAR_COLORS[index % len(BAR_COLORS)],
                                                border_radius=ft.BorderRadius.all(2)),
                                   txt(f"{name} {fmt.pressure_difference(value, 2)}", 12, C.ink2)], spacing=5, tight=True))
         legend.append(txt(f"合計：{fmt.pressure_difference(sum(v for _n, v in detail.pressure_bar), 2)}", 12, C.ink2))
@@ -162,28 +172,28 @@ class DiagramPanel:
     def _components_card(self) -> ft.Control:
         left, _ = self._widths()
         return card("四大元件與管路", self._component_bar(), self._loop(left), self._detail(left),
-                    sub="流向：壓縮機 → 冷凝器 → 液管 → 膨脹閥 → 蒸發器 → 吸氣管")
+                    sub="流向：壓縮機 → 冷凝器 → " + ("膨脹閥 → 細管" if self._outdoor else "液管 → 膨脹閥") + " → 蒸發器 → 吸氣管")
 
     # ----- 熱力圖 -----
     def _chart_hint(self, current, baseline, zoom: str) -> str:
         fmt = self.ctx.fmt
         if zoom:
-            name = COMPONENT_IO[zoom][0]
-            tail = ZOOM_HINTS.get(zoom, "")
-            note = "4、5 位於過冷液區。" if zoom == "liquid" else "8、1 位於過熱蒸氣區。"
-            return (f"已放大{name}這一段（狀態 {COMPONENT_IO[zoom][1]} → {COMPONENT_IO[zoom][2]}），座標改為線性。"
+            name, first, last, _out = component_io(self._outdoor)[zoom]
+            tail = ZOOM_HINTS.get("thin" if self._outdoor and zoom == "liquid" else zoom, "")
+            note = ("6、7 位於兩相區。" if self._outdoor else "4、5 位於過冷液區。") if zoom == "liquid" else "8、1 位於過熱蒸氣區。"
+            return (f"已放大{name}這一段（狀態 {first} → {last}），座標改為線性。"
                     f"{tail if self.baseline else ''}{note}選其他元件回到整個循環。")
         if self.kind != "ph":
             *_, low, high = baseline_gap(current, baseline)
-            return (f"紅色虛線是無管路基準，與目前案例的管端壓差比例為 {low:.1f}～{high:.1f}%，選液管或吸氣管看放大。"
+            return (f"紅色虛線是無管路基準，與目前案例的管端壓差比例為 {low:.1f}～{high:.1f}%，選{self._thin}或吸氣管看放大。"
                     if self.baseline else "整個循環。")
         body = ""
         if self.baseline:
             pe, p1, pc, p5, low, high = baseline_gap(current, baseline)
             body = (f"紅色虛線是無管路基準，與目前案例的管端壓差比例為 {low:.1f}～{high:.1f}%"
-                    f"（蒸發 {fmt.absolute_pressure(pe)} vs 吸氣 {fmt.absolute_pressure(p1)}、冷凝 "
-                    f"{fmt.absolute_pressure(pc)} vs 液管出口 {fmt.absolute_pressure(p5)}），"
-                    "選液管或吸氣管看放大。")
+                    f"（蒸發 {fmt.absolute_pressure(pe)} vs 吸氣 {fmt.absolute_pressure(p1)}、{'蒸發' if self._outdoor else '冷凝'} "
+                    f"{fmt.absolute_pressure(pc)} vs {'膨脹閥出口' if self._outdoor else '液管出口'} {fmt.absolute_pressure(p5)}），"
+                    f"選{self._thin}或吸氣管看放大。")
         else:
             body = "整個循環，P 為絕對壓力對數軸。"
         return body + "淺藍底是過冷液區（飽和液線左側）。"
@@ -219,7 +229,7 @@ class DiagramPanel:
             legend.append(legend_item("無管路基準", C.hi, "dashed"))
         legend += [legend_item("飽和線", C.mu), legend_item("蒸發／冷凝飽和壓力" if self.kind == "ph" else "蒸發／冷凝溫度", C.mu, "dotted")]
         chips = ft.Row([txt("狀態點", 12, C.mu), pill("元件", not self.point, lambda _e: self._pick_point("")),
-                        *[pill(k, k == self.point, lambda _e, v=k: self._pick_point(v)) for k in POINT_KEYS]],
+                        *[pill(k, k == self.point, lambda _e, v=k: self._pick_point(v)) for k in (OUTDOOR_POINT_KEYS if self._outdoor else POINT_KEYS)]],
                        spacing=6, run_spacing=6, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
         return card("P-h／T-s 圖", ft.Container(hint(self._chart_hint(current, baseline, zoom)), margin=ft.Margin.only(bottom=6)),
                     render_scene(scene), ft.Container(ft.Row(legend, wrap=True, spacing=14, run_spacing=6),
@@ -231,23 +241,25 @@ class DiagramPanel:
         session, fmt = self.ctx.session, self.ctx.fmt
         if not isinstance(combo, ValidCombination):
             return card("八個狀態點", hint("沒有有效循環：不顯示狀態點。"))
-        keep = set(self.point.split(",")) if self.point else set(COMPONENT_IO[self.component][1:3])
+        keep = set(self.point.split(",")) if self.point else set(component_io(self._outdoor)[self.component][1:3])
         rows = state_rows(combo.cycle, fmt, session.result.conditions, combo)
+        keys = OUTDOOR_POINT_KEYS if self._outdoor else POINT_KEYS
+        same = ("3", "5") if self._outdoor else ("3", "7")
         body = []
         for r in rows:
             where = ft.Column([rich(r[1], ds.TABLE, C.ink), rich(r[10], 11, C.mu)], spacing=0, tight=True)
             num_only = [split_unit(v)[0] if i < 5 else v for i, v in enumerate(r[2:7])]
-            body.append([badge(r[0], r[0] in ("3", "7")), where, *num_only, r[7], r[8], r[9]])
+            body.append([badge(r[0], r[0] in same), where, *num_only, r[7], r[8], r[9]])
         cols = list(STATE_COLS)
         for index, base in ((3, "溫度"), (4, "比焓"), (5, "比熵"), (6, "密度")):
             unit = split_unit(rows[0][index])[1] if rows else ""
             cols[index] = Col(f"{base}（{unit}）" if unit else base, cols[index].flex, cols[index].left)
         cols[2] = Col(f"壓力（{fmt.pressure_axis()[1]}）", 1.9)
         on = {i for i, r in enumerate(rows) if r[0] in keep}
-        dim = {i for i, r in enumerate(rows) if r[0] in ("3", "7")}
+        dim = {i for i, r in enumerate(rows) if r[0] in same}
         return card("八個狀態點", table(cols, body, on, dim, lambda i: self._pick_point(
-            "2,3" if rows[i][0] in ("2", "3") else "6,7" if rows[i][0] in ("6", "7") else rows[i][0])),
-            sub="2≡3、6≡7（簡化重合，淡色列）；2、3 為等熵壓縮出口。點一列可在圖上標出。")
+            next(key for key in keys if rows[i][0] in key.split(",")))),
+            sub=f"2≡3、{'4≡5' if self._outdoor else '6≡7'}（簡化重合，淡色列）；2、3 為等熵壓縮出口。點一列可在圖上標出。")
 
     def render(self) -> ft.Control:
         """建立面板（元件詳情、熱力圖、狀態點表）。

@@ -3,4 +3,4 @@
 本套件不匯入 CoolProp、UI 或繪圖；物性經注入的狀態服務取得。
 """
 
-MODEL_VERSION = "piping-design/1.0"
+MODEL_VERSION = "piping-design/1.1"

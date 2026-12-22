@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from domain.engineering.piping_design.common import Metering
 from domain.engineering.piping_design.results import InvalidCombination
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -69,6 +70,7 @@ def view(tmp_path_factory):
 
     root = tmp_path_factory.mktemp("piping")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
+    session.with_conditions(metering=Metering.INDOOR)
     assert CalculationOutcome
     return PipingDesignView(session, runner=InlineRunner(), services=services)
 

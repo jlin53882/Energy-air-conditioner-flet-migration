@@ -96,7 +96,7 @@ def _step_back(model: FluidModel, conditions: StudyConditions, diameter: float, 
         friction, _ = darcy_friction(flux * diameter / mid.viscosity_pa_s, conditions.roughness_m / diameter, None)
         head = friction * flux**2 / (2.0 * mid.density_kg_m3)
         straight = head * segment.length_m / diameter
-        elbows = head * conditions.elbow_le_over_d * segment.elbows
+        elbows = head * conditions.elbow_le_over_d * segment.elbows + segment.loss_k * flux**2 / (2.0 * mid.density_kg_m3)
         elevation = mid.density_kg_m3 * GRAVITY * segment.dz_m
         acceleration = flux**2 * (1.0 / outlet.density_kg_m3 - 1.0 / inlet.density_kg_m3)
         following = outlet.pressure_pa + straight + elbows + elevation + acceleration
@@ -108,6 +108,7 @@ def _step_back(model: FluidModel, conditions: StudyConditions, diameter: float, 
 
 def march_two_phase(model: FluidModel, tube: ResolvedTube, conditions: StudyConditions, mass_flow_kg_s: float,
                     outlet_pressure_pa: float, outlet_enthalpy_j_kg: float,
+                    available_dp_pa: float,
                     should_cancel: Callable[[], None] | None = None) -> LineSolution | LineEvent:
     """由蒸發器入口往膨脹閥反向推進整條細管。
 
@@ -118,6 +119,7 @@ def march_two_phase(model: FluidModel, tube: ResolvedTube, conditions: StudyCond
     mass_flow_kg_s: 質量流率。
     outlet_pressure_pa: 細管出口（狀態 7）壓力。
     outlet_enthalpy_j_kg: 細管出口比焓。
+    available_dp_pa: 細管與膨脹閥共用的壓差 P_c − P_e。
     should_cancel: 選用取消檢查。
 
 回傳：
@@ -169,7 +171,7 @@ def march_two_phase(model: FluidModel, tube: ResolvedTube, conditions: StudyCond
             FailureCode.INVALID_EXPANSION_PRESSURE, FailureCode.CHOKED_FLOW, FailureCode.NONPOSITIVE_PRESSURE)
             else SolverFailure)
         return cls(LIQUID_ROLE, tube, failure.code, position, point.pressure_pa if point else None,
-                   point.enthalpy_j_kg if point else None, None, str(failure), tuple(profile))
+                   point.enthalpy_j_kg if point else None, None, str(failure), tuple(profile), True)
 
     velocities = tuple(
         SectionVelocity(section, min(values), max(values), sum(s.length_m for s in segments if s.section == section))
@@ -184,5 +186,5 @@ def march_two_phase(model: FluidModel, tube: ResolvedTube, conditions: StudyCond
         dp_friction_pa=sums[0], dp_elbows_pa=sums[1], dp_elevation_pa=sums[2], min_margin_k=0.0,
         min_margin_position_m=0.0, max_velocity_m_s=max(p.velocity_m_s for p in profile),
         section_velocities=velocities, profile=tuple(profile), segments=conditions.segments,
-        two_phase=True, dp_acceleration_pa=sums[3],
+        two_phase=True, dp_acceleration_pa=sums[3], available_dp_pa=available_dp_pa,
     )
