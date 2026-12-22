@@ -111,14 +111,14 @@ def test_each_fluid_uses_its_own_limits(provider, fluid):
     session = _run(provider, 5000, fluid=fluid)
     r = session.result
     assert isinstance(session.current_combination(), ValidCombination)
-    for limit, temp, q in [(r.suction_limit_pa, 280.15, 1), (r.liquid_limit_pa, 318.15, 0)]:
-        expected = PropsSI("P", "T", temp, "Q", q, fluid) - PropsSI("P", "T", temp - 1, "Q", q, fluid)
+    for limit, temp, q, delta in [(r.suction_limit_pa, 280.15, 1, 1.5), (r.liquid_reference_pa, 318.15, 0, 1.0)]:
+        expected = PropsSI("P", "T", temp, "Q", q, fluid) - PropsSI("P", "T", temp - delta, "Q", q, fluid)
         assert limit == pytest.approx(expected)
 
 
 def test_lift_is_not_friction(provider):
     session = _run(provider, 5000, total_length_m=30, vertical_length_m=12)
-    assert session.selection == PipeSelection("acr_3_8", "acr_5_8")
+    assert session.selection == PipeSelection("acr_1_4", "acr_1_2")
     assert not session.auto_sizing.reason
     assert "總壓降超過" in auto_liquid_notice(session, FMT)[1]
 
@@ -144,11 +144,43 @@ def test_limits_are_inclusive_but_sc_is_strict(provider):
 
     r = _run(provider, 5000).result
     line = r.liquid_lines["acr_1_4"]
-    r = replace(r, liquid_limit_pa=line.dp_friction_with_elbows_pa,
-                suction_limit_pa=r.suction_lines["acr_1_2"].dp_friction_with_elbows_pa)
+    r = replace(r, suction_limit_pa=r.suction_lines["acr_1_2"].dp_friction_with_elbows_pa)
     assert choose_pipes(r, PipeSelection("acr_5_8", "acr_5_8")).selection == PipeSelection()
     r = replace(r, liquid_lines={**r.liquid_lines, "acr_1_4": replace(line, min_margin_k=2.0)})
     assert choose_pipes(r, PipeSelection()).selection.liquid_size_id == "acr_3_8"
+
+
+@pytest.mark.parametrize("fluid, capacity_w, expected", [
+    ("R410A", 3500, ("acr_1_4", "acr_1_2")), ("R410A", 5000, ("acr_1_4", "acr_1_2")),
+    ("R410A", 6000, ("acr_1_4", "acr_5_8")), ("R410A", 7100, ("acr_3_8", "acr_5_8")),
+    ("R32", 2500, ("acr_1_4", "acr_3_8")), ("R32", 5000, ("acr_1_4", "acr_1_2")),
+    ("R32", 7100, ("acr_1_4", "acr_1_2")), ("R32", 8000, ("acr_1_4", "acr_5_8")),
+])
+def test_household_sizes_match_practice(provider, fluid, capacity_w, expected):
+    """家用容量的選型結果。R410A 5 kW 曾因液管、吸氣管都用 1 K 淘汰而選成 3／5 分。"""
+    session = _run(provider, capacity_w, fluid=fluid)
+    assert session.selection == PipeSelection(*expected) and not session.auto_sizing.reason
+
+
+def test_friction_over_reference_warns_but_does_not_reject(provider):
+    from application.engineering.piping_design.auto_liquid import sizing_status
+
+    session = _run(provider, 5000, fluid="R410A")
+    study, combo = session.result, session.current_combination()
+    assert all(line.profile[-1].friction_delta_t_k > 1 for line in (combo.liquid, combo.suction))
+    kind, text = auto_liquid_notice(session, FMT)
+    assert kind == "w" and "液管摩擦等效" in text and "吸氣管摩擦等效" in text
+    assert f"COP 相對無管路 {combo.delta_cop_percent:+.1f}%" in text
+    assert sizing_status(session, combo.suction, study.suction_limit_pa) == ("自動選型・摩擦超過參考值", "w")
+    # 沒有超過參考值時不可出現提醒
+    assert "摩擦等效" not in auto_liquid_notice(_run(provider, 5000), FMT)[1]
+
+
+def test_missing_liquid_reference_does_not_block_sizing(provider):
+    from application.engineering.piping_design.session import choose_pipes
+
+    r = replace(_run(provider, 5000).result, liquid_reference_pa=None)
+    assert not choose_pipes(r, PipeSelection()).reason
 
 
 def test_missing_limit_and_invalid_previous_pair_do_not_claim_success(provider):

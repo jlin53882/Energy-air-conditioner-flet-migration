@@ -13,7 +13,7 @@ TERMS = {
         "自動選型按液管、吸氣管由小到大，取第一組達標的有效循環。最高 COP 只比較固定液管下可計算的吸氣管。",
         "ΔP = 入口壓力 − 出口壓力。總壓差含直管、彎頭及高差，靜壓為負表示壓力回升。abs 表示絕對壓力。",
         "摩擦等效 ΔTsat = T0 − Tsat(P0 − 直管及彎頭損失)。液管用冷凝端，吸氣管用蒸發端。排除高差，與實際降溫不同。",
-        "1 K 是摩擦設計參考。壓降使用率 = 摩擦含彎頭 ÷ 允許壓降。總壓差超過 100 kPa 另作提醒。",
+        "摩擦等效超過 1 K 只提醒。吸氣管超過 1.5 K 才淘汰，這是專案設定，不是標準規定。液管只依過冷裕量淘汰。總壓差超過 100 kPa 另作提醒。",
         "設計超限仍可計算。物理無效表示超出單相模型，例如閃蒸或壓力異常。無法換算時不以零代替。",
     ),
     "熱力狀態": (
@@ -45,9 +45,9 @@ def glossary():
 
 def sizing_card(session, combo, fmt):
     rows = []
-    for name, line, limit in (("液管", combo.liquid, session.result.liquid_limit_pa),
+    for name, line, limit in (("液管", combo.liquid, session.result.liquid_reference_pa),
                               ("吸氣管", combo.suction, session.result.suction_limit_pa)):
         rows.append(ft.Row([txt(name, 13, C.ink), tag(*sizing_status(session, line, limit)),
                             *[hint(v, C.ink2) for v in sizing_facts(line, limit, fmt)[:2]]], wrap=True, spacing=12))
     return card("目前管徑的設計檢查", *rows, *[hint(note) for note in selection_reasons(session, fmt)],
-                sub="對照摩擦上限，不計高差。手動選擇將於下次計算重設。" if session.selection_is_manual else "摩擦上限不計高差。")
+                sub="摩擦不計高差。手動選擇將於下次計算重設。" if session.selection_is_manual else "摩擦不計高差。")

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from domain.engineering.piping_design.catalog import IN_TO_M, SIZE_IDS, catalog_entry
-from domain.engineering.piping_design.results import MIN_SC_K, LineSolution, ValidCombination
+from domain.engineering.piping_design.results import MIN_SC_K, REFERENCE_DT_K, LineSolution, ValidCombination, friction_threshold_k
 from domain.engineering.piping_design.study import StudyResult
 from domain.units import engineering_units as eu
 
@@ -306,7 +306,7 @@ def sweep_charts(result, fmt: Fmt) -> list[ChartSpec]:
             value = getattr(point, role + "_dt_k")
             return None if value is None else fmt.delta_t_value(value)[0]
         chart = spec("sw_" + role + "_dt", name + "摩擦等效 ΔTsat", "ΔTsat（" + fmt.delta_t_value(1)[1] + "）",
-                     get_dt, dt_refs(fmt))
+                     get_dt, dt_refs(fmt, role))
         return replace(chart, gaps=tuple(gap or ("無法換算" if value is None else "")
                                          for gap, value in zip(gaps, chart.series[0].values, strict=True)))
 
@@ -350,9 +350,19 @@ def sc_refs(fmt):
     return (("飽和液 0", 0.0), (f"SC > {plain_number(value)} {unit}", value))
 
 
-def dt_refs(fmt):
-    value, unit = fmt.delta_t_value(1.0)
-    return ((f"上限 {plain_number(value)} {unit}", value),)
+def dt_refs(fmt, role):
+    """參考線：兩管都有提醒用參考值，只有吸氣管另有淘汰上限。"""
+    reference, unit = fmt.delta_t_value(REFERENCE_DT_K)
+    refs = ((f"參考 {plain_number(reference)} {unit}", reference),)
+    limit = fmt.delta_t_value(friction_threshold_k(role))[0]
+    return refs if limit == reference else (*refs, (f"上限 {plain_number(limit)} {unit}", limit))
+
+
+def friction_grade(value, refs):
+    """長條顏色：參考值內 ok，超過參考值 wa，超過淘汰上限 hi。"""
+    if value <= refs[0][1]:
+        return "ok"
+    return "wa" if len(refs) == 1 or value <= refs[-1][1] else "hi"
 
 
 def friction_chart(result, role, fmt):
@@ -365,7 +375,7 @@ def friction_chart(result, role, fmt):
         gaps.append(STATUS_LABELS[status_of(line)] if not isinstance(line, LineSolution) else "無法換算" if dt is None else "")
     title = ("液管" if role == "liquid" else "吸氣管") + "摩擦等效飽和溫差"
     return ChartSpec("dt_" + role, title, f"ΔTsat（{fmt.delta_t_value(1)[1]}）", _categories(),
-                     (ChartSeries("ΔTsat", tuple(values)),), tuple(gaps), dt_refs(fmt), "含彎頭，不含高差")
+                     (ChartSeries("ΔTsat", tuple(values)),), tuple(gaps), dt_refs(fmt, role), "含彎頭，不含高差")
 
 
 def profile_spec(line, metric: str, role: str, fmt: Fmt) -> ChartSpec:
@@ -408,7 +418,7 @@ def profile_spec(line, metric: str, role: str, fmt: Fmt) -> ChartSpec:
     elif metric == "equivalent":
         label = f"摩擦等效 ΔTsat（{unit}）"
         curves = (series("ΔTsat", lambda s: None if s.friction_delta_t_k is None else fmt.delta_t_value(s.friction_delta_t_k)[0]),)
-        refs = dt_refs(fmt)
+        refs = dt_refs(fmt, role)
     elif metric == "density":
         label = "密度（lb/ft³）" if fmt.ip else "密度（kg/m³）"
         curves = (series("密度", lambda s: eu.kg_m3_to_lb_ft3(s.density_kg_m3) if fmt.ip else s.density_kg_m3),)

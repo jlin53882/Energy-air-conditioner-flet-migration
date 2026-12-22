@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from application.engineering.piping_design.comparison import friction_grade
+
 from .figures import SERIES, TEXT, TEXT2, _png, _style, configure_fonts
 
 _GAP_COLOR = "#8a8a8a"
@@ -43,7 +45,7 @@ def render_chart(spec: Any) -> bytes | None:
                 continue
             color = SERIES[index % len(SERIES)]
             if spec.key.startswith("dt_") and spec.ref_lines:
-                color = "#2E7D4F" if value <= spec.ref_lines[0][1] else "#C2410C"
+                color = {"ok": "#2E7D4F", "wa": "#B7791F", "hi": "#C2410C"}[friction_grade(value, spec.ref_lines)]
             ax.bar(x + offset, value, width * 0.92, color=color,
                    label=series.name if x == _first_index(series.values) else None)
             ax.annotate(f"{value:.3g}", (x + offset, value), ha="center", va="bottom" if value >= 0 else "top",

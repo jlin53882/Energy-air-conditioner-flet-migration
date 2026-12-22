@@ -1,7 +1,9 @@
 """冷凍循環與管路頁共用的雙管選型說明。"""
 
 from domain.engineering.piping_design.inputs import PRIMARY_THRESHOLD_M_S
-from domain.engineering.piping_design.results import LineSolution, LiquidFlash, ValidCombination, design_issues
+from domain.engineering.piping_design.results import (
+    MAX_SUCTION_DT_K, REFERENCE_DT_K, LineSolution, LiquidFlash, ValidCombination, design_issues, design_notices, friction_threshold_k,
+)
 
 from domain.engineering.piping_design.catalog import SIZE_IDS
 
@@ -33,8 +35,8 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
         old = result.liquid_lines[auto.previous.liquid_size_id]
         if not isinstance(old, LineSolution):
             status += f"（原 {size_label(auto.previous.liquid_size_id)} {failure_message(old, fmt)}）"
-    limits = (f"沿程最低 SC 須高於 {fmt.delta_t(MIN_SC_K)}，摩擦含彎頭上限（等效 {fmt.delta_t(1.0)}）"
-              f"液管 {fmt.pressure_difference(result.liquid_limit_pa)}、吸氣管 {fmt.pressure_difference(result.suction_limit_pa)}")
+    limits = (f"液管沿程最低 SC 須高於 {fmt.delta_t(MIN_SC_K)}，吸氣管摩擦含彎頭上限 {fmt.pressure_difference(result.suction_limit_pa)}"
+              f"（等效 {fmt.delta_t(MAX_SUCTION_DT_K)}）")
     notes = [status, limits]
     warnings = []
     if isinstance(combo, ValidCombination):
@@ -42,6 +44,11 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
         for name, line in (("液管", combo.liquid), ("吸氣管", combo.suction)):
             if line.dp_total_pa > 100_000:
                 warnings.append(f"{name}總壓降超過 {fmt.pressure_difference(100_000)}，請檢查高差與壓降")
+            if design_notices(line):
+                warnings.append(f"{name}摩擦等效 {dt_text(line.profile[-1].friction_delta_t_k, fmt)}，"
+                                f"參考值 {fmt.delta_t(REFERENCE_DT_K)}")
+        if design_notices(combo.suction):
+            warnings.append(f"COP 相對無管路 {combo.delta_cop_percent:+.1f}%，可改選大一級吸氣管比較")
         oil = combo.suction.oil_return
         if oil and oil.applicable:
             if any(x.threshold_m_s == PRIMARY_THRESHOLD_M_S and not x.met for x in oil.thresholds):
@@ -62,20 +69,23 @@ def sizing_facts(line, limit, fmt):
     loss = line.dp_friction_with_elbows_pa
     dt = line.profile[-1].friction_delta_t_k
     ratio = f"{loss / limit:.1%}" if limit else "—"
-    return (f"摩擦含彎頭 {fmt.pressure_difference(loss, 2)} ／ {fmt.pressure_difference(limit, 2)}（{ratio}）",
-            f"等效 ΔTsat {dt_text(dt, fmt)} ／ {fmt.delta_t(1)}",
-            f"溫差餘量 {dt_text(None if dt is None else 1 - dt, fmt)}")
+    threshold = friction_threshold_k(line.role)
+    label = "上限" if line.role == "suction" else "參考"
+    return (f"摩擦含彎頭 {fmt.pressure_difference(loss, 2)} ／ {label} {fmt.pressure_difference(limit, 2)}（{ratio}）",
+            f"等效 ΔTsat {dt_text(dt, fmt)} ／ {label} {fmt.delta_t(threshold)}",
+            f"溫差餘量 {dt_text(None if dt is None else threshold - dt, fmt)}")
 
 
 def sizing_status(session, line, limit):
     issues = design_issues(line, limit)
     if issues:
         return "、".join(issues), "w" if limit is not None else ""
+    label = "符合條件"
     if not session.selection_is_manual and session.auto_sizing and not session.auto_sizing.reason:
-        selected = getattr(session.auto_sizing.selection, line.role + "_size_id")
-        if selected == line.tube.size_id:
-            return "自動選型", "ok"
-    return "符合條件", "ok"
+        if getattr(session.auto_sizing.selection, line.role + "_size_id") == line.tube.size_id:
+            label = "自動選型"
+    notices = design_notices(line)
+    return "・".join((label, *notices)), "w" if notices else "ok"
 
 
 def selection_reasons(session, fmt):
@@ -85,7 +95,7 @@ def selection_reasons(session, fmt):
         return []
     notes = []
     for name, sid, lines, limit in (
-        ("液管", auto.selection.liquid_size_id, study.liquid_lines, study.liquid_limit_pa),
+        ("液管", auto.selection.liquid_size_id, study.liquid_lines, None),
         ("吸氣管", auto.selection.suction_size_id, study.suction_lines, study.suction_limit_pa),
     ):
         index = SIZE_IDS.index(sid)

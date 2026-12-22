@@ -98,7 +98,7 @@ class ChartsSection:
                 gain = "—" if previous is None else fmt.delta_t(line.min_margin_k - previous)
                 rows.append([name, bar, fmt.length(line.min_margin_position_m), fmt.pressure_difference(line.dp_total_pa, 2),
                              fmt.pressure_difference(line.dp_friction_with_elbows_pa, 2), dt_text(line.profile[-1].friction_delta_t_k, fmt),
-                             tag(*sizing_status(session, line, result.liquid_limit_pa)), gain])
+                             tag(*sizing_status(session, line, result.liquid_reference_pa)), gain])
                 previous = line.min_margin_k
             else:
                 rows.append([name, "—", "—", "—", "—", "—", hint(failure_message(line, fmt), C.er), "—"])
@@ -107,7 +107,7 @@ class ChartsSection:
                 Col("SC 增量", 1.3))
         return card("液管檢查：沿程最低過冷度", ft.Container(txt(head, ds.BODY, C.ink, W5), margin=ft.Margin.only(bottom=8)),
                     scroll_table(cols, rows, self.ctx.content_width() - 36, 1380 if fmt.ip else 1220, on=on),
-                    sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；自動選型另檢查過冷裕量與兩管摩擦壓降。")
+                    sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；自動選型另檢查過冷裕量與吸氣管摩擦壓降。")
 
     # ----- 吸氣管 -----
     def suction(self) -> ft.Control:
@@ -135,8 +135,8 @@ class ChartsSection:
                     legend_item("總壓差", C.ink)], spacing=14, run_spacing=6, wrap=True)], spacing=4, tight=True)
         dt = comparison.friction_chart(session.result, self.dp_role, fmt)
         dt_cell = ft.Column([_title(dt.title + "（含彎頭，不含高差）"),
-                             self._bars(dt, ("ok",), mark=dp_mark, ref_colors=("wa",),
-                                        color_of=lambda v: "ok" if v <= dt.ref_lines[0][1] else "hi",
+                             self._bars(dt, ("ok",), mark=dp_mark, ref_colors=("wa", "hi"),
+                                        color_of=lambda v: comparison.friction_grade(v, dt.ref_lines),
                                         label_fmt=lambda v: f"{v:.3f}")], spacing=4, tight=True)
         grid = ft.Column([
             self._pair(ft.Column([_title("理論 COP"), self._bars(cop, ("pr",), mark=mark, label_fmt=lambda v: f"{v:.3f}",

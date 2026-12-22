@@ -246,15 +246,32 @@ CombinationResult = ValidCombination | InvalidCombination
 
 
 MIN_SC_K = 2.0
+REFERENCE_DT_K = 1.0
+"""摩擦等效飽和溫差的設計參考。超過只提醒，不淘汰管徑。"""
+MAX_SUCTION_DT_K = 1.5
+"""吸氣管自動選型的摩擦等效溫差上限（專案設定，不是標準規定值）。"""
 
 
-def design_issues(line: LineSolution, limit_pa: float | None) -> tuple[str, ...]:
-    """Use unrounded values, including elbows but excluding elevation."""
-    issues = []
-    if line.role == "liquid" and line.min_margin_k <= MIN_SC_K:
-        issues.append("過冷裕量不足")
-    if limit_pa is None:
-        issues.append("無法判定")
-    elif line.dp_friction_with_elbows_pa > limit_pa:
-        issues.append("壓降超限")
-    return tuple(issues)
+def friction_threshold_k(role: str) -> float:
+    """畫面與圖表對照的等效溫差：吸氣管是淘汰上限，液管是提醒用參考值。"""
+    return MAX_SUCTION_DT_K if role == "suction" else REFERENCE_DT_K
+
+
+def design_issues(line: LineSolution, suction_limit_pa: float | None) -> tuple[str, ...]:
+    """會淘汰管徑的條件，使用未四捨五入的數值。
+
+    液管只看過冷裕量：理論 COP 不受液管壓降影響，只要不閃蒸且留有裕量即可。
+    吸氣管看摩擦（含彎頭、不含高差）是否超過上限。"""
+    if line.role == "liquid":
+        return ("過冷裕量不足",) if line.min_margin_k <= MIN_SC_K else ()
+    if suction_limit_pa is None:
+        return ("無法判定",)
+    return ("壓降超限",) if line.dp_friction_with_elbows_pa > suction_limit_pa else ()
+
+
+def design_notices(line: LineSolution) -> tuple[str, ...]:
+    """只提醒、不淘汰的條件。"""
+    dt = line.profile[-1].friction_delta_t_k
+    if dt is None:
+        return ("無法換算摩擦溫差",)
+    return ("摩擦超過參考值",) if dt > REFERENCE_DT_K else ()

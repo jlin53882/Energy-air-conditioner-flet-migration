@@ -16,11 +16,18 @@ from domain.units.converter import CanonicalUnitConverter
 from tests.engineering.piping_design.test_ui import _texts
 
 BLENDS = DESIGN_BLENDS
+SEGMENTS = 50  # 這裡只看泡點、露點語意，不看分段精度
 
 
 @pytest.fixture(scope="module")
 def provider():
     return ThermodynamicStateService(CanonicalUnitConverter())
+
+
+@pytest.fixture(scope="module")
+def studies(provider):
+    """每種冷媒只解一次，供本檔測試共用。"""
+    return {fluid: solve_study(provider, replace(StudyConditions(), fluid=fluid, segments=SEGMENTS)) for fluid in BLENDS}
 
 
 @pytest.mark.parametrize("name, expected", [("R410A", "R410A"), (" r407c ", "R407C"), ("R32", "R32")])
@@ -61,9 +68,9 @@ def test_saturation_reports_bubble_and_dew(provider, fluid):
 
 
 @pytest.mark.parametrize("fluid", BLENDS)
-def test_study_uses_dew_for_evaporation_and_bubble_for_condensing(provider, fluid):
-    conditions = replace(StudyConditions(), fluid=fluid)
-    result = solve_study(provider, conditions)
+def test_study_uses_dew_for_evaporation_and_bubble_for_condensing(studies, fluid):
+    result = studies[fluid]
+    conditions = result.conditions
     boundary = result.boundary
     assert boundary.evaporating_pressure_pa == pytest.approx(
         CP.PropsSI("P", "T", conditions.evaporating_temperature_k, "Q", 1, fluid), rel=1e-9)
@@ -77,9 +84,9 @@ def test_study_uses_dew_for_evaporation_and_bubble_for_condensing(provider, flui
     assert first_suction.margin_k == pytest.approx(conditions.superheat_k, abs=0.05)
 
 
-def test_discharge_superheat_is_measured_from_dew_point(provider):
-    conditions = replace(StudyConditions(), fluid="R407C")
-    result = solve_study(provider, conditions)
+def test_discharge_superheat_is_measured_from_dew_point(studies):
+    result = studies["R407C"]
+    conditions = result.conditions
     cycle = result.combinations[("acr_3_8", "acr_5_8")].cycle
     dew = CP.PropsSI("T", "P", cycle.condensing_pressure_pa, "Q", 1, "R407C")
     expected = Fmt("SI").delta_t(cycle.states["2"].temperature_k - dew)

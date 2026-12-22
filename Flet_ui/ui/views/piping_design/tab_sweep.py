@@ -285,6 +285,8 @@ class SweepPanel:
                 rows.append([row[0], ft.Column([tag(row[1], "er"), hint(row[2])], spacing=3, tight=True), *(["—"] * 9)])
             else:
                 badge = tag("符合條件", "ok") if point.design_status == "符合條件" else hint(point.design_status, C.wa)
+                if point.design_notice:
+                    badge = ft.Column([badge, hint(point.design_notice, C.wa)], spacing=3, tight=True)
                 rows.append([row[0], badge, row[3], row[4], dt_text(point.liquid_dt_k, fmt), dt_text(point.suction_dt_k, fmt),
                              fmt.power(point.delta_power_w), row[5], row[6], row[7], row[8]])
         cols = (Col("點", 1.5, True), Col("狀態", 1.6, True), Col("COP", 0.9), Col("ΔCOP", 0.9),
