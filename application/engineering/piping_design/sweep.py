@@ -20,8 +20,8 @@ from domain.engineering.piping_design.common import LIQUID_ROLE, SUCTION_ROLE, P
 from domain.engineering.piping_design.cycle import solve_baseline, solve_boundary
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import FluidModel, PipingPropertyProvider
-from domain.engineering.piping_design.results import ValidCombination, design_issues
-from domain.engineering.piping_design.study import combine, one_kelvin_drop, solve_line
+from domain.engineering.piping_design.results import MAX_SUCTION_DT_K, ValidCombination, design_issues, design_notices
+from domain.engineering.piping_design.study import combine, saturation_drop, solve_line
 
 from .plain import plain_number
 from .presentation import STATUS_LABELS, Fmt, failure_message, oil_assessment_at, size_label, status_of
@@ -134,6 +134,8 @@ class SweepPoint:
     suction_dt_k: float | None = None
     delta_power_w: float | None = None
     design_status: str = "無法判定"
+    design_notice: str = ""
+    """只提醒、不影響是否符合條件的項目。"""
 
 
 @dataclass(frozen=True)
@@ -180,14 +182,14 @@ def _solve_point(provider: PipingPropertyProvider, request: SweepRequest, index:
     perf = combo.cycle.performance
     oil, item = oil_assessment_at(combo, request.oil_reference_m_s)
     applicable = bool(oil is not None and oil.applicable and item is not None)
-    limits = (one_kelvin_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0),
-              one_kelvin_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0))
-    issues = [name + issue for name, line, limit in zip(("液管", "吸氣管"), (liquid, suction), limits, strict=True)
-              for issue in design_issues(line, limit)]
+    limit = saturation_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0, MAX_SUCTION_DT_K)
+    named = (("液管", liquid), ("吸氣管", suction))
+    issues = [name + issue for name, line in named for issue in design_issues(line, limit)]
+    notices = [name + notice for name, line in named for notice in design_notices(line)]
     return SweepPoint(
         liquid_dt_k=liquid.profile[-1].friction_delta_t_k, suction_dt_k=suction.profile[-1].friction_delta_t_k,
         delta_power_w=perf.compressor_power_w - baseline.cycle.performance.compressor_power_w,
-        design_status="、".join(issues) or "符合條件",
+        design_status="、".join(issues) or "符合條件", design_notice="、".join(notices),
         status="valid", reason="", cop=perf.cop, baseline_cop=baseline.cycle.performance.cop,
         delta_cop=combo.delta_cop,
         delta_cop_percent=combo.delta_cop_percent, capacity_w=perf.capacity_w, power_w=perf.compressor_power_w,

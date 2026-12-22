@@ -13,6 +13,10 @@ from .reference_state import ReferenceStatePolicy, ReferenceStateService, canoni
 
 KnownProperty = tuple[str, float, str]
 
+# 管路設計可用的混合冷媒：CoolProp 內建 pseudo-pure 模型（支援 reference state 與 P-H 查詢）。
+# R454B 只有混合物模型（不支援 reference state、P-H 查詢慢），未列入。
+DESIGN_BLENDS = ("R410A", "R407C")
+
 # 壓力與溫度落在飽和邊界的判定容差（相對壓力差）。CoolProp 在 |p_sat(T) − p| / p 小於
 # 1e-6（「within 1e-4 %」）時拒絕以 (P, T) 求解；此處放寬為 1e-5，只作為失敗後的分類依據。
 PT_SATURATION_RELATIVE_TOLERANCE = 1e-5
@@ -75,6 +79,27 @@ class ThermodynamicStateService:
                         raise ValueError("目前僅支援純冷媒，無法計算混合冷媒的溫度滑移")
                 return canonical if candidate.casefold() == canonical.casefold() else candidate
         raise ValueError("CoolProp 無法辨識冷媒名稱，請檢查拼字")
+
+    def resolve_design_fluid(self, name: str) -> str:
+        """管路設計可用的冷媒：純冷媒，加上 :data:`DESIGN_BLENDS` 的混合冷媒。
+
+參數：
+    name: 使用者輸入。
+
+回傳：
+    流體名稱。
+
+引發：
+    ValueError：空白、無法辨識或不支援的混合物。"""
+        for blend in DESIGN_BLENDS:
+            if name.strip().upper() == blend:
+                return blend
+        try:
+            return self.resolve_pure_fluid(name)
+        except ValueError as error:
+            if "混合" not in str(error):
+                raise
+            raise ValueError(f"混合冷媒目前只支援 {'、'.join(DESIGN_BLENDS)}") from error
 
     def is_fluid_valid(self, fluid_name: str) -> bool:
         """回傳 CoolProp 是否辨識指定的流體識別字。

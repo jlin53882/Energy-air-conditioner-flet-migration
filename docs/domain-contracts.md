@@ -114,6 +114,13 @@ Flet 與 Telegram 負責 label、display unit、string 以及 message/control re
 
 循環與冷凝器 Exergy 的狀態點是 `ThermoStatePoint`（見 §10），帶有流體、求解時實際使用的 reference state 與來源；冷凍效果與冷凝器㶲平衡的焓差、熵差都經基準防護後才相減。
 
+### 9.1 管路設計的混合冷媒
+
+- 管路設計接受純冷媒，以及 `DESIGN_BLENDS`（R410A、R407C，CoolProp pseudo-pure 模型）。其他工具仍只收純冷媒。
+- Te 指露點、Tc 指泡點；液管過冷度對泡點，吸氣與排氣過熱度對露點。
+- 結果屬研究級：不模擬組成偏移，混合冷媒的管路壓降未經實驗驗證。
+- R454B 未支援：CoolProp 只有混合物模型，不支援 reference state，P-H 查詢也太慢。
+
 ## 10. State point contract
 
 `domain/state_points/` 定義跨工具共用的狀態點，全部使用 canonical SI。

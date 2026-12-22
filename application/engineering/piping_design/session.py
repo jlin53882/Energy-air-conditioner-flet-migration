@@ -95,11 +95,11 @@ def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
     liquids = [line for line in liquid.values() if isinstance(line, LineSolution)]
     if not liquids:
         reason = "全部閃蒸" if all(isinstance(x, LiquidFlash) for x in liquid.values()) else "液管無解"
-    elif result.liquid_limit_pa is None or result.suction_limit_pa is None:
-        reason = "無法換算 1 K 飽和壓差"
+    elif result.suction_limit_pa is None:
+        reason = "無法換算吸氣管摩擦上限"
     else:
         eligible = {i for i, line in liquid.items() if isinstance(line, LineSolution)
-                    and not design_issues(line, result.liquid_limit_pa)}
+                    and not design_issues(line, None)}
         eligible_suction = {i for i, line in suction.items() if isinstance(line, LineSolution)
                             and not design_issues(line, result.suction_limit_pa)}
         for pair in valid:
@@ -107,8 +107,6 @@ def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
                 return AutoSizing(pair, previous)
         if max(line.min_margin_k for line in liquids) <= MIN_SC_K:
             reason = "液管過冷裕量不足"
-        elif not eligible:
-            reason = "過冷裕量達標的液管均超過摩擦壓降上限"
         elif not eligible_suction:
             reason = "無可計算且摩擦壓降達標的吸氣管"
         else:

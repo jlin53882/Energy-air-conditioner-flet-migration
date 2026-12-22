@@ -17,7 +17,7 @@ from .oil_return import assess_oil_return
 from .properties import FluidModel, PipingPropertyProvider
 from .results import (
     Baseline, Boundary, CombinationKey, CombinationResult, InvalidCombination, InvalidPhysicalState, LineResult,
-    LineSolution, SolverFailure, ValidCombination,
+    LineSolution, SolverFailure, ValidCombination, friction_threshold_k,
 )
 
 
@@ -33,8 +33,10 @@ class StudyResult:
     combinations: dict[tuple[str, str], CombinationResult]
     state_queries: int
     transport_queries: int
-    liquid_limit_pa: float | None
+    liquid_reference_pa: float | None
+    """液管摩擦參考壓差（等效 1 K），只提醒不淘汰。"""
     suction_limit_pa: float | None
+    """吸氣管摩擦上限（等效 1.5 K），超過即淘汰。"""
 
     def combination(self, liquid_id: str, suction_id: str) -> CombinationResult:
         """取得某一組合。
@@ -135,10 +137,10 @@ def combine(model: FluidModel, conditions: StudyConditions, boundary: Boundary, 
     return ValidCombination(key, liquid, suction, cycle, delta, delta / base_cop * 100.0)
 
 
-def one_kelvin_drop(model: FluidModel, pressure: float, temperature: float, quality: float) -> float | None:
-    """同一冷媒、同一飽和支線的 1 K 壓差。超出物性範圍仍保留研究結果。"""
+def saturation_drop(model: FluidModel, pressure: float, temperature: float, quality: float, delta_k: float) -> float | None:
+    """同一冷媒、同一飽和支線下降 ``delta_k`` 對應的壓差。超出物性範圍仍保留研究結果。"""
     try:
-        lower = model.state([("T", temperature - 1.0), ("Q", quality)], "選型飽和溫差")
+        lower = model.state([("T", temperature - delta_k), ("Q", quality)], "選型飽和溫差")
     except (StateQueryError, ValueError, RuntimeError):
         return None
     drop = pressure - float(lower["P"])
@@ -169,7 +171,9 @@ def solve_study(provider: PipingPropertyProvider, conditions: StudyConditions,
                                          liquid_lines[liquid_id], suction_lines[suction_id])
         for liquid_id in SIZE_IDS for suction_id in SIZE_IDS
     }
-    liquid_limit = one_kelvin_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0)
-    suction_limit = one_kelvin_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0)
+    liquid_reference = saturation_drop(model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0,
+                                       friction_threshold_k(LIQUID_ROLE))
+    suction_limit = saturation_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0,
+                                    friction_threshold_k(SUCTION_ROLE))
     return StudyResult(conditions, boundary, baseline, liquid_lines, suction_lines, combinations,
-                       model.state_queries, model.transport_queries, liquid_limit, suction_limit)
+                       model.state_queries, model.transport_queries, liquid_reference, suction_limit)

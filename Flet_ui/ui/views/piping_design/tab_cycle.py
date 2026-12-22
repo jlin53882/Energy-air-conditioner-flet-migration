@@ -12,7 +12,7 @@ from application.engineering.piping_design.input_form import (
     FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
 )
 from application.engineering.piping_design.presentation import (
-    DASH, PRESSURE_UNITS, failure_message, size_label,
+    DASH, PRESSURE_UNITS, failure_message, fluid_label, size_label,
 )
 from application.engineering.piping_design.session import Freshness, JobState
 from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
@@ -133,7 +133,7 @@ class CycleTab(PipingTab):
             frozenset({"vertical"}) if self.position != session.conditions.indoor_position else frozenset())
         parsed, errors = parse_form(self.values, self.ctx.fmt.system, session.conditions, self.position, dirty)
         try:
-            fluid = session.provider.resolve_pure_fluid(self.fluid)
+            fluid = session.provider.resolve_design_fluid(self.fluid)
         except ValueError as error:
             errors["fluid"] = str(error)
         self.errors = errors
@@ -234,11 +234,11 @@ class CycleTab(PipingTab):
         busy = session.job_state in (JobState.RUNNING, JobState.CANCELLING)
         running = session.job_state == JobState.RUNNING
         half = (self.ctx.content_width() - 2 * (ds.CARD_PAD_X + 1) - 22) / 2
-        fluid = ft.TextField(value=self.fluid, label="冷媒設定", hint_text="輸入 CoolProp 純冷媒名稱",
+        fluid = ft.TextField(value=self.fluid, label="冷媒設定", hint_text="輸入純冷媒名稱，或 R410A、R407C",
                              dense=True, text_size=14, color=C.ink,
                              error=self.errors.get("fluid"), disabled=busy, on_change=self._edit_fluid,
                              on_submit=self.calculate, expand=True)
-        thermal = ft.Column([ft.Row([fluid, txt("例如 R32、R134a、R600a", 12, C.mu)], spacing=12),
+        thermal = ft.Column([ft.Row([fluid, txt("例如 R32、R410A；混合冷媒 Te 為露點、Tc 為泡點", 12, C.mu)], spacing=12),
                              self._fields(THERMAL, half)], spacing=8, tight=True)
         geometry = ft.Column([txt("管路幾何（液管與吸氣管同長）", 12, C.ink2, W5),
                               ft.Row([self._fields(GEOMETRY, half * 0.62), self._position()], spacing=10, wrap=True,
@@ -275,7 +275,8 @@ class CycleTab(PipingTab):
         values = to_form(c, fmt.system)
         number = {spec.key: f"{grouped(values[spec.key])} {unit_of(spec, fmt.system)}" for spec in FIELDS}
 
-        items = [item("冷媒", c.fluid), item("Q<sub>e</sub>", number["capacity"]), item("T<sub>e</sub>", number["te"]),
+        items = [item("冷媒", fluid_label(c.fluid)), item("Q<sub>e</sub>", number["capacity"]),
+                 item("T<sub>e</sub>", number["te"]),
                  item("T<sub>c</sub>", number["tc"]),
                  item("SH<sub>8</sub>", number["sh"]), item("SC<sub>4</sub>", number["sc"]),
                  item("管長", f"{number['length']}（水平 {fmt.length(c.total_length_m - c.vertical_length_m)}"

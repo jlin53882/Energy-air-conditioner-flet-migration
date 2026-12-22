@@ -181,8 +181,8 @@ def build_cycle_diagram(model: FluidModel, cycle: PipedCycle, title: str, combo:
     paths.append(_isobar(model, p_e, st["7"].enthalpy_j_kg, st["8"].enthalpy_j_kg, "蒸發器 7→8（定壓）"))
     labelled = (("1", p1), ("2,3", p2), ("4", _pt_of(st["4"])), ("5", _pt_of(st["5"])), ("6,7", _pt_of(st["6"])),
                 ("8", _pt_of(st["8"])))
-    evap_t = float(model.state([("P", p_e), ("Q", 0.5)], "蒸發飽和")["T"])
-    cond_t = float(model.state([("P", p_c), ("Q", 0.5)], "冷凝飽和")["T"])
+    evap_t = float(model.state([("P", p_e), ("Q", 1.0)], "蒸發露點")["T"])
+    cond_t = float(model.state([("P", p_c), ("Q", 0.0)], "冷凝泡點")["T"])
     return CycleDiagram(title, tuple(paths), labelled,
                         "實線＝由模型算出的過程；虛線＝只掌握端點的示意。2≡3、6≡7 為簡化重合點。",
                         (evap_t, p_e), (cond_t, p_c))

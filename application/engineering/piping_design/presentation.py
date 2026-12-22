@@ -15,6 +15,7 @@ from domain.engineering.piping_design.results import (
     InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
 )
 from domain.engineering.piping_design.study import StudyResult
+from domain.thermodynamics.state_service import DESIGN_BLENDS
 from domain.units import engineering_units as eu
 
 from .plain import plain_number
@@ -645,7 +646,7 @@ def _margin_text(key: str, cycle: PipedCycle, fmt: Fmt, conditions, combo) -> st
     elif key == "8":
         kind, margin = "SH", conditions.superheat_k
     elif key in ("2", "3"):
-        kind, margin = "SH", point.temperature_k - conditions.condensing_temperature_k  # Tsat(Pc) = Tc
+        kind, margin = "SH", point.temperature_k - cycle.condensing_dew_temperature_k
     elif key == "5" and combo is not None and combo.liquid.profile:
         kind, margin = "SC", combo.liquid.profile[-1].margin_k
     elif key == "1" and combo is not None and combo.suction.profile:
@@ -679,6 +680,11 @@ def state_rows(cycle: PipedCycle, fmt: Fmt, conditions=None, combo=None) -> list
             PHASE_TEXT.get(point.phase, point.phase) or DASH, quality if point.quality is not None else "N/A", margin, point.source,
         ])
     return rows
+
+
+def fluid_label(fluid: str) -> str:
+    """冷媒顯示名稱；混合冷媒標示研究級。"""
+    return f"{fluid}（混合冷媒・研究級）" if fluid in DESIGN_BLENDS else fluid
 
 
 def conditions_summary(conditions, liquid_id: str | None, suction_id: str | None, fmt: Fmt) -> str:

@@ -75,7 +75,7 @@ class AnalysisTab(PipingTab):
         header = ft.Row([txt(name, ds.BODY, C.ink, W5, selectable=False),
                          tag(f"{compact_size(size_label(line.tube.size_id))}・ID {fmt.diameter(line.tube.inner_diameter_m)}")], spacing=8)
         session = self.ctx.session
-        limit = session.result.liquid_limit_pa if role == "liquid" else session.result.suction_limit_pa
+        limit = session.result.liquid_reference_pa if role == "liquid" else session.result.suction_limit_pa
         header.controls.append(tag(*sizing_status(session, line, limit)))
         header.wrap = True
         details = [hint(v, C.ink2) for v in sizing_facts(line, limit, fmt)]
@@ -83,9 +83,9 @@ class AnalysisTab(PipingTab):
             header.controls.append(tag("手動選擇"))
         if limit:
             used = share_of(line.dp_friction_with_elbows_pa, limit)
-            details.insert(1, ft.ProgressBar(value=min(used, 1), color=C.ok if used <= 1 else C.hi, bgcolor=C.bd, height=4))
+            details.insert(1, ft.ProgressBar(value=min(used, 1), color=C.ok if used <= 1 else C.wa if role == "liquid" else C.hi, bgcolor=C.bd, height=4))
         if role == "liquid":
-            details.append(hint(f"相對設計下限的過冷裕量 {margin_reserve(line, fmt)}"))
+            details.append(hint(f"相對參考值的過冷裕量 {margin_reserve(line, fmt)}"))
         return box(ft.Column([header, facts, *details], spacing=4, tight=True), C.prs if on else C.sf, C.pr if on else C.bd, radius=8,
                    pad=(9 if on else 10, 13 if on else 14), bd_width=2 if on else 1, expand=1, on_click=pick)
 

@@ -45,7 +45,11 @@ def test_shared_chart_units_and_ref_lines(example):
     def spec(metric):
         return comparison.profile_spec(line, metric, "liquid", ip)
     assert [v for _, v in spec("margin").ref_lines] == pytest.approx([0, 3.6])
-    assert spec("equivalent").ref_lines[0][1] == pytest.approx(1.8)
+    assert [v for _, v in spec("equivalent").ref_lines] == pytest.approx([1.8])
+    suction = comparison.friction_chart(session.result, "suction", ip).ref_lines
+    assert [v for _, v in suction] == pytest.approx([1.8, 2.7])
+    assert [comparison.friction_grade(v, suction) for v in (1.8, 2.7, 2.8)] == ["ok", "wa", "hi"]
+    assert comparison.friction_grade(9.0, spec("equivalent").ref_lines) == "wa"  # 液管只提醒
     assert spec("equivalent").series[0].values[-1] == pytest.approx(1.8 * line.profile[-1].friction_delta_t_k)
     actual, sat = spec("temperature").series
     assert sat.values[-1] - actual.values[-1] == pytest.approx(spec("margin").series[0].values[-1])
@@ -57,19 +61,21 @@ def test_shared_chart_units_and_ref_lines(example):
 
 def test_fixed_capacity_scan_summary_and_csv(example):
     session, services = example
-    req = SweepRequest(session.conditions, PipeSelection("acr_3_8", "acr_5_8"), "capacity", start=10, stop=12, step=2)
+    req = SweepRequest(session.conditions, PipeSelection("acr_3_8", "acr_5_8"), "capacity", start=10, stop=16, step=3)
     result = run_sweep(session.provider, req)
-    assert [p.design_status for p in result.points] == ["符合條件", "吸氣管壓降超限"]
-    assert "10.000 kW" in scan_summary(result, Fmt())
+    assert [p.design_status for p in result.points] == ["符合條件", "符合條件", "吸氣管壓降超限"]
+    assert [p.design_notice for p in result.points[:2]] == ["", "吸氣管摩擦超過參考值"]
+    assert "13.000 kW" in scan_summary(result, Fmt())
     assert all(p.suction_id == "acr_5_8" for p in result.points)
     ip = Fmt(UnitSystem.IP)
     spec = comparison.sweep_charts(result, ip)[0]
     assert spec.xs[0] == pytest.approx(eu.w_to_btu_h(10000))
-    assert parse_range("capacity", dict(start=str(spec.xs[0]), stop=str(spec.xs[1]), step=str(eu.w_to_btu_h(2000))), True) == pytest.approx((10, 12, 2))
+    assert parse_range("capacity", dict(start=str(spec.xs[0]), stop=str(spec.xs[1]), step=str(eu.w_to_btu_h(3000))), True) == pytest.approx((10, 13, 3))
     with services.export_sweep(result).open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     assert rows[-1]["design_status"] == "吸氣管壓降超限"
-    assert float(rows[-1]["suction_dt_K"]) > 1
+    assert float(rows[-1]["suction_dt_K"]) > 1.5
+    assert rows[1]["design_notice"] == "吸氣管摩擦超過參考值"
 
 
 def test_exports_preserve_existing_files_and_new_diagnostics(example):
