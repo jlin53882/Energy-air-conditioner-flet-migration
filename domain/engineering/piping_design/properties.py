@@ -22,7 +22,7 @@ from .common import ENTHALPY_TOLERANCE_J_KG, LIQUID_ROLE, FailureCode
 class PipingPropertyProvider(Protocol):
     """狀態與輸送性質服務（``ThermodynamicStateService`` 實作此協定）。"""
 
-    def resolve_pure_fluid(self, name: str) -> str: ...
+    def resolve_design_fluid(self, name: str) -> str: ...
 
     def calculate_state_si(
         self, fluid: str, known_si: Sequence[tuple[str, float]], reference_state: str = "DEF"
@@ -33,10 +33,11 @@ class PipingPropertyProvider(Protocol):
 
 @dataclass(frozen=True)
 class SaturationAt:
-    """某壓力下的飽和狀態。"""
+    """某壓力下的飽和狀態。混合冷媒的泡點與露點溫度不同（溫度滑移）。"""
 
     pressure_pa: float
-    temperature_k: float
+    bubble_temperature_k: float
+    dew_temperature_k: float
     h_liquid_j_kg: float
     h_vapor_j_kg: float
     rho_liquid_kg_m3: float
@@ -125,7 +126,7 @@ class FluidModel:
             liquid = self.state([("P", pressure_pa), ("Q", 0.0)], "當地飽和液")
             vapor = self.state([("P", pressure_pa), ("Q", 1.0)], "當地飽和氣")
             cached = SaturationAt(
-                pressure_pa, float(liquid["T"]), float(liquid["H"]), float(vapor["H"]),
+                pressure_pa, float(liquid["T"]), float(vapor["T"]), float(liquid["H"]), float(vapor["H"]),
                 float(liquid["D"]), float(vapor["D"]),
             )
             self._saturation[pressure_pa] = cached
@@ -175,6 +176,7 @@ class FluidModel:
         except (StateQueryError, RuntimeError, ValueError) as error:
             return PointFailure(FailureCode.PROPERTY_OUT_OF_RANGE, f"無法查詢 {pressure_pa:.0f} Pa 的飽和性質：{error}")
         liquid = role == LIQUID_ROLE
+        saturation_k = sat.bubble_temperature_k if liquid else sat.dew_temperature_k
         margin_h = (sat.h_liquid_j_kg - enthalpy_j_kg) if liquid else (enthalpy_j_kg - sat.h_vapor_j_kg)
         if margin_h < -ENTHALPY_TOLERANCE_J_KG:
             if liquid:
@@ -182,7 +184,7 @@ class FluidModel:
             return PointFailure(FailureCode.SUCTION_NOT_VAPOR, "比焓低於飽和氣焓：吸氣管已失去單相蒸氣。", margin_h)
         try:
             if margin_h <= ENTHALPY_TOLERANCE_J_KG:
-                temperature = sat.temperature_k
+                temperature = saturation_k
                 density = sat.rho_liquid_kg_m3 if liquid else sat.rho_vapor_kg_m3
                 on_boundary = True
             else:
@@ -195,8 +197,8 @@ class FluidModel:
             viscosity = self.viscosity(temperature, density)
         except (StateQueryError, RuntimeError, ValueError) as error:
             return PointFailure(FailureCode.PROPERTY_OUT_OF_RANGE, f"無法查詢管內物性：{error}", margin_h)
-        margin_k = (sat.temperature_k - temperature) if liquid else (temperature - sat.temperature_k)
+        margin_k = (saturation_k - temperature) if liquid else (temperature - saturation_k)
         return PipePoint(
-            pressure_pa, enthalpy_j_kg, temperature, sat.temperature_k, density, viscosity,
+            pressure_pa, enthalpy_j_kg, temperature, saturation_k, density, viscosity,
             0.0 if on_boundary else margin_k, margin_h, on_boundary,
         )

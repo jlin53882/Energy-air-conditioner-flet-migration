@@ -128,6 +128,7 @@ def complete_cycle(model: FluidModel, conditions: StudyConditions, boundary: Bou
         s2s = model.state([("P", p_c), ("S", float(s1["S"]))], "等熵壓縮出口")
         h2 = h1 + (float(s2s["H"]) - h1) / conditions.isentropic_efficiency
         s2 = model.state([("P", p_c), ("H", h2)], "壓縮機出口（狀態 2）")
+        dew_c = model.saturation(p_c).dew_temperature_k
     except (StateQueryError, RuntimeError, ValueError) as error:
         raise CycleAssemblyError(FailureCode.PROPERTY_OUT_OF_RANGE, f"無法完成循環物性：{error}") from error
     work_specific = h2 - h1
@@ -153,6 +154,7 @@ def complete_cycle(model: FluidModel, conditions: StudyConditions, boundary: Bou
             rejection - capacity - power,
         ),
         reference_state=model.reference_state,
+        condensing_dew_temperature_k=dew_c,
     )
 
 

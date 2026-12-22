@@ -426,7 +426,7 @@ def test_fluid_draft_discard_and_recalculation(view):
         field = ft.TextField(value=name)
         cycle._edit_fluid(SimpleNamespace(control=field))
 
-    for invalid in ("  ", "XYZ123", "R410A", "R32&R125"):
+    for invalid in ("  ", "XYZ123", "R404A", "R32&R125"):
         enter(invalid)
         assert not cycle.apply() and cycle.errors["fluid"]
         assert view.session.conditions.fluid == "R32"

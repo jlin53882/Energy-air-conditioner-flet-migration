@@ -186,6 +186,8 @@ class PipedCycle:
     condensing_pressure_pa: float
     performance: Performance
     reference_state: str
+    condensing_dew_temperature_k: float
+    """冷凝壓力下的露點溫度（排氣過熱度基準；純冷媒即 T_c）。"""
 
 
 @dataclass(frozen=True)
