@@ -341,6 +341,8 @@ def test_cycle_performance_is_reference_state_invariant(refrigeration) -> None:
 
 def test_interleaved_threads_do_not_contaminate_reference_states(state_service) -> None:
     """多執行緒交錯 IIR／ASHRAE／DEF 查詢同一冷媒，各自結果與其基準一致。"""
+    # 必須是真實服務：若 tests/engineering 的查詢重用洩漏到這裡，同步鎖失效也測不出來。
+    assert type(state_service).calculate_state_si.__module__ == "domain.thermodynamics.state_service"
     expected = {
         code: state_service.calculate_state_si("R717", [("T", T_MINUS_25C_K), ("Q", 1.0)], code)["H"]
         for code in ("IIR", "ASHRAE", "DEF")
