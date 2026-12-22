@@ -214,6 +214,7 @@ def test_exports_carry_quality_instead_of_subcooling(view):
     document = json.loads(files["result.json"].read_text(encoding="utf-8"))
     line = document["liquid_line"]
     assert document["conditions"]["metering"] == "outdoor"
+    assert line["friction_threshold_k"] is None and line["max_dp_share"] == 0.43
     assert line["two_phase"] and line["min_margin_k"] is None and 0 < line["outlet_quality"] < 1
     with files["liquid_profile.csv"].open(encoding="utf-8-sig") as handle:
         rows = list(csv.DictReader(handle))

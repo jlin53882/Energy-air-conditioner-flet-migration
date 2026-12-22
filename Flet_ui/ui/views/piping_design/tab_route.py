@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import flet as ft
 
 from application.engineering.piping_design.input_form import (
-    ROUTE_COLUMNS, convert_route_rows, parse_route, route_preview, route_rows,
+    ROUTE_COLUMNS, convert_route_rows, geometry_preview, parse_route, route_preview, route_rows,
 )
 from application.engineering.piping_design.loop_scene import route_scene
+
+from domain.engineering.piping_design.inputs import with_route
 
 from . import spec as ds
 from .kit import W5, border, button, hint, seg, txt
@@ -37,6 +41,8 @@ class RouteEditor:
         conditions = self.tab.ctx.session.conditions
         self.active = bool(conditions.route)
         self.rows = route_rows(conditions, self.tab.ctx.fmt.system) if self.active else []
+        self._left = None
+        """離開多段時的兩段式幾何；回來時若已改過，路徑列要重新展開。"""
 
     def convert(self, old, new) -> None:
         """切換顯示單位時換算草稿。"""
@@ -53,9 +59,21 @@ class RouteEditor:
             self.tab.ctx.refresh()
 
     def _pick(self, mode: str) -> None:
+        tab = self.tab
+        shape = geometry_preview(tab.values, tab.ctx.fmt.system, tab.position)  # 用畫面上的草稿，不是上次提交的條件
+        key = None if shape is None else (round(shape["horizontal_m"], 3), round(shape["net_height_m"], 3))
+        if mode == "simple":
+            self._left = key
+        elif not self.rows or key != self._left:  # 由目前的水平＋垂直展開，再讓使用者細分
+            if shape is None:
+                tab.errors["length"] = "請先填有效的總長與垂直長度，再切換多段"
+                tab.ctx.refresh()
+                return
+            draft = replace(with_route(tab.ctx.session.conditions, ()), vertical_length_m=shape["vertical_m"],
+                            total_length_m=shape["horizontal_m"] + shape["vertical_m"], indoor_position=tab.position)
+            self.rows = route_rows(draft, tab.ctx.fmt.system)
         self.active = mode == "route"
-        if self.active and not self.rows:  # 由目前的水平＋垂直展開，再讓使用者細分
-            self.rows = route_rows(self.tab.ctx.session.conditions, self.tab.ctx.fmt.system)
+        tab.errors.pop("length", None)
         self._changed()
 
     def _set(self, index: int, key: str, value: str) -> None:

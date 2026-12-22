@@ -218,6 +218,66 @@ def test_bad_row_keeps_the_draft_and_shows_which_segment(view):
     assert view.session.conditions.route == () and view.session.conditions.elbows_per_line == 4
 
 
+def test_switching_to_segments_starts_from_the_draft_and_ignores_hidden_fields(view):
+    view.select("cycle")
+    tab = view.tabs["cycle"]
+    assert not tab.route.active
+    tab._on_change("length", "abc")
+    tab.route._pick("route")
+    assert not tab.route.active and "length" in tab.errors  # 草稿無效時不展開，留在原欄位說明
+    tab._on_change("length", "30")
+    tab._on_change("vertical", "5")
+    tab.position = IndoorPosition.BELOW
+    tab.route._pick("route")
+    assert [(r["length"], r["dz"]) for r in tab.route.rows] == [("25", "0"), ("5", "-5")]
+    tab.route._set(0, "loss_k", "3")
+    tab.route._pick("simple")
+    tab.route._pick("route")
+    assert tab.route.rows[0]["loss_k"] == "3"  # 沒改兩段式欄位：保留已填的路徑
+    tab.route._pick("simple")
+    tab._on_change("length", "20")
+    tab.route._pick("route")
+    assert [r["length"] for r in tab.route.rows] == ["15", "5"]
+    tab._on_change("length", "abc")  # 隱藏欄位的壞文字不可擋住提交
+    assert tab.apply()
+    assert view.session.conditions.total_length_m == 20 and view.session.conditions.net_height_m == -5
+
+
+def test_untouched_segments_keep_their_exact_values_across_units():
+    exact = with_route(BASE, (RouteSegment(1.23456789, 0.123456789, 1 / 3, 0.987654321), RouteSegment(2.0)))
+    rows = convert_route_rows(convert_route_rows(route_rows(exact, SI), SI, IP), IP, SI)
+    assert parse_route(rows, SI) == (exact.route, "")
+    rows[0]["length"] = "1.5"
+    assert parse_route(rows, SI)[0] == (replace(exact.route[0], length_m=1.5), exact.route[1])
+
+
+@pytest.mark.parametrize("segments", [2, 20, 50, 200])
+def test_local_loss_in_a_short_last_segment_does_not_break_the_next_one(provider, segments):
+    c = with_route(replace(BASE, metering=Metering.OUTDOOR, segments=segments), (RouteSegment(10), RouteSegment(0.01, 0, 0, 10)))
+    line = solve_study(provider, c).liquid_lines["acr_1_4"]
+    assert isinstance(line, LineSolution)
+    assert line.dp_total_pa == pytest.approx(216_079.6, rel=2e-2 if segments == 2 else 1e-4)
+
+
+def test_impossible_thin_pipe_still_reports_the_physical_reason(provider):
+    c = with_route(replace(BASE, metering=Metering.OUTDOOR, segments=20), (RouteSegment(10, 0, 0, 1000),))
+    line = solve_study(provider, c).liquid_lines["acr_1_4"]
+    assert not isinstance(line, LineSolution) and line.code.value in ("invalid_expansion_pressure", "choked_flow")
+
+
+def test_oil_comparison_names_the_case_without_a_riser(provider):
+    def slot(conditions, name):
+        session = PipingDesignSession(provider)
+        session.set_conditions(replace(conditions, segments=20))
+        session.run_blocking()
+        return ab.make_slot(session, name)
+
+    a, b = slot(BASE, "A"), slot(with_route(BASE, UP_AND_DOWN), "B")
+    note = ab.compare_bars(a, b, FMT)[-1].empty
+    assert note.startswith("A 案沒有吸氣上升段") and "兩案都" not in note
+    assert "兩案都不適用" in ab.compare_bars(a, a, FMT)[-1].empty
+
+
 def test_a_route_change_counts_as_one_variable(provider):
     def slot(conditions, name):
         session = PipingDesignSession(provider)

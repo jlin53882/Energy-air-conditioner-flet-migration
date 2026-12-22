@@ -13,7 +13,9 @@ from typing import Any
 
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
-from domain.engineering.piping_design.results import LineSolution, ValidCombination, design_issues, design_notices, friction_threshold_k
+from domain.engineering.piping_design.results import (
+    MAX_THIN_DP_SHARE, LineSolution, ValidCombination, design_issues, design_notices, friction_threshold_k,
+)
 from domain.engineering.piping_design.study import StudyResult
 
 from .figures import SERIES, TEXT, TEXT2, _save, _style, configure_fonts
@@ -125,7 +127,8 @@ def result_document(study: StudyResult, liquid_id: str, suction_id: str) -> dict
             limit = None if line.role == "liquid" else study.suction_limit_pa
             document[name] = {
                 "friction_delta_t_k": line.profile[-1].friction_delta_t_k, "friction_limit_pa": limit,
-                "friction_threshold_k": friction_threshold_k(line.role), "design_notices": list(design_notices(line)),
+                "friction_threshold_k": None if line.two_phase else friction_threshold_k(line.role),
+                "max_dp_share": MAX_THIN_DP_SHARE if line.two_phase else None, "design_notices": list(design_notices(line)),
                 "design_issues": list(design_issues(line, limit)),
                 "inner_diameter_m": line.tube.inner_diameter_m, "dp_total_pa": line.dp_total_pa,
                 "dp_friction_pa": line.dp_friction_pa, "dp_elbows_pa": line.dp_elbows_pa,

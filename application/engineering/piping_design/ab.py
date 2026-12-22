@@ -374,7 +374,13 @@ def compare_bars(a: CaseSlot | None, b: CaseSlot | None, fmt: Fmt, oil_ref: floa
         top = max(abs(v) for _n, v in pairs) or 1.0
         return BarGroup(title, tuple(BarEntry(n, _show(v, fn, fmt), abs(v) / top) for n, v in pairs))
 
-    oil_note = "兩案都不適用（沒有上升段），沒有可繪製的有效值。" if "dp_liquid" in ma and "dp_liquid" in mb else "其中一案沒有這一項。"
+    without = [name for name, m in (("A", ma), ("B", mb)) if m.get("oil_ratio") is None]
+    if "dp_liquid" not in ma or "dp_liquid" not in mb:
+        oil_note = "其中一案沒有這一項。"
+    elif len(without) == 2:
+        oil_note = "兩案都不適用（沒有上升段），沒有可繪製的有效值。"
+    else:
+        oil_note = f"{''.join(without)} 案沒有吸氣上升段、不適用，無法並列；另一案的數值請看比較表。"
     dp = []
     if "dp_liquid" in ma and "dp_liquid" in mb:
         top = max(abs(m[k]) for m in (ma, mb) for k in ("dp_liquid", "dp_suction")) or 1.0

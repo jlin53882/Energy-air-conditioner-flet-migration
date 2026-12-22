@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from typing import Any
 
 from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
 from domain.engineering.piping_design.inputs import RouteSegment, StudyConditions, with_route
@@ -113,7 +114,7 @@ def parse_form(values: dict[str, str], system: UnitSystem, base: StudyConditions
     errors: dict[str, str] = {}
     numbers: dict[str, float] = {}
     for spec in FIELDS:
-        if dirty is not None and spec.key not in dirty:
+        if (dirty is not None and spec.key not in dirty) or (route and spec.key in ("length", "vertical")):
             numbers[spec.key] = _base_si(spec.key, base)
             continue
         raw = values.get(spec.key, "").strip()
@@ -184,7 +185,16 @@ def _display_of_si(key: str, si_value: float, ip: bool) -> float:
 ROUTE_COLUMNS = (("length", "長度"), ("dz", "高差（往室內向上為正）"), ("elbows", "彎頭數"), ("loss_k", "其他零件 ΣK"))
 
 
-def route_rows(conditions: StudyConditions, system: UnitSystem) -> list[dict[str, str]]:
+def _route_row(part: RouteSegment, ip: bool) -> dict[str, Any]:
+    """一段的可編輯文字；``si`` 記住顯示文字對應的原值，沒改過的格子提交時用原值，不受顯示位數影響。"""
+    values = {"length": part.length_m, "dz": part.dz_m, "elbows": part.elbows, "loss_k": part.loss_k}
+    row: dict[str, Any] = {key: plain_number(_display_of_si("length", v, ip) if key in ("length", "dz") else v, 6)
+                           for key, v in values.items()}
+    row["si"] = {key: (row[key], v) for key, v in values.items()}
+    return row
+
+
+def route_rows(conditions: StudyConditions, system: UnitSystem) -> list[dict[str, Any]]:
     """把目前路徑轉成可編輯的列；兩段式展開成水平段與垂直段（彎頭依長度比例分配，取整數）。"""
     parts = conditions.route
     if not parts:
@@ -194,17 +204,33 @@ def route_rows(conditions: StudyConditions, system: UnitSystem) -> list[dict[str
         turns = (first, conditions.elbows_per_line - first)
         parts = tuple(RouteSegment(v, dz, n) for (v, dz), n in zip(lengths, turns, strict=False))
     ip = system == UnitSystem.IP
-    return [{"length": plain_number(_display_of_si("length", p.length_m, ip), 6), "dz": plain_number(_display_of_si("length", p.dz_m, ip), 6),
-             "elbows": plain_number(p.elbows, 6), "loss_k": plain_number(p.loss_k, 6)} for p in parts]
+    return [_route_row(p, ip) for p in parts]
 
 
-def convert_route_rows(rows: list[dict[str, str]], old: UnitSystem, new: UnitSystem) -> list[dict[str, str]]:
-    """切換單位時換算長度與高差；無法解析的文字原樣保留。"""
-    return [{key: (convert_value("length", text, old, new) or text) if key in ("length", "dz") else text for key, text in row.items()}
-            for row in rows]
+def _original(row: dict[str, Any], key: str) -> float | None:
+    text, value = row.get("si", {}).get(key, (None, None))
+    return value if text == row[key] else None
 
 
-def parse_route(rows: list[dict[str, str]], system: UnitSystem) -> tuple[tuple[RouteSegment, ...], str]:
+def convert_route_rows(rows: list[dict[str, Any]], old: UnitSystem, new: UnitSystem) -> list[dict[str, Any]]:
+    """切換單位時換算長度與高差；沒改過的格子由原值重新顯示，無法解析的文字原樣保留。"""
+    ip = new == UnitSystem.IP
+    result = []
+    for row in rows:
+        fresh = {**row, "si": dict(row.get("si", {}))}
+        for key in ("length", "dz"):
+            value = _original(row, key)
+            if value is None:
+                fresh[key] = convert_value("length", row[key], old, new) or row[key]
+                fresh["si"].pop(key, None)
+            else:
+                fresh[key] = plain_number(_display_of_si("length", value, ip), 6)
+                fresh["si"][key] = (fresh[key], value)
+        result.append(fresh)
+    return result
+
+
+def parse_route(rows: list[dict[str, Any]], system: UnitSystem) -> tuple[tuple[RouteSegment, ...], str]:
     """路徑表文字 → (各段, 錯誤訊息)；有錯時各段為空。"""
     ip = system == UnitSystem.IP
     parts = []
@@ -217,8 +243,13 @@ def parse_route(rows: list[dict[str, str]], system: UnitSystem) -> tuple[tuple[R
             return (), f"第 {number} 段請輸入數值"
         if not all(math.isfinite(v) for v in values.values()):
             return (), f"第 {number} 段請輸入有限的數值"
-        parts.append(RouteSegment(_from_display("length", values["length"], ip), _from_display("length", values["dz"], ip),
-                                  values["elbows"], values["loss_k"]))
+        for key in values:
+            original = _original(row, key)
+            if original is not None:
+                values[key] = original
+            elif key in ("length", "dz"):
+                values[key] = _from_display("length", values[key], ip)
+        parts.append(RouteSegment(values["length"], values["dz"], values["elbows"], values["loss_k"]))
     return tuple(parts), ""
 
 
@@ -238,7 +269,7 @@ class RoutePreview:
                 f"彎頭 {plain_number(c.elbows_per_line, 6)} 個、ΣK {plain_number(sum(s.loss_k for s in c.route), 6)}")
 
 
-def route_preview(rows: list[dict[str, str]], system: UnitSystem) -> RoutePreview | None:
+def route_preview(rows: list[dict[str, Any]], system: UnitSystem) -> RoutePreview | None:
     """路徑表的預覽；文字無效或不合理時為 None。"""
     route, error = parse_route(rows, system)
     if error:

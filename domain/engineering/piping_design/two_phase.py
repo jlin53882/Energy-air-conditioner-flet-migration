@@ -86,13 +86,25 @@ class _Step:
 
 def _step_back(model: FluidModel, conditions: StudyConditions, diameter: float, flux: float, segment: SubSegment,
                outlet: TwoPhasePoint, gradient: float) -> _Step:
-    """由小段出口反推入口（固定點迭代，以前一小段的壓力梯度起算）。不收斂代表加速壓降主導，流動接近壅塞。"""
+    """由小段出口反推入口（固定點迭代，以前一小段的壓力梯度起算）。不收斂代表加速壓降主導，流動接近壅塞。
+
+    前一小段可能是另一管段或帶局部損失，外推值不一定落在兩相區；猜測越界時往上一個可算的壓力折半，
+    折半後仍找不到解才回報原因，避免把猜測失敗當成物理無解。"""
     h_in = outlet.enthalpy_j_kg + GRAVITY * segment.dz_m
     h_mid = outlet.enthalpy_j_kg + GRAVITY * segment.dz_m / 2.0
     p_in = outlet.pressure_pa + gradient * segment.length_m
+    good, failure = outlet.pressure_pa, None
     for _ in range(MAX_ITERATIONS):
-        mid = two_phase_point(model, (p_in + outlet.pressure_pa) / 2.0, h_mid)
-        inlet = two_phase_point(model, p_in, h_in)
+        try:
+            mid = two_phase_point(model, (p_in + outlet.pressure_pa) / 2.0, h_mid)
+            inlet = two_phase_point(model, p_in, h_in)
+        except _Failure as error:
+            failure = error
+            if abs(p_in - good) <= PRESSURE_TOLERANCE * outlet.pressure_pa:
+                break
+            p_in = (p_in + good) / 2.0
+            continue
+        good = p_in
         friction, _ = darcy_friction(flux * diameter / mid.viscosity_pa_s, conditions.roughness_m / diameter, None)
         head = friction * flux**2 / (2.0 * mid.density_kg_m3)
         straight = head * segment.length_m / diameter
@@ -103,6 +115,8 @@ def _step_back(model: FluidModel, conditions: StudyConditions, diameter: float, 
         if abs(following - p_in) <= PRESSURE_TOLERANCE * outlet.pressure_pa:
             return _Step(replace(inlet, pressure_pa=following), straight, elbows, elevation, acceleration)
         p_in = following
+    if failure is not None:
+        raise failure
     raise _Failure(FailureCode.CHOKED_FLOW, "細管流速過高，流動接近壅塞，算不出穩定的壓力分布。")
 
 
