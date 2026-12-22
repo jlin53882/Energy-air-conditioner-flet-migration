@@ -28,6 +28,8 @@ CANCEL_CHECK_EVERY = 10
 MAX_ITERATIONS = 120
 FIXED_POINT_ITERATIONS = 30
 """固定點迭代的次數上限；仍未收斂時改用區間對分。"""
+INITIAL_DROP = 0.002
+"""出口壓力也不在兩相區時，往低壓側搜尋的第一步（占出口壓力），之後每步加倍。"""
 PRESSURE_TOLERANCE = 1e-8
 """每小段入口壓力的相對收斂容差。"""
 
@@ -90,27 +92,35 @@ def _step_back(model: FluidModel, conditions: StudyConditions, diameter: float, 
                outlet: TwoPhasePoint, gradient: float) -> _Step:
     """由小段出口反推入口（固定點迭代，以前一小段的壓力梯度起算）。不收斂代表加速壓降主導，流動接近壅塞。
 
-    前一小段可能是另一管段或帶局部損失，外推值不一定落在兩相區。推進時記住解的上下界（越界的猜測是上界或下界），
-    下一個猜測超出界線或收斂太慢就取中點；區間縮到容差仍越界才算無解，避免把猜測失敗當成物理無解。"""
+    前一小段可能是另一管段或帶局部損失，外推值不一定落在兩相區。推進時記住解的上下界，下一個猜測超出
+    界線或收斂太慢就取中點。只有上界時先退回出口壓力，再逐步往下找（向下配管的入口壓力可低於出口）；
+    區間縮到容差仍越界才算無解，避免把猜測失敗當成物理無解。"""
     h_in = outlet.enthalpy_j_kg + GRAVITY * segment.dz_m
     h_mid = outlet.enthalpy_j_kg + GRAVITY * segment.dz_m / 2.0
     p_in = outlet.pressure_pa + gradient * segment.length_m
     low = high = failure = None
+    drop = INITIAL_DROP * outlet.pressure_pa
     for count in range(MAX_ITERATIONS):
         try:
             mid = two_phase_point(model, (p_in + outlet.pressure_pa) / 2.0, h_mid)
             inlet = two_phase_point(model, p_in, h_in)
         except _Failure as error:
             failure = error
-            if p_in > outlet.pressure_pa:
+            if error.code == FailureCode.NONPOSITIVE_PRESSURE or (  # 壓力太低：非正值或已全部汽化
+                    error.code == FailureCode.NUMERICAL_FAILURE and p_in < outlet.pressure_pa):
+                low = max(p_in, 0.0)
+            else:  # 壓力太高：入口已是過冷液，或超出飽和範圍
                 high = p_in
+            if low is not None and high is not None:
+                if high - low <= PRESSURE_TOLERANCE * outlet.pressure_pa:
+                    raise
+                p_in = (low + high) / 2.0
+            elif high is None:
+                p_in = outlet.pressure_pa
+            elif high > outlet.pressure_pa:
+                p_in = outlet.pressure_pa
             else:
-                low = p_in
-            start = outlet.pressure_pa if low is None or high is None else low
-            end = high if high is not None else low
-            if abs(end - start) <= PRESSURE_TOLERANCE * outlet.pressure_pa:
-                raise
-            p_in = (start + end) / 2.0
+                p_in, drop = high - drop, drop * 2.0
             continue
         failure = None
         friction, _ = darcy_friction(flux * diameter / mid.viscosity_pa_s, conditions.roughness_m / diameter, None)

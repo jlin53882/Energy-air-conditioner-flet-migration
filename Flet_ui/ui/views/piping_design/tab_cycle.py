@@ -112,7 +112,6 @@ class CycleTab(PipingTab):
     def _on_change(self, key: str, value: str) -> None:
         self.values[key] = value
         self.ctx.form_dirty.add(key)
-        self.route.outdated |= key in ("length", "vertical")
         self.errors.pop(key, None)
         self._mark()
 
@@ -199,7 +198,7 @@ class CycleTab(PipingTab):
 
     def _position(self) -> ft.Control:
         def pick(value: str) -> None:
-            self.position, self.route.outdated = IndoorPosition(value), True
+            self.position = IndoorPosition(value)
             self.ctx.form_dirty.add("vertical")
             self._mark()
             self.ctx.refresh()

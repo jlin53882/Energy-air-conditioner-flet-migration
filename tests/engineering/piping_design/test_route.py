@@ -236,7 +236,18 @@ def test_switching_to_segments_starts_from_the_draft_and_ignores_hidden_fields(v
     tab.route._pick("simple")
     tab.route._pick("route")
     assert tab.route.rows[0]["loss_k"] == "3"  # 沒改兩段式欄位：保留已填的路徑
+    for change in (lambda: None, lambda: setattr(tab, "position", tab.position),
+                   lambda: (tab.convert_units(SI, IP), tab.convert_units(IP, SI))):  # 沒有實際修改：草稿都要留著
+        tab.route._pick("simple")
+        change()
+        tab.route._pick("route")
+        assert tab.route.rows[0]["loss_k"] == "3"
     tab.route._pick("simple")
+    tab.values["vertical"] = "6"  # 垂直比例滑桿直接寫入草稿值
+    tab.route._pick("route")
+    assert [r["length"] for r in tab.route.rows] == ["24", "6"]
+    tab.route._pick("simple")
+    tab._on_change("vertical", "5")
     tab._on_change("length", "20.0004")  # 小幅修改也要重新展開
     tab.route._pick("route")
     assert [r["length"] for r in tab.route.rows] == ["15.0004", "5"]
@@ -280,6 +291,14 @@ def test_a_slowly_converging_step_is_not_reported_as_impossible(provider):
     line = solve_study(provider, c).liquid_lines["acr_1_4"]
     assert isinstance(line, LineSolution)
     assert line.dp_total_pa == pytest.approx(1_213_978.96, rel=1e-6)
+
+
+def test_downward_step_can_end_below_its_outlet_pressure(provider):
+    parts = (RouteSegment(10, -10), RouteSegment(0.01, 0, 0, 781))
+    line = solve_study(provider, with_route(replace(BASE, metering=Metering.OUTDOOR, segments=2), parts)).liquid_lines["acr_1_4"]
+    assert isinstance(line, LineSolution)
+    assert line.profile[0].pressure_pa == pytest.approx(2_417_119.3, rel=1e-6)
+    assert line.profile[0].pressure_pa < line.profile[1].pressure_pa
 
 
 def test_impossible_thin_pipe_still_reports_the_physical_reason(provider):

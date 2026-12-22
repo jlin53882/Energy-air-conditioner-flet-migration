@@ -7,7 +7,7 @@ from dataclasses import replace
 import flet as ft
 
 from application.engineering.piping_design.input_form import (
-    ROUTE_COLUMNS, convert_route_rows, geometry_preview, parse_route, route_preview, route_rows,
+    ROUTE_COLUMNS, convert_route_rows, convert_value, geometry_preview, parse_route, route_preview, route_rows,
 )
 from application.engineering.piping_design.loop_scene import route_scene
 
@@ -41,12 +41,18 @@ class RouteEditor:
         conditions = self.tab.ctx.session.conditions
         self.active = bool(conditions.route)
         self.rows = route_rows(conditions, self.tab.ctx.fmt.system) if self.active else []
-        self.outdated = not self.active
-        """兩段式欄位在路徑列展開後又改過；切換到多段時要重新展開。"""
+        self._source = self._shape()
+        """路徑列對應的兩段式草稿；切換到多段時不同就重新展開。比內容，不靠各控制項通報。"""
+
+    def _shape(self) -> tuple:
+        values = self.tab.values
+        return values.get("length"), values.get("vertical"), self.tab.position
 
     def convert(self, old, new) -> None:
         """切換顯示單位時換算草稿。"""
         self.rows = convert_route_rows(self.rows, old, new)
+        *texts, position = self._source
+        self._source = *(t and (convert_value("length", t, old, new) or t) for t in texts), position
 
     def parse(self) -> tuple[tuple, str]:
         """草稿 → (各段, 錯誤)；兩段式時各段為空。"""
@@ -62,7 +68,7 @@ class RouteEditor:
         if self.active == (mode == "route"):  # 重按已選的模式不可動到草稿
             return
         tab = self.tab
-        if mode == "route" and (self.outdated or not self.rows):  # 由目前的水平＋垂直展開，再讓使用者細分
+        if mode == "route" and (self._shape() != self._source or not self.rows):  # 由目前的水平＋垂直展開，再讓使用者細分
             shape = geometry_preview(tab.values, tab.ctx.fmt.system, tab.position)  # 用畫面上的草稿，不是上次提交的條件
             if shape is None:
                 tab.errors["length"] = "請先填有效的總長與垂直長度，再切換多段"
@@ -71,7 +77,7 @@ class RouteEditor:
             draft = replace(with_route(tab.ctx.session.conditions, ()), vertical_length_m=shape["vertical_m"],
                             total_length_m=shape["horizontal_m"] + shape["vertical_m"], indoor_position=tab.position)
             self.rows = route_rows(draft, tab.ctx.fmt.system)
-            self.outdated = False
+            self._source = self._shape()
         self.active = mode == "route"
         tab.errors.pop("length", None)
         self._changed()
