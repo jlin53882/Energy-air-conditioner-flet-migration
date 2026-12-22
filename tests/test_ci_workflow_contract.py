@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).parents[1]
+SELF_CHECK = "uv run pytest -q tests/test_ci_workflow_contract.py"
 
 
 def test_whitespace_gate_covers_pull_request_push_and_manual_ranges() -> None:
@@ -64,6 +65,11 @@ def _problems(jobs: dict) -> list[str]:
     if len(gate["steps"]) != 1 or step.get("env") != {"GROUPS_RESULT": "${{ needs.test-groups.result }}"} or (
             step["run"].strip().splitlines()[-1].strip() != 'test "$GROUPS_RESULT" = "success"'):
         problems.append("Tests 必須以分組結果等於 success 作為最後判斷")
+    if set(step) != {"name", "env", "run"}:
+        problems.append("Tests 的判斷步驟不可加上 if 等會略過或改變結果的設定")
+    # 本檔若被分組的 --ignore 排除就擋不住漏跑，因此 Quality 也要獨立執行一次。
+    if not any(part.get("run") == SELF_CHECK and set(part) == {"name", "run"} for part in jobs["quality"]["steps"]):
+        problems.append(f"Quality 必須執行：{SELF_CHECK}")
     for job in (gate, groups_job):
         if any("continue-on-error" in part for part in (job, *job["steps"])):
             problems.append("測試工作不可使用 continue-on-error")
@@ -120,13 +126,21 @@ def _gate_accepts_skipped(jobs):
     jobs["tests"]["steps"][0]["run"] = 'test "$GROUPS_RESULT" != "failure"'
 
 
+def _gate_step_skipped(jobs):
+    jobs["tests"]["steps"][0]["if"] = "needs.test-groups.result == 'success'"
+
+
+def _no_self_check(jobs):
+    jobs["quality"]["steps"] = [part for part in jobs["quality"]["steps"] if part.get("run") != SELF_CHECK]
+
+
 def _gate_without_groups(jobs):
     del jobs["tests"]["needs"]
 
 
 @pytest.mark.parametrize("weaken", [
     _drop_group, _fixed_path, _swallow_exit_code, _continue_on_error, _conditional_groups, _gate_accepts_skipped,
-    _gate_without_groups,
+    _gate_without_groups, _gate_step_skipped, _no_self_check,
 ])
 def test_weakened_workflow_is_rejected(weaken) -> None:
     jobs = copy.deepcopy(_jobs())

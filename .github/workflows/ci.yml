@@ -53,6 +53,9 @@ jobs:
       - name: Check installed dependencies
         run: uv pip check
 
+      - name: Check test groups cover every test
+        run: uv run pytest -q tests/test_ci_workflow_contract.py
+
       - name: Check revision whitespace
         shell: bash
         env:
