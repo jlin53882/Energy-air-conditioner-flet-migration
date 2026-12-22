@@ -457,7 +457,16 @@ def test_only_reference_state_service_may_mutate_coolprop() -> None:
 回傳：
     無。"""
     approved = ROOT / "domain/thermodynamics/reference_state.py"
-    for source_path in ROOT.rglob("*.py"):
+    # .venv 是第三方套件、.claude 是工作副本，都不是專案程式碼；其他隱藏資料夾照樣掃描。
+    sources = [
+        path
+        for entry in ROOT.iterdir()
+        if entry.name not in {".venv", ".claude", ".git"}
+        for path in (entry.rglob("*.py") if entry.is_dir() else [entry])
+        if path.suffix == ".py"
+    ]
+    assert approved in sources and ROOT / "run.py" in sources
+    for source_path in sources:
         if source_path == approved or "tests" in source_path.parts:
             continue
         tree = ast.parse(source_path.read_text(encoding="utf-8"))

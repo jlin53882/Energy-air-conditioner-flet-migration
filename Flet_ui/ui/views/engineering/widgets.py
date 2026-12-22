@@ -106,9 +106,9 @@ def button(label: str, on_click: Callable[[Any], None], *, icon: ft.IconData | N
 class PagedTable(ft.Column):
     """分頁表格：一次只建立一頁的列（大型表格按需載入）。"""
 
-    def __init__(self, headers: Sequence[str], rows: Sequence[Sequence[str]], widths: Sequence[int] | None = None, *,
+    def __init__(self, headers: Sequence[str], rows: Sequence[Sequence[str | ft.Control]], widths: Sequence[int] | None = None, *,
                  page_size: int = PAGE_SIZE, on_select: Callable[[int], None] | None = None,
-                 row_colors: Sequence[str | None] | None = None) -> None:
+                 row_colors: Sequence[str | None] | None = None, row_bg: Sequence[str | None] | None = None) -> None:
         """建立。
 
 參數：
@@ -118,6 +118,7 @@ class PagedTable(ft.Column):
             page_size: 每頁列數。
             on_select: 點選列（傳回列索引）。
             row_colors: 每列文字顏色（None = 預設）。
+            row_bg: 每列底色（None = 無；用來標示目前選取的列）。
 
 回傳：
             無。"""
@@ -126,6 +127,7 @@ class PagedTable(ft.Column):
         self.widths = list(widths or [140] * len(headers))
         self.page_size, self.page_index = page_size, 0
         self.on_select, self.row_colors = on_select, list(row_colors or [None] * len(rows))
+        self.row_bg = list(row_bg or [None] * len(rows))
         self.built_rows = 0
         self._render()
 
@@ -137,9 +139,10 @@ class PagedTable(ft.Column):
             整數。"""
         return max(1, -(-len(self.rows) // self.page_size))
 
-    def _line(self, cells: Sequence[str], *, bold: bool = False, color: str | None = None) -> ft.Row:
+    def _line(self, cells: Sequence[str | ft.Control], *, bold: bool = False, color: str | None = None) -> ft.Row:
         """一列。"""
-        return ft.Row([ft.Container(text(c, size=TOKENS.caption, weight=ft.FontWeight.W_600 if bold else None, color=color,
+        return ft.Row([ft.Container(c if isinstance(c, ft.Control) else
+                                    text(c, size=TOKENS.caption, weight=ft.FontWeight.W_600 if bold else None, color=color,
                                          selectable=self.on_select is None), width=w)
                        for c, w in zip(cells, self.widths)], spacing=6, vertical_alignment=ft.CrossAxisAlignment.START)
 
@@ -150,6 +153,10 @@ class PagedTable(ft.Column):
         lines: list[ft.Control] = [self._line(self.headers, bold=True), ft.Divider(height=1)]
         for offset, row in enumerate(chunk):
             line = self._line(row, color=self.row_colors[start + offset])
+            background = self.row_bg[start + offset]
+            if background is not None:
+                line = ft.Container(line, bgcolor=background, padding=ft.Padding.symmetric(horizontal=4, vertical=2),
+                                    border_radius=ft.BorderRadius.all(TOKENS.radius_sm))
             if self.on_select is not None:
                 index = start + offset
                 line = ft.Container(line, on_click=lambda _e, i=index: self.on_select(i), ink=True,

@@ -21,14 +21,14 @@ def _imports(path: Path) -> set[str]:
 
 
 def test_domain_engineering_has_no_coolprop_ui_or_rendering_imports():
-    for path in (ROOT / "domain" / "engineering").glob("*.py"):
+    for path in (ROOT / "domain" / "engineering").rglob("*.py"):
         for name in _imports(path):
             assert name.split(".")[0] not in {"CoolProp", "flet", "matplotlib", "reportlab", "telegram"}, (path, name)
             assert not name.startswith(("infrastructure", "application", "Flet_ui")), (path, name)
 
 
 def test_application_engineering_has_no_ui_or_infrastructure_imports():
-    for path in (ROOT / "application" / "engineering").glob("*.py"):
+    for path in (ROOT / "application" / "engineering").rglob("*.py"):
         for name in _imports(path):
             assert name.split(".")[0] not in {"flet", "matplotlib", "reportlab", "CoolProp"}, (path, name)
             assert not name.startswith(("infrastructure", "Flet_ui")), (path, name)
@@ -41,7 +41,7 @@ def test_verification_does_not_import_the_models_it_checks():
 
 
 def test_infrastructure_reports_do_not_import_ui():
-    for path in (ROOT / "infrastructure" / "engineering_reports").glob("*.py"):
+    for path in (ROOT / "infrastructure" / "engineering_reports").rglob("*.py"):
         assert not any(n.startswith(("Flet_ui", "flet")) for n in _imports(path)), path
 
 
@@ -79,3 +79,9 @@ def test_engineering_ui_is_split_into_components():
     assert {f"tab_{n}.py" for n in ("overview", "whatif", "parameters", "equipment", "piping", "charge", "steady", "verification", "analysis")} <= set(sizes)
     assert max(sizes.values()) < 400, sizes  # 不得集中在單一大型 View
     assert not (ROOT / "Flet_ui" / "ui" / "views" / "engineering_view.py").exists()
+
+
+def test_piping_design_verification_does_not_import_the_models_it_checks():
+    names = _imports(ROOT / "application" / "engineering" / "piping_design" / "verification.py")
+    forbidden = ("domain.engineering", "application.engineering.piping_design.session", ".session", ".presentation", "sympy", "scipy", "numpy")
+    assert not any(n.startswith(forbidden) for n in names), names

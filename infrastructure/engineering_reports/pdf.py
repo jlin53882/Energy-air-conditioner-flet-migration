@@ -20,6 +20,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import Image, KeepTogether, LongTable, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, TableStyle
 
+from application.engineering.formula_image import STYLE_VERSION
+
 from .figures import render_formula_png
 
 FONT_CANDIDATES = (
@@ -167,7 +169,7 @@ def markdown_to_pdf(markdown: str, pdf_path: Path, *, base_dir: Path, title: str
             i += 1
             if kind == "math":
                 latex = " ".join(block).strip()
-                png = work_dir / (hashlib.sha1(latex.encode("utf-8")).hexdigest()[:16] + ".png")
+                png = work_dir / f"{STYLE_VERSION}_{hashlib.sha1(latex.encode('utf-8')).hexdigest()[:16]}.png"
                 if png.exists() or render_formula_png(latex, png):
                     img = Image(str(png))
                     scale = min(1.0, width * 0.9 / img.drawWidth) * 0.5

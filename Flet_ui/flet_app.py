@@ -36,6 +36,8 @@ from .engineering.composition import build_session
 from .engineering.dynamic_composition import build_dynamic_session
 from .ui.views.engineering_dynamic import DynamicWorkspaceView
 from .ui.views.heat_pump_simulation_view import HeatPumpSimulationView
+from .engineering.piping_design_composition import build_piping_design
+from .ui.views.piping_design import PipingDesignView
 from .ui_components.analysis_modules.air_load_module import AirLoadModule
 from .ui_components.analysis_modules.batch_module import BatchModule
 from .ui_components.analysis_modules.hvac_compressor_module import CompressorModule
@@ -94,7 +96,9 @@ def main(page: ft.Page) -> None:
     page.theme_mode = ft.ThemeMode.LIGHT
     page.theme = workspace_theme()
     page.bgcolor = TOKENS.background
-    page.fonts = {TOKENS.mono_font: MONO_FONT_URL}
+    from Flet_ui.ui.views.piping_design.spec import NOTO_SANS_TC_URL, SANS
+
+    page.fonts = {TOKENS.mono_font: MONO_FONT_URL, SANS: NOTO_SANS_TC_URL}
 
     unit_converter = UnitConverter()
     workspace_state = WorkspaceState()
@@ -247,6 +251,8 @@ def main(page: ft.Page) -> None:
     dynamic_session, dynamic_exporter = build_dynamic_session(workspace_store)
     dynamic_view = DynamicWorkspaceView(dynamic_session, runner=FletCalculationRunner(page), exporter=dynamic_exporter,
                                         start_loop=lambda loop: page.run_task(loop))
+    piping_session, piping_services = build_piping_design(workspace_store)
+    piping_view = PipingDesignView(piping_session, runner=FletCalculationRunner(page), services=piping_services)
     views = {
         "home": home_view,
         "state_library": state_library_view,
@@ -270,6 +276,8 @@ def main(page: ft.Page) -> None:
         # 計算在背景執行緒進行。第二階段「動態模擬與性能改善」將是另一個主頁面，共用同一組服務。
         "engineering_phase1": engineering_view,
         "engineering_phase2": dynamic_view,
+        # 冷凍循環與冷媒管路設計：獨立路由與獨立研究工作階段，不共用 EngineeringSession。
+        "piping_design": piping_view,
     }
 
     def on_unit_system_change(unit_system: str) -> None:
@@ -282,6 +290,7 @@ def main(page: ft.Page) -> None:
     無。"""
         property_view.set_output_unit_system(unit_system)
         state_library_view.set_output_unit_system(unit_system)
+        piping_view.set_output_unit_system(unit_system)
         for view in analysis_views.values():
             view.set_output_unit_system(unit_system)
 

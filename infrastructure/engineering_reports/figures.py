@@ -284,49 +284,77 @@ def build_figures(outcomes: Mapping[str, Any], out_dir: Path, cycle_diagram: Cyc
     return figs, warnings
 
 
-def render_formula_png(latex: str, path: Path, fontsize: int = 15) -> bool:
+def _math_rc() -> dict[str, Any]:
+    """公式圖的 mathtext 字型：rm／bf 用 CJK 字型（中文下標與直立英文），it 維持 DejaVu Sans 斜體。"""
+    name = configure_fonts()
+    if name is None:
+        return {}
+    return {"mathtext.fontset": "custom", "mathtext.rm": name, "mathtext.bf": f"{name}:bold",
+            "mathtext.sf": name, "mathtext.tt": name, "mathtext.it": "DejaVu Sans:italic"}
+
+
+def _draw_formula(latex: str, target: Any, fmt: str, fontsize: int, dpi: int, transparent: bool, pad: float = 0.04) -> None:
+    fig = plt.figure(figsize=(0.01, 0.01))
+    try:
+        fig.text(0, 0, f"${latex}$", fontsize=fontsize, color="black")
+        fig.savefig(target, format=fmt, dpi=dpi, bbox_inches="tight", pad_inches=pad,
+                    facecolor="none" if transparent else "white", transparent=transparent)
+    finally:
+        plt.close(fig)
+
+
+def render_formula_png(latex: str, path: Path, fontsize: int = 15, transparent: bool = False) -> bool:
     """以 Matplotlib mathtext 將 LaTeX 公式轉 PNG（失敗回傳 False，由呼叫端改用文字公式）。
 
 參數：
     latex: LaTeX 字串（不含 $）。
     path: 輸出路徑。
     fontsize: 字級。
+    transparent: 透明背景（預設白底）。
 
 回傳：
     是否成功。"""
-    with _MPL_LOCK:
-        fig = plt.figure(figsize=(0.01, 0.01))
+    with _MPL_LOCK, plt.rc_context(_math_rc()):
         try:
-            fig.text(0, 0, f"${latex}$", fontsize=fontsize)
-            fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.04, facecolor="white")
+            _draw_formula(latex, path, "png", fontsize, 200, transparent)
             return True
         except Exception:  # noqa: BLE001 - mathtext 不支援的語法 → 文字公式
             return False
-        finally:
-            plt.close(fig)
 
 
-def formula_png_bytes(latex: str, fontsize: int = 15) -> bytes | None:
+def formula_png_bytes(latex: str, fontsize: int = 15, transparent: bool = False, dpi: int = 150) -> bytes | None:
     """LaTeX 公式 → PNG bytes（UI 用；失敗回傳 None，由呼叫端改顯示文字公式）。
 
 參數：
     latex: LaTeX 字串（不含 $）。
     fontsize: 字級。
+    transparent: 透明背景（預設白底）。
+    dpi: 解析度。
 
 回傳：
     PNG bytes 或 None。"""
-    with _MPL_LOCK:
-        fig = plt.figure(figsize=(0.01, 0.01))
+    with _MPL_LOCK, plt.rc_context(_math_rc()):
+        buffer = io.BytesIO()
         try:
-            fig.text(0, 0, f"${latex}$", fontsize=fontsize)
-            buffer = io.BytesIO()
-            fig.savefig(buffer, format="png", dpi=150, bbox_inches="tight", pad_inches=0.04, facecolor="white")
-            return buffer.getvalue()
+            _draw_formula(latex, buffer, "png", fontsize, dpi, transparent)
         except Exception:  # noqa: BLE001 - mathtext 不支援的語法 → 文字公式
             return None
-        finally:
-            plt.close(fig)
+        return buffer.getvalue()
 
+
+class MatplotlibFormulaProvider:
+    """:class:`application.engineering.formula_image.FormulaImageProvider` 的 Matplotlib 實作。"""
+
+    def image(self, latex: str, style: Any) -> bytes | None:
+        """畫公式圖。
+
+參數：
+    latex: LaTeX。
+    style: FormulaStyle。
+
+回傳：
+    PNG bytes 或 None。"""
+        return formula_png_bytes(latex, style.fontsize, style.transparent, style.dpi)
 
 
 def uncertainty_png(study: Mapping[str, Any]) -> bytes | None:

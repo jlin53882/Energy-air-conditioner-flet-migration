@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分離式空調擴充 UI 範本</title>
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#EFEFEA,#141816);--nav:light-dark(#F7F7F3,#191E1C);--sf:light-dark(#FFFFFF,#1D2220);--sf2:light-dark(#F4F4F0,#242A28);--sf3:light-dark(#ECECE6,#2B322F);
+--bd:light-dark(#E2E2DB,#333A37);--bd2:light-dark(#CDCDC4,#48524E);--ink:light-dark(#1E2421,#E7ECE9);--ink2:light-dark(#4D5550,#B7BFBA);--mu:light-dark(#6B726D,#98A09B);--faint:light-dark(#8A918C,#7D8581);
+--pr:light-dark(#115E63,#6CC0BE);--prs:light-dark(#E1EEEC,#1D3533);--pri:light-dark(#FFFFFF,#0E1A19);
+--hi:light-dark(#C2410C,#F2956A);--his:light-dark(#FBEFE8,#3A2519);--lo:light-dark(#2B5F8E,#86B7E3);--los:light-dark(#E4ECF4,#1B2937);
+--wa:light-dark(#8F5206,#E8B163);--was:light-dark(#FBF1E1,#38291A);--er:light-dark(#B4371F,#F2917B);--ers:light-dark(#FBEAE5,#3D211B);--ok:light-dark(#2E7D4F,#80CB9E);--oks:light-dark(#E6F2EA,#18301F)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.3}h1{font-size:21px}h2{font-size:15px}h3{font-size:14px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--pr);outline-offset:2px}
+.num{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.cap{font-size:12px;color:var(--mu);line-height:1.5}
+.lbl{font-size:12px;color:var(--ink2);font-weight:500}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:stretch}
+.hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
+.btn{min-height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--bd2);background:var(--sf);font-size:13px}
+.btn:hover:not(:disabled){background:var(--sf2)}.btn:disabled{color:var(--mu);background:var(--sf2)}
+.btn.p{background:var(--pr);border-color:var(--pr);color:var(--pri)}.btn.p:disabled{background:var(--sf3);border-color:var(--bd2);color:var(--mu)}
+.seg{display:inline-flex;border:1px solid var(--bd2);border-radius:8px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;background:var(--sf);padding:6px 12px;font-size:13px;min-height:34px}
+.seg button[aria-pressed=true]{background:var(--pr);color:var(--pri)}.seg button:disabled{color:var(--mu);background:var(--sf2)}
+.chip{border:1px solid var(--bd2);background:var(--sf);border-radius:999px;padding:4px 11px;font-size:12px;min-height:30px}
+.chip[aria-pressed=true]{background:var(--pr);border-color:var(--pr);color:var(--pri)}.chip:disabled{color:var(--mu);background:var(--sf2)}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.t-ok{color:var(--ok);background:var(--oks)}.t-wa{color:var(--wa);background:var(--was)}.t-er{color:var(--er);background:var(--ers)}.t-pr{color:var(--pr);background:var(--prs)}.t-mu{color:var(--ink2);background:var(--sf2)}.t-lo{color:var(--lo);background:var(--los)}.t-hi{color:var(--hi);background:var(--his)}
+.note{padding:9px 13px;border-radius:8px;font-size:13px;line-height:1.55}
+.n-wa{background:var(--was);color:var(--wa)}.n-er{background:var(--ers);color:var(--er)}.n-pr{background:var(--prs);color:var(--pr)}.n-mu{background:var(--sf2);color:var(--ink2)}
+.fld{height:36px;border:1px solid var(--bd2);border-radius:8px;padding:0 10px;background:var(--sf);width:100%;font-size:14px}
+.fld[aria-invalid=true]{border-color:var(--er)}
+.lnk{border:0;background:none;padding:0;color:var(--pr);text-decoration:underline;text-underline-offset:3px;font-size:12.5px}
+.v{border:0;background:none;padding:0;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
+.old{color:var(--faint)}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+th{font-weight:500;color:var(--ink2);text-align:left;padding:7px 9px;border-bottom:1px solid var(--bd2);background:var(--sf2);font-size:12px;white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid var(--bd);vertical-align:top}
+td.r,th.r{text-align:right}
+tr.sel>td,tr.sel>th{background:var(--prs)}
+tr.cur>td:first-child,tr.cur>th:first-child{box-shadow:inset 3px 0 0 var(--pr)}
+.tw{border:1px solid var(--bd);border-radius:8px;overflow:auto}
+.tw th[scope=row]{position:sticky;left:0;z-index:1;background:var(--sf)!important}.tw tr.sel>th[scope=row]{background:var(--prs)!important}.tw thead th:first-child{position:sticky;left:0;z-index:2}
+details>summary{cursor:pointer;font-weight:500;font-size:13px;padding:4px 0}
+.svgbox svg{display:block;width:100%;height:auto}
+/* shell */
+.app{display:flex;min-height:100vh}
+.side{flex:0 0 232px;background:var(--nav);border-right:1px solid var(--bd);padding:12px 10px;display:flex;flex-direction:column;gap:1px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.side a{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 10px;border-radius:8px;text-decoration:none;color:var(--ink2);font-size:13px}
+.side a[aria-current=page]{background:var(--prs);color:var(--pr);font-weight:600}
+.side .g{font-size:11px;font-weight:600;color:var(--mu);padding:10px 10px 2px}
+.side .ab{display:none;width:28px;text-align:center;font-weight:600}
+.app.mini .side{flex-basis:60px;padding:12px 6px}.app.mini .side .tx,.app.mini .side .g,.app.mini .side .foot{display:none}.app.mini .side .ab{display:inline-block}.app.mini .side a{padding:0;justify-content:center}
+main{flex:1;padding:16px 20px 56px;display:flex;flex-direction:column;gap:12px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd2);overflow-x:auto}
+.tabs button{border:0;background:none;padding:10px 13px;font-size:14px;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-current=page]{color:var(--pr);border-bottom-color:var(--pr);font-weight:600}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.kpi button{text-align:left;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:1px}
+.kpi .k{font-size:12px;color:var(--ink2)}.kpi .val{font-size:20px}
+.drawer{position:fixed;inset:0;background:rgba(20,24,22,.32);display:flex;justify-content:flex-end;z-index:30}
+.drawer aside{width:min(440px,100%);height:100%;overflow-y:auto;background:var(--sf);border-left:1px solid var(--bd2);padding:20px;display:flex;flex-direction:column;gap:12px}
+.topbtn{display:none}
+@media (max-width:900px){.side{position:fixed;left:0;z-index:25;transform:translateX(-100%);transition:transform .15s}.app.open .side{transform:none;box-shadow:0 0 0 100vmax rgba(20,24,22,.3)}.app.mini .side{flex-basis:232px}.app.mini .side .tx,.app.mini .side .g{display:inline}.app.mini .side .ab{display:none}.topbtn{display:inline-flex}.wcap{max-width:none!important}main{padding:12px 12px 48px}}
+@media (max-width:600px){h1{font-size:18px}table{font-size:12.5px}.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav class="side" aria-label="工具導覽"><b style="font-size:14px;padding:4px 6px 10px">冷凍空調工程工具</b>
+<div class="g">工作區</div><a href="#">首頁</a><a href="#">狀態庫</a>
+<div class="g">冷凍系統</div><a href="#">壓縮機</a><a href="#">蒸發器</a><a href="#">冷凝器</a>
+<div class="g">工程模型</div><a href="#">工程建模與驗證</a><a href="#" aria-current="page">冷凍循環與管路設計</a></nav>
+<main id="main"></main>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const S={len:[10,15,7,12,5,9,6,8],tab:'sys',mode:'single',run:'cool',met:'outdoor',ref:'R32',state:'ok',br:2,box:'star',input:'te'};
+const TABS=[['sys','冷凍循環模型'],['pipe','管路配置與選型'],['ana','性能與沿程分析'],['inv','冷媒存量（新）'],['man','手動計算與查表'],['ver','工程驗證'],['case','案例與報告']];
+const REFS={R32:['正式','ok'],R410A:['研究級','wa'],R407C:['研究級','wa'],R454B:['研究級・黏度估算','wa']};
+const STATES=[['ok','已計算（示意）'],['none','尚無結果'],['run','計算中'],['stale','輸入已變更'],['flash','部分無效'],['missing','資料不足'],['over','超出原廠限制'],['legacy','舊案例載入']];
+const X=()=>S.state==='none'?'—':S.state==='run'?'…':'XX';
+// 無解時停止下游計算，COP 不輸出
+const cop=()=>S.state==='flash'?'無解':X();
+const seg=(k,opts)=>`<div class="seg" role="group">${opts.map(o=>`<button data-k="${k}" data-v="${o[0]}" aria-pressed="${S[k]===o[0]}" ${o[2]?'disabled title="'+o[2]+'"':''}>${o[1]}</button>`).join('')}</div>`;
+const tag=(t,c)=>`<span class="tag t-${c}">${t}</span>`;
+const fld=(l,v,u,h)=>`<label style="display:flex;flex-direction:column;gap:3px;min-width:130px;flex:1"><span class="lbl">${l}${u?'（'+u+'）':''}</span><input class="fld num" value="${v}">${h?`<span class="cap">${h}</span>`:''}</label>`;
+const kpi=a=>`<div class="kpi">${a.map(([k,u])=>`<button><span class="k">${k}</span><span class="val num">${k.includes('COP')?cop():X()}</span><span class="cap">${u}</span></button>`).join('')}</div>`;
+const table=(h,rows)=>`<div class="tw"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>i?`<td class="num">${c}</td>`:`<th scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const card=(t,body,cap)=>`<section class="card"><div class="hd"><h2>${t}</h2>${cap?`<span class="cap">${cap}</span>`:''}</div>${body}</section>`;
+const note=(t,c='mu')=>`<div class="note n-${c}">${t}</div>`;
+const heat=()=>S.run==='heat';
+const boxed=()=>S.mode==='multi'&&S.box==='box';
+
+function notices(){let n='';
+ if(S.state==='stale')n+=note('輸入已變更，以下是上一次工況的結果，不能匯出。','wa');
+ if(S.state==='flash')n+=note(heat()||S.met==='indoor'?'液管在 XX m 處閃蒸：停止下游計算，不輸出 COP。':'EEV 可用壓差 ≤ 0（細管壓降過大）：不輸出 COP。','er');
+ if(S.state==='missing')n+=note('缺少原廠資料或已核對內徑：相關欄位留空並列出缺項，不以 0 代替。','wa');
+ if(S.state==='over')n+=note('管長超過所選型號上限：物理結果僅供研究，不給原廠追加量，也不建議靠加冷媒解決。','er');
+ if(S.state==='legacy')n+=note('舊版案例（格式 1）：已固定為「室內節流」，結果應與原版一致。','pr');
+ if(S.ref==='R454B')n+=note('R454B 黏度由純成分混合估算；單相計算較慢。','wa');
+ return n}
+
+function systemRow(){return `<section class="card"><div class="row">
+ <div><div class="lbl">系統</div>${seg('mode',[['single','一對一'],['multi','一對多']])}</div>
+ <div><div class="lbl">運轉模式</div>${seg('run',[['cool','冷房'],['heat','暖房']])}</div>
+ <div><div class="lbl">節流位置（決定細管是什麼）</div>${seg('met',[['outdoor',boxed()?'分歧盒內':'室外機（家用常見）',''],['indoor','室內機（舊案相容）',boxed()?'分歧盒系統在盒內節流':heat()?'暖房只支援室外節流':'']])}</div>
+ <div><div class="lbl">冷媒</div>${seg('ref',Object.keys(REFS).map(r=>[r,r]))}<div style="margin-top:4px">${tag(REFS[S.ref][0],REFS[S.ref][1])} <span class="cap">${S.ref==='R32'?'CoolProp 8.0.0・基準 DEF':'混合冷媒：Te 用露點、Tc 用泡點；兩相段用飽和端點計算'}</span></div></div>
+ </div><span class="cap">節流位置請依該型號冷媒流向圖確認；選定有流向圖的型號時自動鎖定。</span></section>`}
+
+function branches(){if(S.mode!=='multi')return '';
+ const h=heat(),names=['A','B','C','D','E','F','G','H'].slice(0,S.br);
+ const rows=names.map((n,i)=>[`室內機 ${n}`,`<input class="fld num" style="width:70px" value="${[2.8,3.6,2.2,2.8,2.2,2.8,2.2,2.2][i]}">`,`<input class="fld num" style="width:60px" value="${h?45:7}">`,`<input class="fld num" style="width:60px" value="${S.len[i]}" data-len="${i}">`,`<input class="fld num" style="width:60px" value="${['+5','+2','-3','0','+4','+1','-2','0'][i]}">`,'<select class="fld" style="width:80px"><option>運轉</option><option>停機</option></select>',X(),X(),X(),X()]);
+ const combos=[['全部運轉','容量、壓降'],['僅最小室內機','回油'],['僅最遠支路','壓降、過冷'],['全部停機','不求解']].map(c=>[c[0],c[1],c[0]==='全部停機'?'—':X(),c[0]==='全部停機'?'—':(S.state==='none'?'—':tag('待計算','mu'))]);
+ return card('室內機支路',`<div class="row">${seg('box',[['star','星狀直連'],['box','分歧盒']])}</div>${S.box==='box'?'<h3>室外機 → 分歧盒主管</h3>'+table(['管路','長度 m','高差 m','管徑','流量'],[['細管（主管）','<input class="fld num" style="width:70px" value="20">','+5','3 分',X()],['粗管（主管）','<input class="fld num" style="width:70px" value="20">','+5','5 分',X()]])+note('節流在分歧盒內；下表為盒到各室內機的支管。'):''}<div class="row">${seg('input',[['te',h?'各室要求最低 Tc（預設）':'各室允許最高 Te（預設）'],['p',h?'直接給排氣分流壓力':'直接給吸氣匯流壓力']])}<button class="btn" data-k="br" data-v="${S.br+1}" ${S.br>=8?'disabled':''}>＋ 新增室內機</button><button class="btn" data-k="br" data-v="${S.br-1}" ${S.br<=2?'disabled':''}>移除最後一台</button></div>
+ ${table(['支路','需求 kW',h?'最低 Tc °C':'最高 Te °C','管長 m','高差 m','狀態',h?'實際 Tc °C':'實際 Te °C','流量 g/s','粗管壓降 kPa',h?'EEV 前過冷 K':'回油'],rows)}
+ ${kpi([[h?'共同排氣分流壓力':'共同吸氣匯流壓力','kPa(abs)'],['總流量','g/s'],['室內／室外容量比','%'],['理論 COP','指定需求']])}
+ ${S.input==='p'?fld(h?'共同排氣分流壓力':'共同吸氣匯流壓力','','kPa(abs)','直接指定時，不由各室溫度限制推算'):''}
+ ${note((S.input==='p'?'由指定的共同壓力反推各室實際溫度。':h?'共同壓力取各支路所需壓力的最大值。':'共同壓力取各支路所需壓力的最小值。')+(h?'停機室內機實機可能微開防積液：預設流量 0，可填旁通假設值。':'停機支路流量 0，存量標未知。'),'pr')}
+ <h3>組合檢查</h3>${table(['組合','檢查重點','共同壓力','結果'],combos)}
+ ${S.state==='over'?note('超過全機總長或室內機間高差上限：列出超限支路，不給追加量。','er'):''}`,'2～8 台；星狀或單一分歧盒')}
+
+function sysTab(){const h=heat();
+ const pts=h?['1 壓縮機吸入','2 排氣','3 室內機入口（粗管出口）','4 室內機出口','5 EEV 入口（細管出口）','6 室外蒸發器入口']:(S.met==='outdoor'?['1 壓縮機吸入','2≡3 排氣','4≡5 閥入口','6 閥出口（細管入口）','7 蒸發器入口（細管出口）','8 蒸發器出口']:['1 壓縮機吸入','2≡3 排氣','4 冷凝器出口','5 膨脹閥入口','6≡7 蒸發器入口','8 蒸發器出口']);
+ return systemRow()+branches()+card(h?'暖房工況':'冷房工況',`<div class="row">${S.mode==='single'?fld(h?'暖房能力 Qh':'冷房能力 Qe',h?6:5,'kW'):''}${fld(h?'蒸發 Te（室外側露點）':'蒸發 Te（露點）',h?2:7,'°C')}${fld(h?'冷凝 Tc（室內側泡點）':'冷凝 Tc（泡點）',45,'°C')}${fld('過熱 SH',5,'K')}${fld('過冷 SC',5,'K')}${fld('等熵效率',100,'%')}${fld('最低運轉負載',30,'%','回油以此負載檢查')}</div>`+(h?note('不含除霜與四通閥壓降；Qh 是指定值，不是機器在某外氣溫度下的能力。'):''))+
+ card('循環結果',kpi([[h?'暖房 COP':'冷房 COP','理論'],['壓縮功','kW'],['質量流率','g/s'],[h?'室外吸熱':'排熱','kW'],[h?'EEV 前過冷':'EEV 可用壓差',h?'K':'kPa'],[h?'熱氣管增加壓縮功':'閥後乾度',h?'W':'—']])+
+ table(['狀態點','位置','P kPa','T °C','h kJ/kg','乾度'],pts.map(p=>[p.split(' ')[0],p.slice(p.indexOf(' ')+1),X(),X(),X(),'—'])))}
+
+const SEGS=[['1','水平',10,0,'2 個彎頭'],['2','立管',5,'+5','2 個彎頭'],['＋','',"",'','']];
+function segTable(n){return `<div class="hd"><h3>${n}</h3><button class="btn">＋ 管段</button><button class="btn">複製</button></div>`+table(['段','型式','長度 m','高差 m','管徑','零件'],SEGS.slice(0,2).map(s=>[s[0],s[1],s[2],s[3],n.startsWith('細')?'2 分':'4 分',s[4]]))}
+
+function pipeTab(){const bsel=S.mode==='multi'?`<div class="row">支路 ${'ABCDEFGH'.slice(0,S.br).split('').map((b,i)=>`<span class="chip" aria-pressed="${!i}">${b}</span>`).join('')}</div>`:'';
+ const out=S.met==='outdoor';
+ return systemRow()+card('管段配置',bsel+segTable('細管（'+(heat()?'過冷液':out?'節流後兩相':'過冷液')+'）')+segTable('粗管（'+(heat()?'高壓熱氣':'吸氣')+'）')+`<div class="row">${fld('原廠型號（選填）','未選','','選了才檢查原廠管徑與上限')}${fld('粗糙度',0.0015,'mm')}</div>`)+
+ (heat()?card('暖房管路檢核',table(['管徑組合（細／粗）','液管最低過冷 K','液管摩擦 kPa','熱氣壓降 kPa','熱氣回油','暖房 COP'],['2／4 分','2／5 分','3／5 分'].map(s=>[s,X(),X(),X(),X(),cop()]))):out?card('細管指標',table(['管徑','原廠允許','壓降 kPa','質量通量 kg/m²s','出口乾度','EEV 剩餘壓差 kPa','存量 g'],['2 分','3 分','4 分'].map(s=>[s,S.state==='missing'?'無資料':X(),X(),X(),X(),X(),X()]))+note('細管管徑幾乎不改變理論 COP，因此這裡不用過冷度或 1 K 規則選管，未選型號時也不給推薦。HEM 研究級，尚無本尺寸實驗驗證。','wa'),'HEM 均相模型')+
+   card('吸氣管 5 個候選',table(['管徑','摩擦壓降 kPa','1 K 上限 kPa','回油（滿載）','回油（30%）','COP'],['2 分','3 分','4 分','5 分','6 分'].map(s=>[s,X(),X(),X(),X(),cop()])))
+  :card('25 組雙管矩陣（沿用現行規則）',table(['液管＼吸氣','2 分','3 分','4 分','5 分','6 分'],['2 分','3 分','4 分','5 分','6 分'].map(s=>[s,X(),X(),X(),X(),X()]))))+card('冷暖皆通過的管徑',table(['細／粗','冷房','暖房','原廠允許'],['2／3 分','2／4 分','3／5 分'].map(s=>[s,X(),X(),S.state==='missing'?'無資料':X()])),'現場只有一組管子')}
+
+function anaTab(){const c=(t,y)=>card(t,`<div style="height:150px;border:1px dashed var(--bd2);border-radius:8px;display:flex;align-items:center;justify-content:center" class="cap">圖：${y} 對沿程位置 m（求解後繪製）</div>`);
+ return (S.mode==='multi'?'<div class="row">'+'ABCDEFGH'.slice(0,S.br).split('').map((b,i)=>`<span class="chip" aria-pressed="${!i}">支路 ${b}</span>`).join('')+'<span class="chip">全部比較</span></div>':'')+'<div class="row">'+['壓力','溫度與飽和溫度','乾度與空隙率','流速'].map(x=>`<div style="flex:1 1 360px">${c(x,x)}</div>`).join('')+'</div>'}
+
+// 樣稿不做原廠規則判定：只示意版面，數值一律占位，規則見 reference_digest.md
+function oemCard(){return `<select class="fld"><option>Daikin 2MXM56YVLT（台灣・R32）</option><option>Panasonic CU-XZ9（北美・R32）</option><option>日立：無充填資料</option></select>`+
+ (S.state==='over'?note('超過原廠最大長度：列出超限支路，不提供追加量','er'):table(['項目','值'],[['免追加長度',X()],['超過後每公尺',X()],['全部液管／單支路上限',X()],['追加量',S.state==='missing'?'無資料':X()]]))+
+ note('任一長度無效或超限、型號或冷媒不符時，不提供追加量。','pr')}
+
+function invTab(){const out=S.met==='outdoor';
+ return note('原廠追加量不是該段管子裝的冷媒量。三欄永久分開，不相加。現場充填依原廠安裝手冊。','wa')+'<div class="row">'+
+ `<div style="flex:1 1 340px">${card('① 管路模型存量',table(['管段','冷房 g','暖房 g'],[['細管',X()+(out?'（HEM～Zivi）':''),X()],['粗管',X(),X()],['合計',X(),X()]])+note('例：R32、45 °C／7 °C、2 分管每公尺：過冷液約 16.4 g，節流後 HEM 約 2.2 g。'),'沿程密度積分')}</div>`+
+ `<div style="flex:1 1 340px">${card('② 原廠追加量',oemCard())}</div>`+
+ `<div style="flex:1 1 340px">${card('③ 整機假設存量',`<div class="row">${fld('蒸發器容積','','L')}${fld('冷凝器容積','','L')}</div>`+note('未填容積：不計算。空白不等於 0。')+table(['元件','狀態'],[['蒸發器','未知'],['冷凝器','未知'],['壓縮機與油中溶解','未知']]),'選填・探索用')}</div></div>`}
+
+const same=t=>card(t,'<p>版面沿用現行功能。本次只增加：新欄位進案例與匯出（含資料來源、模型版本、支援級別）。</p>');
+function render(){
+ // 舊案例、暖房與分歧盒的狀態在這裡統一，不要分散到事件處理
+ if(S.state==='legacy')Object.assign(S,{run:'cool',met:'indoor',mode:'single'});
+ if(heat()||boxed())S.met='outdoor';
+ const body={sys:sysTab,pipe:pipeTab,ana:anaTab,inv:invTab,man:()=>same('手動計算與查表'),ver:()=>same('工程驗證'),case:()=>card('案例與報告',table(['案例','格式','節流位置','匯出'],[['基準 5 kW','2','室外','CSV／JSON／圖'],['PR #21 舊案例','1 → 2','室內（固定）',S.state==='stale'?'停用':'CSV／JSON／圖']]))}[S.tab];
+ $('#main').innerHTML=`<div class="hd"><h1>冷凍循環與冷媒管路設計</h1>${tag('UI 範本・未接求解器','wa')}<span class="cap">XX 代表計算後才有的值</span></div>
+ <div class="row" style="align-items:center"><span class="cap">範本情境</span><select class="fld" id="st" style="width:auto">${STATES.map(s=>`<option value="${s[0]}" ${S.state===s[0]?'selected':''}>${s[1]}</option>`).join('')}</select>
+ <button class="btn p" ${S.state==='run'?'disabled':''}>${S.state==='run'?'計算中…':'計算'}</button></div>
+ <nav class="tabs">${TABS.map(t=>`<button data-k="tab" data-v="${t[0]}" ${S.tab===t[0]?'aria-current="page"':''}>${t[1]}</button>`).join('')}</nav>${notices()}${body()}`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;S[b.dataset.k]=b.dataset.k==='br'?+b.dataset.v:b.dataset.v;render()});
+document.addEventListener('change',e=>{if(e.target.dataset.len){const v=Number(e.target.value);if(e.target.value.trim()&&v>0)S.len[+e.target.dataset.len]=v;render()}if(e.target.id==='st'){S.state=e.target.value;render()}});
+render();
+</script>
+</body>
+</html>

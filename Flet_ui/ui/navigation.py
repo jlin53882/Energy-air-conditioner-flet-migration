@@ -98,6 +98,10 @@ ROUTES = (
         description="雙效熱泵第二階段：系統配置、動態模擬、控制策略、性能改善、驗證與報告五個任務區（理論與情境研究，不是性能認證）。",
     ),
     WorkspaceRoute(
+        "piping_design", "冷凍循環與冷媒管路設計", "工程模型", "ACCOUNT_TREE_OUTLINED",
+        description="單級蒸氣壓縮循環與液管、吸氣管的效能分析與管徑選型：25 組管徑比較、沿程壓降、閃蒸與回油檢查（理論模型，非實機認證）。",
+    ),
+    WorkspaceRoute(
         "unit_converter", "單位換算", "工具", "SWAP_HORIZ",
         description="壓力、溫度、溫差、冷凍能力（RT、kcal/h）、風量等常用單位即時換算。",
     ),

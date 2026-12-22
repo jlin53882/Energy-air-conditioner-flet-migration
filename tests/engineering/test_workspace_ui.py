@@ -54,10 +54,11 @@ def test_sidebar_has_one_entry_per_phase_and_keeps_existing_routes():
                    "saturation", "superheat_subcooling", "batch", "psychrometrics", "air_loads", "air_processes", "ph_chart", "ts_chart",
                    "psychrometric_chart", "unit_converter"]
     keys = [r.key for r in ROUTES]
-    assert [k for k in keys if k not in main_routes] == ["heat_pump_simulation", "engineering_phase1", "engineering_phase2"]
+    assert [k for k in keys if k not in main_routes] == ["heat_pump_simulation", "engineering_phase1", "engineering_phase2", "piping_design"]
     assert set(main_routes) <= set(keys)
     phase1 = [r for r in ROUTES if r.section == "工程模型"]
-    assert [(r.key, r.label) for r in phase1] == [("engineering_phase1", "工程建模與驗證"), ("engineering_phase2", "動態模擬與性能改善")]
+    assert [(r.key, r.label) for r in phase1] == [("engineering_phase1", "工程建模與驗證"), ("engineering_phase2", "動態模擬與性能改善"),
+                                                 ("piping_design", "冷凍循環與冷媒管路設計")]
     # 「動態」只有一個入口：PR17 的示範頁不以動態模擬為名，避免兩個入口看起來是同一件事
     assert [r.key for r in ROUTES if "動態" in r.label or "第二階段" in r.label] == ["engineering_phase2"]
 
