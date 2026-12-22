@@ -1,5 +1,7 @@
 # 冷媒管路設計參考資料
 
+先讀[冷媒管路設計依據與選型算例](../design_basis.md)，再依下表核對原始資料。
+
 | 官方來源 | 查閱位置 | 本機檔名 |
 |---|---|---|
 | [ASHRAE Handbook 2026 · Refrigeration · SI，第 1 章](https://handbook.ashrae.org/handbooks/R26/SI/R26_Ch01/r26_ch01_si.aspx) | Liquid Lines、Example 1、Suction Lines。用飽和溫差評估摩擦壓降，另檢查液管爬升與吸氣回油。 | `local/ashrae-r26-ch01-si.html` |
