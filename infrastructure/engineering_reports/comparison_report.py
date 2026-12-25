@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from domain.number_text import plain
+
 from .pdf import markdown_to_pdf
 from .writer import atomic_write
 
@@ -15,7 +17,7 @@ from .writer import atomic_write
 def _num(x: Any, digits: int = 5) -> str:
     if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x):
         return "—"
-    return f"{x:.{digits}g}"
+    return plain(x, digits)
 
 
 def _pct(x: Any) -> str:

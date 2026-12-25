@@ -14,6 +14,7 @@ SymPy 的 ``solve`` 只用於列出合法的移項方向（:meth:`Formula.solve_
 
 from __future__ import annotations
 
+from domain.number_text import equals
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -68,6 +69,8 @@ class Formula:
     display_latex: str = ""
     nonnegative_result: bool = False
     _compiled: list = field(default_factory=list, compare=False, repr=False)
+    # 與數值無關的顯示字串（LaTeX、純文字、量綱檢查說明）只依公式定義而定，算一次後重複使用
+    _static: dict = field(default_factory=dict, compare=False, repr=False)
 
     # ----- 符號表示 -----
     @property
@@ -94,8 +97,10 @@ class Formula:
             字串。"""
         if self.display_latex:
             return self.display_latex
-        names = {v.symbol: v.latex for v in (*self.variables, self.result)}
-        return sp.latex(self.equation, symbol_names=names)
+        if "latex" not in self._static:
+            names = {v.symbol: v.latex for v in (*self.variables, self.result)}
+            self._static["latex"] = sp.latex(self.equation, symbol_names=names)
+        return self._static["latex"]
 
     @property
     def text(self) -> str:
@@ -103,7 +108,9 @@ class Formula:
 
 回傳：
             字串。"""
-        return f"{self.result.name} = {sp.sstr(self.expr)}"
+        if "text" not in self._static:
+            self._static["text"] = f"{self.result.name} = {sp.sstr(self.expr)}"
+        return self._static["text"]
 
     def dimension_check(self) -> str:
         """以量綱向量檢查「結果」與「右式」一致，回傳可讀的檢查說明。
@@ -113,13 +120,16 @@ class Formula:
 
 引發：
             DimensionError：量綱不一致時。"""
+        if "dimension" in self._static:
+            return self._static["dimension"]
         dims = {v.symbol: unit_dimension(v.unit) for v in self.variables}
         rhs = expression_dimension(self.expr, dims)
         lhs = unit_dimension(self.result.unit)
         if rhs != lhs:
             raise DimensionError(f"{self.formula_id} 量綱不一致：右式 {rhs}，結果 {lhs}（{self.result.unit}）")
         parts = " , ".join(f"{v.name}[{v.unit}]" for v in self.variables)
-        return f"{parts} → {self.result.name}[{self.result.unit}]（量綱向量 M,L,T,Θ,I = {lhs}，一致）"
+        self._static["dimension"] = f"{parts} → {self.result.name}[{self.result.unit}]（量綱向量 M,L,T,Θ,I = {lhs}，一致）"
+        return self._static["dimension"]
 
     def solve_for(self, name: str) -> dict[str, object]:
         """以 SymPy 求出把方程式改寫為某變數的合法形式，並列出定義域條件。
@@ -208,7 +218,7 @@ class Formula:
         """計算並把演算步驟寫入 trace（工程模型取得公式數值的唯一入口）。
 
 參數：
-            trace: 演算紀錄；None 時只計算。
+            trace: 演算紀錄；None 或 :class:`NullTrace` 時只計算。
             title: 步驟標題（預設為公式標題）。
             purpose: 計算目的。
             sources: 變數名稱 → 來源說明（參數 ID、上一步驟等）。
@@ -220,7 +230,7 @@ class Formula:
 回傳：
             結果。"""
         result = self.compute(**values)
-        if trace is None:
+        if trace is None or not trace.enabled:  # 快速模式：數值相同，只是不建立演算步驟
             return result
         sources = dict(sources or {})
         substituted = self.substitution.format(**{k: format_full(float(v)) for k, v in values.items()})
@@ -235,7 +245,7 @@ class Formula:
                 equation_latex=self.latex,
                 equation_text=self.text,
                 rearranged_text=self.original_text,
-                substitution_text=f"{result_symbol or self.result.name} = {substituted} = {format_full(result)} {self.result.unit}",
+                substitution_text=f"{result_symbol or self.result.name} = {substituted} {equals(result, 12)} {self.result.unit}",
                 inputs=[
                     TracedValue(v.name, float(values[v.name]), v.unit, sources.get(v.name, ""), v.description)
                     for v in self.variables
@@ -392,7 +402,7 @@ lmtd = _v("LMTD", r"\Delta T_{lm}", "K", "對數平均溫差")
 
 
 def _lmtd(dT1: float, dT2: float) -> float:
-    """LMTD；兩端溫差相對差 < 1e-9 時取極限值（算術平均），避免 0/0。"""
+    """LMTD；兩端溫差相對差小於十億分之一 時取極限值（算術平均），避免 0/0。"""
     if abs(dT1 - dT2) <= 1e-9 * max(abs(dT1), abs(dT2)):
         return 0.5 * (dT1 + dT2)
     return (dT1 - dT2) / math.log(dT1 / dT2)

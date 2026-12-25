@@ -116,7 +116,7 @@ class TracedPropertyProvider:
     def _record(self, fluid: str, known_si: Sequence[tuple[str, float]], reference_state: str,
                 state: Mapping[str, float | str], cached: bool) -> None:
         """寫入物性查詢步驟。"""
-        if self.trace is None:
+        if self.trace is None or not self.trace.enabled:
             return
         pair = " , ".join(code for code, _ in known_si)
         outputs = []
@@ -161,7 +161,7 @@ class TracedPropertyProvider:
         if not cached:
             self._transport_cache[key] = self.transport.transport_properties_si(fluid, known_si)
         values = self._transport_cache[key]
-        if self.trace is not None:
+        if self.trace is not None and self.trace.enabled:
             self.trace.add(CalculationStep(
                 step_id="", kind=StepKind.PROPERTY, title=description,
                 purpose=f"查詢 {fluid} 輸送性質",

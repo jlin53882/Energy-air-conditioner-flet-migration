@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import equals, plain
 import math
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -37,7 +38,7 @@ from .cycle import FormulaRecorder
 from .cop import CopResult, PowerTerm, compute_cop, dual_effect_cop
 from .equipment import CompressorSpec, compressor_operating_point, fcu_dry_coil, phase_change_hx
 from .properties import TracedPropertyProvider
-from .trace import CalculationStep, CalculationTrace, DetailLevel, StepKind, TracedValue
+from .trace import CalculationStep, CalculationTrace, NullTrace, StepKind, TracedValue
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,88 @@ class _Evaluation:
         self.cycle: Any = None
 
 
+@dataclass(frozen=True)
+class RefrigerantSide:
+    """給定 Te、Tc 時冷媒側四個設備的結果（穩態共同運轉點與第二階段動態模型共用）。"""
+
+    compressor: Any
+    cycle: Any
+    evaporator: Any
+    condenser: Any
+
+    @property
+    def cooling_w(self) -> float:
+        """冷媒側冷量 Q_e,cycle。"""
+        return float(self.cycle.refrigeration_capacity_w)
+
+    @property
+    def heat_rejection_w(self) -> float:
+        """冷媒側排熱 Q_c,cycle。"""
+        return float(self.cycle.heat_rejection_w)
+
+    @property
+    def residuals_w(self) -> tuple[float, float]:
+        """(R_evap, R_cond) = 循環熱量 − 換熱器熱量。"""
+        return self.cooling_w - self.evaporator.heat_w, self.heat_rejection_w - self.condenser.heat_w
+
+
+def refrigerant_side(
+    properties: TracedPropertyProvider, trace: CalculationTrace, *, fluid: str, reference_state: str,
+    compressor: CompressorSpec, frequency_hz: float, superheat_k: float, subcooling_k: float, evaporating_k: float,
+    condensing_k: float, evaporator_ua_w_k: float, evaporator_flow_kg_s: float, evaporator_cp_j_kgk: float,
+    evaporator_inlet_k: float, condenser_ua_w_k: float, condenser_flow_kg_s: float, condenser_cp_j_kgk: float,
+    condenser_inlet_k: float, condenser_medium: str = "水", evaporator_medium: str = "水",
+    freeze_warning_k: float | None = None, suction_penalty_k: float = 0.0, discharge_penalty_k: float = 0.0,
+) -> RefrigerantSide:
+    """在指定 Te、Tc 下計算壓縮機、冷媒循環、蒸發器與冷凝器（唯一實作）。
+
+第一階段 ``solve_operating_point`` 與第二階段動態模型的每步準穩態運轉點都呼叫本函式，
+因此兩者在相同邊界下的冷媒側數值必然相同。
+
+參數：
+    properties: 物性服務。
+    trace: 演算紀錄。
+    fluid、reference_state: 冷媒與參考基準。
+    compressor、frequency_hz、superheat_k、subcooling_k: 壓縮機與循環設定。
+    evaporating_k、condensing_k: 蒸發（露點）與冷凝（泡點）溫度。
+    evaporator_*、condenser_*: 二次流體側 UA、質量流率、比熱與進口溫度。
+    condenser_medium、evaporator_medium: 二次流體名稱（水／空氣）。
+    freeze_warning_k: 蒸發器出水防凍警示（空氣側為 None）。
+    suction_penalty_k、discharge_penalty_k: 吸氣、排氣管壓降的等效飽和溫度差（預設 0＝設備端口即壓縮機端口，
+        第一階段一律為 0）。大於 0 時壓縮機與循環用壓縮機端口的飽和溫度（Te − Δ、Tc + Δ），換熱器仍用自身的
+        Te、Tc；管內視為等溫（過熱度、過冷度隨之加大），所以 Q_c,cycle = Q_e,cycle + W_r 仍成立。
+
+回傳：
+    RefrigerantSide。
+
+引發：
+    ValueError：Tc 未高於 Te 至少 1 K，或設備模型拒絕輸入時。"""
+    if suction_penalty_k < 0 or discharge_penalty_k < 0:
+        raise ValueError("管路等效飽和溫度差不可為負")
+    hx_te, hx_tc = evaporating_k, condensing_k
+    # 加 0.0 不改變浮點值：未指定管路壓降時與第一階段逐位元相同
+    te, tc = evaporating_k - suction_penalty_k, condensing_k + discharge_penalty_k
+    superheat_k, subcooling_k = superheat_k + suction_penalty_k, subcooling_k + discharge_penalty_k
+    if tc <= te + 1.0:
+        raise ValueError("Tc 必須高於 Te（至少 1 K）")
+    comp = compressor_operating_point(properties, compressor, fluid=fluid, reference_state=reference_state,
+                                      evaporating_k=te, condensing_k=tc, superheat_k=superheat_k,
+                                      frequency_hz=frequency_hz, trace=trace)
+    with trace.group("冷媒循環（以壓縮機流率為獨立輸入）", "Q_e,cycle = ṁ_r(h1 − h4)、Q_c,cycle = ṁ_r(h2 − h3)"):
+        cycle = solve_vapor_compression_cycle(properties, VaporCompressionInputs(
+            fluid, te, tc, superheat_k, subcooling_k, compressor.eta_is,
+            mass_flow_kg_s=comp.mass_flow_kg_s, reference_state=reference_state),
+            recorder=FormulaRecorder(trace, {"m_r": "壓縮機模型 ṁ_r"}))
+    evap = phase_change_hx(role="evaporator", ua_w_k=evaporator_ua_w_k, mass_flow_kg_s=evaporator_flow_kg_s,
+                           cp_j_kgk=evaporator_cp_j_kgk, secondary_inlet_k=evaporator_inlet_k,
+                           refrigerant_temperature_k=hx_te, trace=trace, freeze_warning_k=freeze_warning_k,
+                           medium=evaporator_medium)
+    cond = phase_change_hx(role="condenser", ua_w_k=condenser_ua_w_k, mass_flow_kg_s=condenser_flow_kg_s,
+                           cp_j_kgk=condenser_cp_j_kgk, secondary_inlet_k=condenser_inlet_k,
+                           refrigerant_temperature_k=hx_tc, trace=trace, medium=condenser_medium)
+    return RefrigerantSide(comp, cycle, evap, cond)
+
+
 # 試探點的物理範圍（超出即拒絕，不送入 exp 與物性服務；避免 OverflowError 與超出 CoolProp 範圍的查詢）
 APPROACH_BOUNDS_K = (1e-3, 80.0)  # 蒸發／冷凝 approach |T_secondary,in − T_sat|
 COLD_TANK_TRIAL_BOUNDS_K = (263.15, 323.15)
@@ -161,10 +244,10 @@ def _check_trial_point(u: dict[str, float]) -> None:
     lo, hi = (math.log(b) for b in APPROACH_BOUNDS_K)
     for name in ("z_evap", "z_cond"):
         if not lo <= u[name] <= hi:
-            raise TrialPointRejected(f"試探點 {name} = {u[name]:.4g} 超出 approach 範圍 {APPROACH_BOUNDS_K[0]:g}–{APPROACH_BOUNDS_K[1]:g} K")
+            raise TrialPointRejected(f"試探點 {name} {equals(u[name], 4)} 超出 approach 範圍 {plain(APPROACH_BOUNDS_K[0])}–{plain(APPROACH_BOUNDS_K[1])} K")
     for name, (lo_k, hi_k) in (("T_cold", COLD_TANK_TRIAL_BOUNDS_K), ("T_hot", HOT_TANK_TRIAL_BOUNDS_K)):
         if name in u and not lo_k <= u[name] <= hi_k:
-            raise TrialPointRejected(f"試探點 {name} = {u[name] - 273.15:.3f} °C 超出範圍 {lo_k - 273.15:g}–{hi_k - 273.15:g} °C")
+            raise TrialPointRejected(f"試探點 {name} = {u[name] - 273.15:.3f} °C 超出範圍 {plain(lo_k - 273.15)}–{plain(hi_k - 273.15)} °C")
 
 
 def _unknown_names(spec: SystemSpec) -> list[str]:
@@ -224,25 +307,15 @@ def _evaluate(spec: SystemSpec, x: np.ndarray, properties: TracedPropertyProvide
                               purpose="Te = T_e,in − exp(z_evap)；Tc = T_c,in + exp(z_cond)",
                               outputs=[TracedValue("Te", te, "K"), TracedValue("Tc", tc, "K"),
                                        TracedValue("T_e,in", t_evap_in, "K"), TracedValue("T_c,in", t_cond_in, "K")]))
-    if tc <= te + 1.0:
-        raise ValueError("Tc 必須高於 Te（至少 1 K）")
-    comp = compressor_operating_point(properties, spec.compressor, fluid=spec.fluid, reference_state=spec.reference_state,
-                                      evaporating_k=te, condensing_k=tc, superheat_k=spec.superheat_k,
-                                      frequency_hz=spec.frequency_hz, trace=trace)
-    with trace.group("冷媒循環（以壓縮機流率為獨立輸入）", "Q_e,cycle = ṁ_r(h1 − h4)、Q_c,cycle = ṁ_r(h2 − h3)"):
-        cycle = solve_vapor_compression_cycle(properties, VaporCompressionInputs(
-            spec.fluid, te, tc, spec.superheat_k, spec.subcooling_k, spec.compressor.eta_is,
-            mass_flow_kg_s=comp.mass_flow_kg_s, reference_state=spec.reference_state),
-            recorder=FormulaRecorder(trace, {"m_r": "壓縮機模型 ṁ_r"}))
-    qe_cycle = float(cycle.refrigeration_capacity_w)
-    qc_cycle = float(cycle.heat_rejection_w)
-    evap = phase_change_hx(role="evaporator", ua_w_k=spec.evaporator_ua_w_k, mass_flow_kg_s=m_cw, cp_j_kgk=cp_w,
-                           secondary_inlet_k=t_evap_in, refrigerant_temperature_k=te, trace=trace,
-                           freeze_warning_k=spec.freeze_warning_k)
-    medium = "水" if spec.condenser_side == "water" else "空氣"
-    cond = phase_change_hx(role="condenser", ua_w_k=spec.condenser_ua_w_k, mass_flow_kg_s=spec.condenser_flow_kg_s,
-                           cp_j_kgk=spec.condenser_cp_j_kgk, secondary_inlet_k=t_cond_in, refrigerant_temperature_k=tc,
-                           trace=trace, medium=medium)
+    side = refrigerant_side(
+        properties, trace, fluid=spec.fluid, reference_state=spec.reference_state, compressor=spec.compressor,
+        frequency_hz=spec.frequency_hz, superheat_k=spec.superheat_k, subcooling_k=spec.subcooling_k, evaporating_k=te,
+        condensing_k=tc, evaporator_ua_w_k=spec.evaporator_ua_w_k, evaporator_flow_kg_s=m_cw, evaporator_cp_j_kgk=cp_w,
+        evaporator_inlet_k=t_evap_in, condenser_ua_w_k=spec.condenser_ua_w_k, condenser_flow_kg_s=spec.condenser_flow_kg_s,
+        condenser_cp_j_kgk=spec.condenser_cp_j_kgk, condenser_inlet_k=t_cond_in,
+        condenser_medium="水" if spec.condenser_side == "water" else "空氣", freeze_warning_k=spec.freeze_warning_k)
+    comp, cycle, evap, cond = side.compressor, side.cycle, side.evaporator, side.condenser
+    qe_cycle, qc_cycle = side.cooling_w, side.heat_rejection_w
     ev.residuals["R_evap"] = qe_cycle - evap.heat_w
     ev.residuals["R_cond"] = qc_cycle - cond.heat_w
     q_amb_c = spec.cold_tank_ua_w_k * (spec.ambient_k - t_cold)
@@ -352,13 +425,13 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
 
         for key, value in ev.residuals.items():
             check(f"殘差 {key}", abs(value) <= acceptance,
-                  f"|{key}| = {abs(value):.3e} W ≤ max({settings.absolute_tolerance_w} W, {settings.relative_tolerance:g} × {scale:.6g} W) = {acceptance:.6g} W")
+                  f"|{key}| {equals(abs(value), 4)} W ≤ max({settings.absolute_tolerance_w} W, {plain(settings.relative_tolerance)} × {plain(scale, 6)} W) {equals(acceptance, 6)} W")
         v = ev.values
         check("Te < Tc", v["Te_k"] < v["Tc_k"], f"Te = {v['Te_k'] - 273.15:.4f} °C，Tc = {v['Tc_k'] - 273.15:.4f} °C")
         check("冷量與排熱為正", v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0, "Q_e > 0、Q_c > 0")
         if len(good) >= 2:
             check("多初值解一致", spread["max_abs_K"] <= 1e-3,
-                  f"通過驗收的候選解之間 Te/Tc/桶溫最大差 {spread['max_abs_K']:.3e} K（{len(good)} 個）"
+                  f"通過驗收的候選解之間 Te/Tc/桶溫最大差 {plain(spread['max_abs_K'], 4)} K（{len(good)} 個）"
                   + ("" if spread["max_abs_K"] <= 1e-3 else "；可能存在多解"))
         else:
             single = "只有一組候選解通過物理驗收：無法以多初值確認解的唯一性（不宣稱多初值一致）"
@@ -367,17 +440,17 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
         check("冰水桶溫度在模型範圍", 273.65 <= v["T_cold_tank_k"] <= 313.15, f"T_cold = {v['T_cold_tank_k'] - 273.15:.3f} °C（0.5–40 °C）")
         if spec.compressor.confirmed_frequency_hz is not None:
             lo, hi = spec.compressor.confirmed_frequency_hz
-            trace.note("頻率範圍", f"{spec.frequency_hz:g} Hz {'在' if lo <= spec.frequency_hz <= hi else '不在'}已確認範圍 {lo:g}–{hi:g} Hz")
+            trace.note("頻率範圍", f"{plain(spec.frequency_hz)} Hz {'在' if lo <= spec.frequency_hz <= hi else '不在'}已確認範圍 {plain(lo)}–{plain(hi)} Hz")
         # 冷媒循環能量帳（絕熱）
         r_cycle = F.CYC_RESID.evaluate(trace, title="冷媒循環能量殘差（絕熱邊界）", Q_c=v["Q_c_cycle_w"], Q_e=v["Q_e_cycle_w"], W=v["W_r_w"])
-        check("冷媒循環能量守恆", abs(r_cycle) <= 1e-6 * scale, f"Q_c − Q_e − W_r = {r_cycle:.3e} W")
+        check("冷媒循環能量守恆", abs(r_cycle) <= 1e-6 * scale, f"Q_c − Q_e − W_r {equals(r_cycle, 4)} W")
         tank_net = v["Q_fcu_w"] + spec.cold_pump_heat_w + v["Q_cold_tank_ambient_w"] - v["Q_e_cycle_w"]
         tank_rate = tank_net / (spec.tank_mass_kg * spec.water_cp_j_kgk)
         values: dict[str, float | None] = dict(v)
         values.update({"cold_tank_net_w": tank_net, "cold_tank_dTdt_K_per_h": tank_rate * 3600.0})
         if spec.mode == "quasi_steady":
-            trace.note("準穩態聲明", f"冰水桶溫度為固定邊界；桶淨熱量 Q_FCU + Q_pump + Q_amb − Q_e = {tank_net:.6g} W，"
-                       f"對應 dT/dt ≈ {tank_rate * 3600:.4g} K/h（{spec.tank_mass_kg:g} kg）。這不是整體穩態。")
+            trace.note("準穩態聲明", f"冰水桶溫度為固定邊界；桶淨熱量 Q_FCU + Q_pump + Q_amb − Q_e {equals(tank_net, 6)} W，"
+                       f"對應 dT/dt ≈ {plain(tank_rate * 3600, 4)} K/h（{plain(spec.tank_mass_kg)} kg）。這不是整體穩態。")
         if spec.condenser_side == "water":
             hot_net = v["Q_c_cycle_w"] + spec.hot_pump_heat_w - (0.0 if math.isnan(v["Q_hot_load_w"]) else v["Q_hot_load_w"]) - v["Q_hot_tank_loss_w"]
             values.update({"hot_tank_net_w": hot_net, "hot_tank_dTdt_K_per_h": hot_net / (spec.tank_mass_kg * spec.water_cp_j_kgk) * 3600.0})
@@ -425,7 +498,7 @@ def _applicability(spec: SystemSpec, v: dict[str, float]) -> list[str]:
     if spec.compressor.confirmed_frequency_hz is not None:
         lo, hi = spec.compressor.confirmed_frequency_hz
         if not lo <= spec.frequency_hz <= hi:
-            notes.append(f"壓縮機頻率 {spec.frequency_hz:g} Hz 不在已確認範圍 {lo:g}–{hi:g} Hz")
+            notes.append(f"壓縮機頻率 {plain(spec.frequency_hz)} Hz 不在已確認範圍 {plain(lo)}–{plain(hi)} Hz")
     return notes
 
 
@@ -456,7 +529,7 @@ def _norm(r: np.ndarray) -> float:
 
 def _scratch(properties: TracedPropertyProvider, trace: CalculationTrace) -> tuple[TracedPropertyProvider, CalculationTrace]:
     """求解器試探點用的暫存 trace（不寫入正式演算書；試探點的未知數與殘差另記於 SOLVER 步驟資料）。"""
-    scratch = CalculationTrace(f"{trace.trace_id}.iter", detail=DetailLevel.SUMMARY)
+    scratch = NullTrace(f"{trace.trace_id}.iter")
     return properties.with_trace(scratch), scratch
 
 
@@ -491,7 +564,7 @@ def _screen_candidate(spec: SystemSpec, s: dict[str, Any], properties: TracedPro
     acceptance = max(settings.absolute_tolerance_w, settings.relative_tolerance * scale)
     out["final_residuals_w"] = {k: float(r) for k, r in ev.residuals.items()}
     out["residual_norm"] = _norm(np.array(list(ev.residuals.values())) / settings.heat_scale_w)
-    problems = [f"|{k}| = {abs(r):.3e} W > {acceptance:.3g} W" for k, r in ev.residuals.items() if not abs(r) <= acceptance]
+    problems = [f"|{k}| {equals(abs(r), 4)} W > {plain(acceptance, 3)} W" for k, r in ev.residuals.items() if not abs(r) <= acceptance]
     if not v["Te_k"] < v["Tc_k"]:
         problems.append("Te ≥ Tc")
     if not (v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0 and v["W_r_w"] > 0):

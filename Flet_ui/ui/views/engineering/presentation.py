@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from application.engineering.glossary import STATUS_TERMS, TERMS, field_label
+from domain.number_text import equals, plain
 from domain.units.converter import CanonicalUnitConverter
 
 _CONVERTER = CanonicalUnitConverter()
@@ -73,10 +74,17 @@ def fmt(value: Any, digits: int = 6) -> str:
     if isinstance(value, bool):
         return "是" if value else "否"
     if isinstance(value, (int, float)):
-        return f"{value:.{digits}g}" if math.isfinite(value) else "未知"
+        return plain(value, digits) if math.isfinite(value) else "未知"
     if isinstance(value, (list, tuple)):
         return "、".join(fmt(v, digits) for v in value) if value else "—"
     return str(value)
+
+
+def fmt_equals(value: Any, digits: int = 6) -> str:
+    """「符號 = 值」的值部分：接近 0 的數值寫成「≈ 0」（見 domain.number_text.equals），其餘為「= 」加 :func:`fmt`。"""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return equals(value, digits)
+    return f"= {fmt(value, digits)}"
 
 
 def is_delta_temperature(key: str) -> bool:

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import equals, plain
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -202,7 +203,7 @@ def run_design_point_cycle(
         if residual is not None:
             scale = max(abs(cycle.heat_rejection_w or 0.0), 1.0)
             check("冷媒循環能量守恆", abs(residual) <= 1e-9 * scale,
-                  f"|Q_c − Q_e − W_r| = {abs(residual):.3e} W ≤ 1e-9 × {scale:.6g} W（純公式關係，浮點容許）",
+                  f"|Q_c − Q_e − W_r| {equals(abs(residual), 4)} W ≤ {plain(scale, 6)} W 的十億分之一（純公式關係，浮點容許）",
                   [TracedValue("R", residual, "W")])
         warnings = [title for title, passed, _ in checks if not passed]
         if inputs.evaporating_temperature_k < 273.15:

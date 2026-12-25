@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from domain.number_text import signed
 from typing import Any
 
 import flet as ft
@@ -105,7 +106,7 @@ class FormMixin:
             diff, rel, note = change_preview(p.get("si_value"), new, temperature=is_absolute_temperature(p))
             line = f"目前 {fmt(disp)} → 新值 {shown}{' ' + unit if unit else ''}"
             if diff is not None:
-                line += f"；差值 {diff:+.4g}{' K' if is_absolute_temperature(p) else (' ' + unit if unit else '')}"
+                line += f"；差值 {signed(diff, 4)}{' K' if is_absolute_temperature(p) else (' ' + unit if unit else '')}"
             line += f"（{rel:+.2f} %）" if rel is not None else (f"（{note}）" if note else "")
             out.append(caption(line))
             out += [caption(w, color=TOKENS.warning) for w in warnings]
