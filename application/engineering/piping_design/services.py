@@ -18,6 +18,7 @@ from domain.engineering.piping_design.heating import HeatingCombination
 from domain.engineering.piping_design.properties import FluidModel, PipingPropertyProvider
 from domain.engineering.piping_design.results import LineSolution, ValidCombination
 from domain.engineering.piping_design.study import StudyResult, combine, solve_line, solve_study
+from domain.refrigeration.states import StateQueryError
 
 from application.engineering.formula_image import FormulaImageService
 
@@ -360,15 +361,18 @@ class PipingServices:
         if key not in self._cache:
             model = FluidModel(self.provider, conditions.fluid, conditions.reference_state)
             eff = conditions.isentropic_efficiency
-            self._cache[key] = (self._dome(model, conditions, study.duty.evaporating_temperature_k),
-                                diagrams.build_heating_diagram(model, combo.cycle, "暖房（含管路）", combo, eff),
-                                diagrams.build_heating_diagram(model, study.baseline, "無管路基準", None, eff))
+            try:
+                self._cache[key] = (self._dome(model, conditions, study.duty.evaporating_temperature_k),
+                                    diagrams.build_heating_diagram(model, combo.cycle, "暖房（含管路）", combo, eff),
+                                    diagrams.build_heating_diagram(model, study.baseline, "無管路基準", None, eff))
+            except (StateQueryError, RuntimeError, ValueError):
+                self._cache[key] = None  # 只有圖畫不出來；數值結果照常顯示
         return self._cache[key]
 
     def _dome(self, model: FluidModel, conditions, evaporating_k: float):
         from . import diagrams
 
-        lower = min(233.15, evaporating_k - 20)
+        lower = diagrams.lowest_saturation(model, min(233.15, evaporating_k - 20), evaporating_k)
         key = ("dome", conditions.fluid, conditions.reference_state, lower)
         if key not in self._cache:
             self._cache[key] = diagrams.build_dome(model, lower, conditions.condensing_temperature_k)

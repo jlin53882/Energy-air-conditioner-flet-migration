@@ -158,6 +158,48 @@ def test_discharge_search_agrees_with_an_independent_scan(view):
             assert found
 
 
+def test_discharge_search_skips_a_condensing_band(view):
+    """R1234yf：中段壓力會凝結，解在更高的可行區間；鄰近臨界壓力時出口壓力還會反轉。"""
+    for tc, te, target in ((325, 275.15, 1_873_054), (316.1999339203953, 279.4297102174534, 1_632_214)):
+        conditions = StudyConditions(fluid="R1234yf", metering=Metering.OUTDOOR, isentropic_efficiency=1.0, segments=20,
+                                     indoor_position=IndoorPosition.BELOW, heating=HeatingDuty(12000, te, tc, 3.5 if tc == 325 else 5, 5))
+        model = FluidModel(view.session.provider, "R1234yf", conditions.reference_state)
+        boundary = heating.solve_heating_boundary(model, conditions, conditions.heating)
+        line = heating.solve_hot_gas(model, "acr_3_8", conditions, conditions.heating, boundary)
+        assert isinstance(line, LineSolution) and line.inlet_pressure_pa == pytest.approx(target, rel=1e-4)
+        assert line.outlet_pressure_pa == pytest.approx(boundary.condensing_pressure_pa, rel=1e-8)
+
+
+def test_missing_viscosity_is_reported_as_such(view):
+    event = _hot_gas(view.session.provider, "R114", "acr_1_2", superheat_k=15)[3]
+    assert event.code == FailureCode.PROPERTY_OUT_OF_RANGE and "無法查詢管內物性" in event.message
+
+
+def test_lumped_loss_is_resolved_with_few_segments(view, monkeypatch):
+    """短段大損失、最低過冷只比門檻高一點：不細分會算成 0.4967 K 而判不合格（327 段細算為 0.5037 K）。"""
+    conditions = with_route(StudyConditions(fluid="R32", metering=Metering.OUTDOOR, segments=200, heating=HeatingDuty(15000, subcooling_k=2.8)),
+                            (RouteSegment(14.9, 0, 0, 0), RouteSegment(0.1, 0, 0, 250)))
+    monkeypatch.setattr(heating, "SIZE_IDS", ("acr_3_8",))
+    study = heating.solve_heating(FluidModel(view.session.provider, "R32", conditions.reference_state), conditions)
+    line = study.combinations[("acr_3_8", "acr_3_8")].liquid
+    assert line.min_margin_k == pytest.approx(0.50366, abs=1e-4)
+
+
+def test_low_evaporating_temperature_still_draws_the_chart(view, result):
+    conditions = replace(result.conditions, fluid="R410A", segments=20, heating=HeatingDuty(2500, 210), total_length_m=5, vertical_length_m=0)
+    study = heating.solve_heating(FluidModel(view.session.provider, "R410A", conditions.reference_state), conditions)
+    cold = replace(result, conditions=conditions, heating=study)
+    assert view.ctx.services.heating_diagram_data(cold, "acr_3_8", "acr_1_2") is not None
+
+
+def test_broken_summary_becomes_missing_values(view, result):
+    document = cases.snapshot(view.session, "x")
+    document["summary"] = {**document["summary"], "heating_cop": "bad", "cop": math.nan}
+    summary = cases.parse(document)[3]
+    assert summary["heating_cop"] is None and summary["cop"] is None
+    assert cases.compare_summaries(summary, cases.snapshot(view.session, "x")["summary"])[0].delta is None
+
+
 def test_condensing_discharge_is_not_reported_as_pressure_drop(view):
     event = _hot_gas(view.session.provider, "R600a", "acr_3_4", superheat_k=0)[3]
     assert event.code == FailureCode.SUCTION_NOT_VAPOR and "凝結" in event.message

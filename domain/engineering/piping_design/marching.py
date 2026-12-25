@@ -16,7 +16,7 @@ from domain.engineering.piping import darcy_friction
 
 from .catalog import ResolvedTube
 from .common import (
-    GRAVITY, LIQUID_ROLES, FailureCode,
+    GRAVITY, HEATING_LIQUID_ROLE, HOT_GAS_ROLE, LIQUID_ROLES, FailureCode,
 )
 from .geometry import SubSegment, build_subsegments
 from .inputs import StudyConditions
@@ -29,6 +29,25 @@ from .results import (
 MAX_SPLIT_DEPTH = 6
 LOCATE_ITERATIONS = 48
 CANCEL_CHECK_EVERY = 10
+NOMINAL_FRICTION = 0.02
+"""只用來估各小段阻力大小的摩擦係數，不進入壓降計算。"""
+MAX_PIECES = 64
+
+
+def split_lumped_losses(segments: tuple[SubSegment, ...], diameter_m: float, elbow_le_over_d: float) -> tuple[SubSegment, ...]:
+    """把阻力遠大於平均的小段（短段大 ΣK、集中的彎頭）再細分。
+
+暖房分段少，集中的局部損失若落在同一小段會有誤差。只看幾何，不看當下壓力，所以同一條管路的分段固定，
+排氣壓力的試算保持連續。"""
+    weights = [NOMINAL_FRICTION * (s.length_m / diameter_m + elbow_le_over_d * s.elbows) + s.loss_k for s in segments]
+    limit = 1.5 * sum(weights) / len(weights)
+    refined: list[SubSegment] = []
+    for segment, weight in zip(segments, weights, strict=True):
+        pieces, count = [segment], 1
+        while weight / count > limit and count < MAX_PIECES:
+            pieces, count = [half for piece in pieces for half in piece.split()], count * 2
+        refined.extend(pieces)
+    return tuple(refined)
 
 
 @dataclass(frozen=True)
@@ -278,6 +297,8 @@ class _LineMarcher:
 回傳：
     LineSolution（全程有效）或 LineEvent（在某處失去有效性）。"""
         segments = build_subsegments(self.role, self.conditions)
+        if self.role in (HOT_GAS_ROLE, HEATING_LIQUID_ROLE):
+            segments = split_lumped_losses(segments, self.diameter, self.conditions.elbow_le_over_d)
         start = self.model.point(self.role, p_in, h_in)
         if isinstance(start, PointFailure):
             return self._event(start.code, 0.0, None, f"入口狀態無效：{start.message}", [])

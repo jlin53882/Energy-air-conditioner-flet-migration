@@ -15,6 +15,7 @@ from domain.engineering.piping_design.cycle import LABELS
 from domain.engineering.piping_design.heating import HeatingCombination, HeatingCycle
 from domain.engineering.piping_design.properties import FluidModel
 from domain.engineering.piping_design.results import PipedCycle, ValidCombination
+from domain.refrigeration.states import StateQueryError
 
 from .presentation import DASH, Fmt, sci_or_zero
 
@@ -104,6 +105,19 @@ def build_dome(model: FluidModel, t_min_k: float, t_max_k: float) -> Dome:
         liquid.append(critical)
         vapor.append(critical)
     return Dome(tuple(liquid), tuple(vapor), critical, model.fluid)
+
+
+def lowest_saturation(model: FluidModel, wanted_k: float, evaporating_k: float) -> float:
+    """飽和線的起點：由想要的溫度起每次提高 1 K，直到物性模型查得到；最高到蒸發溫度。"""
+    t = wanted_k
+    while t < evaporating_k:
+        try:
+            model.state([("T", t), ("Q", 0.0)], "飽和線起點")
+            model.state([("T", t), ("Q", 1.0)], "飽和線起點")
+            return t
+        except (StateQueryError, RuntimeError, ValueError):
+            t += 1.0
+    return evaporating_k
 
 
 def _critical_temperature(model: FluidModel, above_k: float) -> float | None:

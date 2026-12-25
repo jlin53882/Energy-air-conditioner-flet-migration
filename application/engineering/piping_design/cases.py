@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -149,7 +150,16 @@ def parse(document: dict[str, Any]) -> tuple[StudyConditions, PipeSelection, str
         raise CaseFormatError(f"案例內容無效：{error}") from error
     if selection.liquid_size_id not in SIZE_IDS or selection.suction_size_id not in SIZE_IDS:
         raise CaseFormatError("案例的管徑不在管規表中")
-    return conditions, selection, str(document.get("title", "")), document.get("summary")
+    return conditions, selection, str(document.get("title", "")), _summary(document.get("summary"))
+
+
+def _summary(raw: Any) -> dict[str, Any] | None:
+    """舊摘要只供比較：不是有限數值的欄位視為缺值，不影響載入。"""
+    if not isinstance(raw, dict):
+        return None
+    return {key: value if key in ("valid", "reason") or
+            (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)) else None
+            for key, value in raw.items()}
 
 
 class CaseStore:

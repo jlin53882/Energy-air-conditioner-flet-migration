@@ -5,12 +5,13 @@
 
 已知 P₁ = P_e、P₃ = P₄ = P_c、狀態 1 與 4；h₃ = h₂ − gZ、h₅ = h₄ + gZ（Z 為室內機高出室外機的高差）。
 排氣壓力 P₂ 要剛好讓粗管出口等於 P_c：P₂ 決定 h₂ 與 ṁ = Qh/(h₃ − h₄)，再由室外往室內推進，
-P₃ 隨 P₂ 遞增，因此以上下界夾住的割線法求解。流量隨粗管改變，細管須逐組計算。
+P₃ 隨 P₂ 遞增；先用割線法，不成功時逐段檢查能維持單相的 P₂ 範圍。流量隨粗管改變，細管須逐組計算。
 不含除霜、四通閥與機內短管壓降、風側與熱交換能力。
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -39,12 +40,19 @@ REFERENCE_HOT_GAS_DP_PA = 10 * PSI_PA
 REFERENCE_HOT_GAS_VELOCITY_M_S = 3000 * 0.00508
 """熱氣管流速的噪音提醒值：同一文件稱 3000 ft/min 以上可能有噪音。只提醒，不淘汰。"""
 MARCH_SEGMENTS = 20
-"""暖房兩管都是性質變化平緩的單相流，20 段與 200 段的壓降差在 0.01% 以內；粗管要迭代，段數直接決定等待時間。"""
+"""暖房兩管都是性質變化平緩的單相流，20 段與 200 段的壓降差在 0.01% 以內；粗管要迭代，段數直接決定等待時間。
+集中的局部損失由推進器另外細分。"""
 PRESSURE_TOLERANCE = 1e-9
 """粗管出口壓力對 P_c 的相對收斂容差。"""
+EDGE_TOLERANCE = 1e-13
 MAX_ITERATIONS = 80
-RAISE_FACTOR = 1.15
-"""粗管算到一半就沒有壓力時，排氣壓力每次提高的倍數。"""
+SECANT_ITERATIONS = 12
+SCAN_START, SCAN_STEP, SCAN_LIMIT = 0.9, 1.02, 400
+"""可行區間掃描：由 P_c 的 0.9 倍起每次提高 2%，直到超出物性範圍。"""
+GAP_SAMPLES, GAP_STEP = 16, 1.05
+"""每段可行區間先取樣的點數上限，以及窄區間相鄰取樣點的壓力比。"""
+EDGE_ITERATIONS = 40
+WET_TEXT = "維持此暖房能力所需的排氣壓力下，冷媒已開始凝結，不是單相熱氣。"
 
 
 @dataclass(frozen=True)
@@ -148,9 +156,103 @@ def _mass_flow(boundary: HeatingBoundary, duty: HeatingDuty, h2: float) -> float
     return duty.capacity_w / effect
 
 
+def _golden_peak(function: Callable[[float], float], low: float, high: float) -> float:
+    """單峰函數在區間內最大值的位置（黃金分割）。"""
+    ratio = (math.sqrt(5.0) - 1.0) / 2.0
+    for _ in range(EDGE_ITERATIONS):
+        a, b = high - ratio * (high - low), low + ratio * (high - low)
+        low, high = (a, high) if function(a) < function(b) else (low, b)
+    return (low + high) / 2.0
+
+
+class DryRange:
+    """排氣壓力的可行區間：整條粗管都能維持單相熱氣的 P₂ 範圍，與管徑無關。
+
+    管內比焓幾乎不變，壓力由 P₂ 降到 P_c，因此單相的條件是 h₂(P₂) 不低於這段壓力內最高的飽和氣焓。
+    可行範圍隨冷媒而異，可能只有一小段、只在高壓側，或分成幾段，所以先掃描再逐段求解。"""
+
+    def __init__(self, model: FluidModel, boundary: HeatingBoundary, efficiency: float) -> None:
+        self.model, self.boundary, self.efficiency = model, boundary, efficiency
+        self._intervals: tuple[tuple[float, float, bool], ...] | None = None
+        self._dew_peak_pa: float | None = None
+
+    def _dew(self, pressure: float) -> float:
+        return self.model.saturation(pressure).h_vapor_j_kg
+
+    def _highest_dew(self, a: float, b: float) -> float:
+        """兩壓力之間最高的飽和氣焓。飽和氣焓隨壓力先升後降，只有一個峰。"""
+        if self._dew_peak_pa is None:
+            low = high = self.boundary.condensing_pressure_pa * SCAN_START
+            try:
+                while self._dew(high * SCAN_STEP) > self._dew(high):
+                    low, high = high, high * SCAN_STEP
+                high *= SCAN_STEP
+            except (StateQueryError, RuntimeError, ValueError):
+                pass
+            self._dew_peak_pa = _golden_peak(self._dew, low, high)
+        low, high = min(a, b), max(a, b)
+        return self._dew(min(max(self._dew_peak_pa, low), high))
+
+    def margin(self, pressure: float) -> float:
+        """單相裕度（J/kg）；超出物性範圍時為 NaN。"""
+        try:
+            h2 = float(_discharge(self.model, self.boundary, self.efficiency, pressure)["H"])
+            self._dew(pressure)
+            return h2 - self._highest_dew(self.boundary.condensing_pressure_pa, pressure)
+        except (StateQueryError, RuntimeError, ValueError):
+            return math.nan
+
+    def _edge(self, dry: float, wet: float) -> float:
+        """可行與不可行之間的邊界，取可行側。"""
+        for _ in range(EDGE_ITERATIONS):
+            middle = (dry + wet) / 2.0
+            if self.margin(middle) >= 0:
+                dry = middle
+            else:
+                wet = middle
+        return dry
+
+    def intervals(self) -> tuple[tuple[float, float, bool], ...]:
+        """由低到高的 (下限, 上限, 上限是否因凝結而止)。"""
+        if self._intervals is None:
+            grid, pressure = [], self.boundary.condensing_pressure_pa * SCAN_START
+            while len(grid) < SCAN_LIMIT:
+                margin = self.margin(pressure)
+                if math.isnan(margin) and pressure > self.boundary.condensing_pressure_pa:
+                    break
+                grid.append((pressure, margin))
+                pressure *= SCAN_STEP
+            end = pressure
+            points = []
+            for k, (p, margin) in enumerate(grid):
+                points.append((p, margin))
+                if 0 < k < len(grid) - 1 and margin < 0 and margin >= grid[k - 1][1] and margin >= grid[k + 1][1]:
+                    top = _golden_peak(self.margin, grid[k - 1][0], grid[k + 1][0])
+                    if self.margin(top) >= 0:
+                        points.append((top, self.margin(top)))
+            points.sort()
+            found, start = [], None
+            for k, (p, margin) in enumerate(points):
+                if margin >= 0 and start is None:
+                    start = p if k == 0 else self._edge(p, points[k - 1][0])
+                elif not margin >= 0 and start is not None:
+                    found.append((start, self._edge(points[k - 1][0], p), True))
+                    start = None
+            if start is not None:
+                found.append((start, self._edge(points[-1][0], end), False))
+            self._intervals = tuple(found)
+        return self._intervals
+
+
 def solve_hot_gas(model: FluidModel, size_id: str, conditions: StudyConditions, duty: HeatingDuty,
-                  boundary: HeatingBoundary, should_cancel: Callable[[], None] | None = None) -> LineResult:
+                  boundary: HeatingBoundary, should_cancel: Callable[[], None] | None = None,
+                  dry: DryRange | None = None) -> LineResult:
     """求排氣壓力，使粗管出口剛好是室內機冷凝壓力。
+
+先由 P_c 起以割線法求解；不成功時才掃描可行區間，由低壓往高壓逐段夾根，確定沒有解才回報失敗。
+
+參數：
+    dry: 各管徑共用的可行區間；None 時自行建立。
 
 回傳：
     LineSolution（入口即狀態 2）；內徑未核對為 DataMissing；無解為 LineEvent 子類別。"""
@@ -158,49 +260,103 @@ def solve_hot_gas(model: FluidModel, size_id: str, conditions: StudyConditions, 
     if isinstance(tube, DataMissing):
         return tube
     target = boundary.condensing_pressure_pa
-    pressure, previous = target, None
-    low = high = None
-    ceiling: LineEvent | None = None  # 上界是哪一種失敗；None 表示上界是一次有效試算
-    for _ in range(MAX_ITERATIONS):
-        following = None
+
+    def march(pressure: float) -> LineSolution | LineEvent:
         try:
             h2 = float(_discharge(model, boundary, conditions.isentropic_efficiency, pressure)["H"])
-            line = march_line(model, HOT_GAS_ROLE, tube, conditions, _mass_flow(boundary, duty, h2), pressure, h2, should_cancel)
+            return march_line(model, HOT_GAS_ROLE, tube, conditions, _mass_flow(boundary, duty, h2), pressure, h2, should_cancel)
         except CycleAssemblyError as error:
             return SolverFailure(HOT_GAS_ROLE, tube, error.code, 0.0, pressure, None, None, str(error))
         except (StateQueryError, RuntimeError, ValueError) as error:
-            line = SolverFailure(HOT_GAS_ROLE, tube, FailureCode.PROPERTY_OUT_OF_RANGE, 0.0, pressure, None, None, str(error))
+            return SolverFailure(HOT_GAS_ROLE, tube, FailureCode.PROPERTY_OUT_OF_RANGE, 0.0, pressure, None, None, str(error))
+
+    pressure, previous = target, None
+    for _ in range(SECANT_ITERATIONS):
+        line = march(pressure)
         if isinstance(line, LineEvent):
-            wet = line.code == FailureCode.SUCTION_NOT_VAPOR
-            if line.position_m <= 0 or (wet and previous is not None):
-                high, ceiling = pressure, line  # 排氣一出口就凝結或超出物性範圍：壓力再高也沒有用
-            else:
-                low = pressure  # 壓力在途中用完：排氣壓力還不夠
+            break
+        gap = line.outlet_pressure_pa - target
+        if abs(gap) <= PRESSURE_TOLERANCE * target:
+            return line
+        slope = 1.0 if previous is None else (gap - previous[1]) / (pressure - previous[0])
+        if not slope > 0:
+            break
+        previous = (pressure, gap)
+        pressure -= gap / slope
+
+    dry = dry or DryRange(model, boundary, conditions.isentropic_efficiency)
+    failure: LineEvent | None = None
+    for low, high, wet_above in dry.intervals():
+        found = _bracketed(march, dry, low, high, target)
+        if isinstance(found, LineSolution):
+            return found
+        if found is not None:
+            failure = failure or found
+        elif wet_above:
+            failure = failure or SolverFailure(
+                HOT_GAS_ROLE, tube, FailureCode.SUCTION_NOT_VAPOR, 0.0, high, None, None, WET_TEXT)
         else:
-            gap = line.outlet_pressure_pa - target
-            if abs(gap) <= PRESSURE_TOLERANCE * target:
-                return line
-            if gap < 0:
-                low = pressure
-            else:
-                high, ceiling = pressure, None
-            slope = 1.0 if previous is None else (gap - previous[1]) / (pressure - previous[0])
-            previous = (pressure, gap)
-            following = pressure - gap / slope if slope > 0 else None
-        if low is not None and high is not None:
-            if high - low <= PRESSURE_TOLERANCE * target:
-                break
-            if following is None or not low < following < high:
-                following = (low + high) / 2.0
-        elif following is None:
-            following = pressure * RAISE_FACTOR if high is None else pressure / RAISE_FACTOR
-        pressure = following
-    if ceiling is None:
-        return SolverFailure(HOT_GAS_ROLE, tube, FailureCode.NUMERICAL_FAILURE, 0.0, pressure, None, None, "排氣壓力的試算沒有收斂。")
-    if ceiling.code == FailureCode.SUCTION_NOT_VAPOR:
-        return replace(ceiling, message="維持此暖房能力所需的排氣壓力下，壓縮機出口的冷媒已開始凝結，不是單相熱氣。")
-    return SolverFailure(HOT_GAS_ROLE, tube, ceiling.code, 0.0, pressure, None, None,
-                         "熱氣管壓降過大：要維持此暖房能力，排氣壓力須超出此冷媒可計算的範圍。")
+            failure = failure or SolverFailure(
+                HOT_GAS_ROLE, tube, FailureCode.PROPERTY_OUT_OF_RANGE, 0.0, high, None, None,
+                "熱氣管壓降過大：要維持此暖房能力，排氣壓力須超出此冷媒可計算的範圍。")
+    return failure or SolverFailure(HOT_GAS_ROLE, tube, FailureCode.SUCTION_NOT_VAPOR, 0.0, target, None, None, WET_TEXT)
+
+
+def _bracketed(march: Callable[[float], LineSolution | LineEvent], dry: DryRange, low: float, high: float,
+               target: float) -> LineSolution | LineEvent | None:
+    """在一段可行區間內找最低的解：先由低往高取樣，粗管出口壓力首次夠高時，再與前一點夾根。
+
+出口壓力接近臨界壓力時可能反轉，所以不能只看區間兩端。
+
+回傳：
+    解；物性或數值失敗時為該事件；整段區間的壓力都不夠時為 None。"""
+    failure: LineEvent | None = None
+
+    def gap_at(pressure: float) -> tuple[float | None, LineSolution | LineEvent]:
+        """(出口壓力差, 結果)；不能判斷時差為 None。"""
+        nonlocal failure
+        line = march(pressure)
+        if isinstance(line, LineSolution):
+            return line.outlet_pressure_pa - target, line
+        if line.code == FailureCode.NONPOSITIVE_PRESSURE:
+            return -target, line
+        if line.code != FailureCode.SUCTION_NOT_VAPOR:
+            failure = failure or line
+        return None, line
+
+    a, gap_a, short = low, None, False
+    count = min(GAP_SAMPLES - 1, 2 + int(math.log(high / low) / math.log(GAP_STEP)))
+    for k in range(count + 1):
+        b = high if k == count else low * (high / low) ** (k / count)
+        gap_b, line = gap_at(b)
+        if failure is not None:
+            return failure
+        if gap_b is not None and gap_b >= 0:
+            break
+        short = short or gap_b is not None
+        a, gap_a = b, gap_b
+    else:
+        return None if short else line
+    for count in range(MAX_ITERATIONS):
+        if gap_b <= PRESSURE_TOLERANCE * target and isinstance(line, LineSolution):
+            return line
+        if b - a <= EDGE_TOLERANCE * target:
+            break
+        middle = (a + b) / 2.0
+        if gap_a is not None and count % 3 != 2:  # 定期對半，避免一側遲遲不動
+            middle = min(max(a - gap_a * (b - a) / (gap_b - gap_a), a + 1e-3 * (b - a)), b - 1e-3 * (b - a))
+        gap, trial = gap_at(middle)
+        if gap is None or gap < 0:
+            if gap is not None and -gap <= PRESSURE_TOLERANCE * target and isinstance(trial, LineSolution):
+                return trial
+            a, gap_a = middle, gap  # 凝結只發生在低壓側的邊緣，同樣往高壓收
+        else:
+            b, gap_b, line = middle, gap, trial
+    if failure is not None:
+        return failure
+    code, text = ((FailureCode.SUCTION_NOT_VAPOR, WET_TEXT) if gap_a is None
+                  else (FailureCode.NUMERICAL_FAILURE, "排氣壓力的試算沒有收斂。"))
+    return SolverFailure(HOT_GAS_ROLE, line.tube, code, 0.0, b, None, None, text)
 
 
 def assemble(model: FluidModel, conditions: StudyConditions, duty: HeatingDuty, boundary: HeatingBoundary,
@@ -277,7 +433,8 @@ def solve_heating(model: FluidModel, conditions: StudyConditions,
         baseline = assemble(model, conditions, duty, flat, boundary.condensing_pressure_pa, boundary.condensing_pressure_pa)
     except CycleAssemblyError as error:
         raise PipingDesignInputError(f"暖房工況無法形成有效循環：{error}") from error
-    gas_lines = {sid: solve_hot_gas(model, sid, conditions, duty, boundary, should_cancel) for sid in SIZE_IDS}
+    dry = DryRange(model, boundary, conditions.isentropic_efficiency)
+    gas_lines = {sid: solve_hot_gas(model, sid, conditions, duty, boundary, should_cancel, dry) for sid in SIZE_IDS}
     combinations = {
         (liquid_id, gas_id): _combine(model, conditions, duty, boundary, baseline, CombinationKey(liquid_id, gas_id),
                                       gas_lines[gas_id], should_cancel)
