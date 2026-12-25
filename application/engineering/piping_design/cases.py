@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -13,7 +14,9 @@ from typing import Any, Protocol
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
 from domain.engineering.piping_design.common import Metering
+from domain.engineering.piping_design.heating import HeatingCombination
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
+from .inventory_view import ChargeInputs
 from .session import PipingDesignSession, fingerprint
 
 SCHEMA = "piping-design-case/2.0"
@@ -65,6 +68,12 @@ def document_name(name: str) -> str:
 EXPORT_FILES = (("矩陣 CSV", "25 組管徑"), ("細管沿程 CSV", ""), ("吸氣管沿程 CSV", ""), ("結果 JSON", "輸入、管徑、摘要"),
                 ("細管沿程圖 PNG", ""), ("吸氣管沿程圖 PNG", ""))
 """匯出會產生的檔案（名稱、說明），與 ``PipingServices.export`` 的輸出一致。"""
+HEATING_EXPORT_FILES = (("暖房細管沿程 CSV", ""), ("暖房熱氣管沿程 CSV", ""))
+
+
+def export_files(session: PipingDesignSession) -> tuple[tuple[str, str], ...]:
+    """目前結果會匯出的檔案；有有效的暖房結果時多兩份沿程資料。"""
+    return (*EXPORT_FILES, *(HEATING_EXPORT_FILES if isinstance(session.current_heating(), HeatingCombination) else ()))
 
 
 def name_problem(name: str) -> str:
@@ -106,11 +115,13 @@ def snapshot(session: PipingDesignSession, title: str) -> dict[str, Any]:
         "fingerprint": session.current_fingerprint,
         "conditions": session.conditions.to_dict(),
         "selection": {"liquid": session.selection.liquid_size_id, "suction": session.selection.suction_size_id},
+        **({"charge": session.charge.to_dict()} if session.charge.to_dict() else {}),
         "summary": None if summary is None or not session.can_export else {
             "valid": summary.valid, "cop": summary.cop, "delta_cop_percent": summary.delta_cop_percent,
             "liquid_dp_pa": summary.liquid_dp_pa, "suction_dp_pa": summary.suction_dp_pa,
             "liquid_min_subcooling_k": summary.liquid_min_subcooling_k,
             "thin_dp_share": summary.thin_dp_share, "reason": summary.reason,
+            **({} if session.conditions.heating is None else {"heating_cop": summary.heating_cop}),
         },
     }
 
@@ -170,6 +181,8 @@ class CaseStore:
     CaseFormatError：草稿未提交或名稱不合法時。"""
         if session.draft_dirty:
             raise CaseFormatError("表單有尚未提交的輸入變更：請先按「計算」提交，或放棄修改後再儲存")
+        if session.charge.errors():
+            raise CaseFormatError("「冷媒存量」分頁有無效的輸入：請先更正，再儲存")
         name = document_name(title)
         if not overwrite and self.store.read(name) is not None:
             raise CaseExistsError(name)
@@ -193,9 +206,14 @@ class CaseStore:
         if document is None:
             raise CaseFormatError(f"找不到案例 {name}")
         conditions, selection, _title, summary = parse(document)
+        try:
+            charge = ChargeInputs.from_dict(document.get("charge", {}))
+        except ValueError as error:
+            raise CaseFormatError(f"案例內容無效：{error}") from error
         session.invalidate_work()
         session.set_conditions(conditions)
         session.set_selection(selection)
+        session.charge = charge
         session.result = None
         session.auto_sizing = None
         session.result_fingerprint = None
@@ -219,7 +237,9 @@ def fingerprint_of_inputs(session: PipingDesignSession) -> str:
 
 回傳：
     字串。"""
-    return fingerprint(session.conditions) + "|" + session.selection.liquid_size_id + "|" + session.selection.suction_size_id
+    charge = session.charge.to_dict()
+    return "|".join((fingerprint(session.conditions), session.selection.liquid_size_id, session.selection.suction_size_id,
+                     *((json.dumps(charge, sort_keys=True, ensure_ascii=False),) if charge else ())))
 
 
 def has_unsaved_changes(session: PipingDesignSession) -> bool:
@@ -262,7 +282,7 @@ def compare_summaries(old: dict[str, Any] | None, new: dict[str, Any] | None) ->
     差異列。"""
     labels = (("cop", "COP"), ("delta_cop_percent", "ΔCOP（%）"), ("liquid_dp_pa", "液管／細管總壓降（Pa）"),
               ("suction_dp_pa", "吸氣管總壓降（Pa）"), ("liquid_min_subcooling_k", "液管最低過冷度（K）"),
-              ("thin_dp_share", "細管占可用壓差（比例）"))
+              ("thin_dp_share", "細管占可用壓差（比例）"), ("heating_cop", "暖房 COP"))
     rows = [MetricDelta(label, (old or {}).get(key), (new or {}).get(key)) for key, label in labels]
-    # 過冷度與細管占比依膨脹閥位置擇一適用，兩案都沒有的那項不列。
-    return [row for row in rows if row.old is not None or row.new is not None or not row.label.startswith(("液管最低", "細管占"))]
+    # 過冷度與細管占比依膨脹閥位置擇一適用，暖房只有冷暖機才有；兩案都沒有的那項不列。
+    return [row for row in rows if row.old is not None or row.new is not None or not row.label.startswith(("液管最低", "細管占", "暖房"))]

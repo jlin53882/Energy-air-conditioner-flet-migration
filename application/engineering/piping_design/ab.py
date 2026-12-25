@@ -80,6 +80,8 @@ def differing_conditions(a: CaseSlot, b: CaseSlot) -> list[str]:
     names = [f.name for f in fields(StudyConditions) if getattr(a.conditions, f.name) != getattr(b.conditions, f.name)]
     if "route" in names:  # 總長、高差、彎頭數與位置由路徑推得，不算另外的變因
         names = [n for n in names if n not in ("total_length_m", "vertical_length_m", "elbows_per_line", "indoor_position")]
+    if "metering" in names and "heating" in names:  # 膨脹閥在室內時不計算暖房，不算另外的變因
+        names.remove("heating")
     if a.kind == "current" and b.kind == "current":
         if a.selection.liquid_size_id != b.selection.liquid_size_id:
             names.append("liquid_size_id")
@@ -226,7 +228,7 @@ CONDITION_LABELS = {
     "superheat_k": "過熱度", "capacity_w": "製冷量", "evaporating_temperature_k": "蒸發溫度",
     "condensing_temperature_k": "冷凝溫度", "isentropic_efficiency": "等熵效率", "segments": "分段數",
     "roughness_m": "粗糙度", "elbows_per_line": "彎頭數", "elbow_le_over_d": "彎頭 Le/D", "fluid": "冷媒",
-    "reference_state": "基準狀態", "oil_thresholds_m_s": "回油門檻", "metering": "膨脹閥位置",
+    "reference_state": "基準狀態", "oil_thresholds_m_s": "回油門檻", "metering": "膨脹閥位置", "heating": "暖房工況（只影響暖房）",
     "route": "管路路徑",
 }
 

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from domain.engineering.piping_design.common import Metering
 from domain.engineering.piping_design.cycle import LABELS
+from domain.engineering.piping_design.heating import HeatingCombination, HeatingCycle
 from domain.engineering.piping_design.properties import FluidModel
 from domain.engineering.piping_design.results import PipedCycle, ValidCombination
 
@@ -57,6 +58,8 @@ class CycleDiagram:
     """(冷凝飽和溫度 K, 冷凝壓力 Pa)。"""
     outdoor: bool = False
     """膨脹閥在室外機（細管位於閥後，標註為「4,5」「6」「7」）。"""
+    heating: bool = False
+    """暖房循環（六個狀態點，粗管是熱氣管）。"""
 
 
 @dataclass(frozen=True)
@@ -182,17 +185,17 @@ def build_cycle_diagram(model: FluidModel, cycle: PipedCycle, title: str, combo:
                         *_saturation_lines(model, cycle))
 
 
-def _compression(model: FluidModel, cycle: PipedCycle, efficiency: float) -> DiagramPath:
+def _compression(model: FluidModel, cycle: PipedCycle | HeatingCycle, efficiency: float) -> DiagramPath:
     first, last = cycle.states["1"], cycle.states["2"]
     if abs(efficiency - 1.0) >= 1e-12:
         return DiagramPath("壓縮機 1→2（端點示意）", "schematic", (_pt_of(first), _pt_of(last)))
-    rise = cycle.condensing_pressure_pa - first.pressure_pa
+    rise = last.pressure_pa - first.pressure_pa
     return DiagramPath("壓縮機 1→2（等熵線）", "calc", tuple(
         _pt(model.state([("P", first.pressure_pa + rise * i / (PATH_POINTS - 1)), ("S", first.entropy_j_kg_k)], "等熵壓縮"))
         for i in range(PATH_POINTS)))
 
 
-def _throttle(model: FluidModel, cycle: PipedCycle) -> DiagramPath:
+def _throttle(model: FluidModel, cycle: PipedCycle | HeatingCycle) -> DiagramPath:
     # 以實際 P5、P6 起訖，避免畫到 P_c 之上
     first, drop = cycle.states["5"], cycle.states["6"].pressure_pa - cycle.states["5"].pressure_pa
     return DiagramPath("膨脹閥 5→6（等焓）", "calc", tuple(
@@ -201,7 +204,10 @@ def _throttle(model: FluidModel, cycle: PipedCycle) -> DiagramPath:
 
 
 def _saturation_lines(model: FluidModel, cycle: PipedCycle) -> tuple[tuple[float, float], tuple[float, float]]:
-    p_e, p_c = cycle.evaporating_pressure_pa, cycle.condensing_pressure_pa
+    return _saturation_at(model, cycle.evaporating_pressure_pa, cycle.condensing_pressure_pa)
+
+
+def _saturation_at(model: FluidModel, p_e: float, p_c: float) -> tuple[tuple[float, float], tuple[float, float]]:
     return ((float(model.state([("P", p_e), ("Q", 1.0)], "蒸發露點")["T"]), p_e),
             (float(model.state([("P", p_c), ("Q", 0.0)], "冷凝泡點")["T"]), p_c))
 
@@ -222,6 +228,23 @@ def _outdoor_diagram(model: FluidModel, cycle: PipedCycle, title: str, combo: Va
     return CycleDiagram(title, tuple(paths), tuple((name, _pt_of(st[name[0]])) for name in names),
                         "實線＝由模型算出的過程；虛線＝只掌握端點的示意。2≡3、4≡5 為簡化重合點。",
                         *_saturation_lines(model, cycle), outdoor=True)
+
+
+def build_heating_diagram(model: FluidModel, cycle: HeatingCycle, title: str, combo: HeatingCombination | None,
+                          efficiency: float) -> CycleDiagram:
+    """暖房循環的路徑與標註點；``combo`` 為 None 時是無管路基準。"""
+    st = cycle.states
+    p_e, p_c = st["6"].pressure_pa, st["4"].pressure_pa
+    paths = [_compression(model, cycle, efficiency)]
+    if combo is not None:
+        paths.append(_pipe_path(model, combo.gas, "熱氣管 2→3（沿程）"))
+    paths.append(_isobar(model, p_c, st["3"].enthalpy_j_kg, st["4"].enthalpy_j_kg, "冷凝器 3→4（定壓）"))
+    if combo is not None:
+        paths.append(_pipe_path(model, combo.liquid, "細管 4→5（沿程）"))
+    paths += [_throttle(model, cycle), _isobar(model, p_e, st["6"].enthalpy_j_kg, st["1"].enthalpy_j_kg, "蒸發器 6→1（定壓）")]
+    labelled = tuple((key, _pt_of(point)) for key, point in st.items()) if combo is not None else (
+        ("1", _pt_of(st["1"])), ("2,3", _pt_of(st["2"])), ("4,5", _pt_of(st["4"])), ("6", _pt_of(st["6"])))
+    return CycleDiagram(title, tuple(paths), labelled, "", *_saturation_at(model, p_e, p_c), outdoor=True, heating=True)
 
 
 def _pt_of(point) -> DiagramPoint:

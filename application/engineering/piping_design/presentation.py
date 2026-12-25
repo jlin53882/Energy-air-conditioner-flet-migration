@@ -10,7 +10,9 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
-from domain.engineering.piping_design.common import DataMissing, FailureCode, IndoorPosition, Metering
+from domain.engineering.piping_design.common import (
+    HEATING_LIQUID_ROLE, HOT_GAS_ROLE, DataMissing, FailureCode, IndoorPosition, Metering,
+)
 from domain.engineering.piping_design.results import (
     InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
 )
@@ -427,13 +429,20 @@ def metering_label(conditions) -> str:
     return "室外機膨脹" if is_outdoor(conditions) else "室內機膨脹"
 
 
+HEATING_NAMES = {HEATING_LIQUID_ROLE: "細管", HOT_GAS_ROLE: "熱氣管"}
+
+
 def line_name(line) -> str:
     """單條管路結果的管名。"""
+    if line.role in HEATING_NAMES:
+        return HEATING_NAMES[line.role]
     return "吸氣管" if line.role != "liquid" else "細管" if line.two_phase else "液管"
 
 
 def side_name(combo: InvalidCombination) -> str:
     """無效組合中失效的管名。"""
+    if combo.side in HEATING_NAMES:
+        return HEATING_NAMES[combo.side]
     return "吸氣管" if combo.side != "liquid" else "細管" if getattr(combo.cause, "two_phase", False) else "液管"
 
 

@@ -9,6 +9,7 @@ from domain.engineering.piping_design.results import (
 
 from domain.engineering.piping_design.catalog import SIZE_IDS
 
+from .heating_view import heating_accepts
 from .presentation import Fmt, failure_message, is_outdoor, size_label, thin_check, thin_name
 from .session import MIN_SC_K, PipingDesignSession
 
@@ -141,6 +142,9 @@ def selection_reasons(session, fmt):
                     details.append(f"最低 SC {fmt.delta_t(candidate.min_margin_k)} 裕量不足")
                 else:
                     details.append(issue)
+            if not details and study.heating is not None and not any(
+                    heating_accepts(study.heating, *((smaller, other) if lines is study.liquid_lines else (other, smaller))) for other in SIZE_IDS):
+                details.append("暖房沒有合格的組合")
             why = "、".join(details) or "未形成符合條件的有效組合"
         notes.append(f"{name} {size_label(smaller)} {why}，選用 {size_label(sid)}。")
     return notes

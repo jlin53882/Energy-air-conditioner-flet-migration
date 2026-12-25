@@ -20,7 +20,7 @@ from infrastructure.storage.json_document_store import JsonDocumentStore
 def example(tmp_path_factory):
     root = tmp_path_factory.mktemp("piping")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
-    session.with_conditions(metering=Metering.INDOOR)
+    session.with_conditions(metering=Metering.INDOOR, heating=None)
     session.set_conditions(StudyConditions(segments=20, capacity_w=16000))
     session.run_blocking()
     return session, services

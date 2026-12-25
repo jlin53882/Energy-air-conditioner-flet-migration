@@ -16,7 +16,7 @@ from typing import Protocol
 
 from domain.refrigeration.states import StateQueryError, query_state
 
-from .common import ENTHALPY_TOLERANCE_J_KG, LIQUID_ROLE, FailureCode
+from .common import ENTHALPY_TOLERANCE_J_KG, HOT_GAS_ROLE, LIQUID_ROLES, FailureCode
 
 
 class PipingPropertyProvider(Protocol):
@@ -181,7 +181,7 @@ class FluidModel:
 落在 ±容差內的點視為飽和邊界，以飽和性質代表。
 
 參數：
-    role: ``liquid`` 或 ``suction``。
+    role: 管別；兩種液管需過冷，其餘需為蒸氣。
     pressure_pa: 絕對壓力。
     enthalpy_j_kg: 比焓。
 
@@ -195,13 +195,14 @@ class FluidModel:
             sat = self.saturation(pressure_pa)
         except (StateQueryError, RuntimeError, ValueError) as error:
             return PointFailure(FailureCode.PROPERTY_OUT_OF_RANGE, f"無法查詢 {pressure_pa:.0f} Pa 的飽和性質：{error}")
-        liquid = role == LIQUID_ROLE
+        liquid = role in LIQUID_ROLES
         saturation_k = sat.bubble_temperature_k if liquid else sat.dew_temperature_k
         margin_h = (sat.h_liquid_j_kg - enthalpy_j_kg) if liquid else (enthalpy_j_kg - sat.h_vapor_j_kg)
         if margin_h < -ENTHALPY_TOLERANCE_J_KG:
             if liquid:
                 return PointFailure(FailureCode.LIQUID_FLASH, "比焓超過飽和液焓：已進入兩相（閃蒸）。", margin_h)
-            return PointFailure(FailureCode.SUCTION_NOT_VAPOR, "比焓低於飽和氣焓：吸氣管已失去單相蒸氣。", margin_h)
+            return PointFailure(FailureCode.SUCTION_NOT_VAPOR, "比焓低於飽和氣焓：熱氣已開始凝結。" if role == HOT_GAS_ROLE
+                                else "比焓低於飽和氣焓：吸氣管已失去單相蒸氣。", margin_h)
         try:
             if margin_h <= ENTHALPY_TOLERANCE_J_KG:
                 temperature = saturation_k

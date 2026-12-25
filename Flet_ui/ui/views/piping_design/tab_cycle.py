@@ -15,7 +15,7 @@ from application.engineering.piping_design.presentation import (
     DASH, PRESSURE_UNITS, failure_message, fluid_label, metering_label, route_text, size_label, thin_name,
 )
 from application.engineering.piping_design.session import Freshness, JobState
-from domain.engineering.piping_design.common import IndoorPosition, Metering, PipingDesignInputError
+from domain.engineering.piping_design.common import IndoorPosition, PipingDesignInputError
 from domain.engineering.piping_design.results import ValidCombination
 
 from application.engineering.piping_design.loop_scene import geometry_scene
@@ -28,9 +28,9 @@ from .scene_view import render_scene
 from .spec import C
 from .units import compact_size, split_unit
 from .tab_cycle_diagram import DiagramPanel
+from .tab_heating import HeatingForm, HeatingPanel
 from .tab_route import RouteEditor
 
-METERINGS = ((Metering.OUTDOOR, "室外機"), (Metering.INDOOR, "室內機"))
 POSITIONS = ((IndoorPosition.ABOVE, "在上"), (IndoorPosition.BELOW, "在下"))
 LABELS = {"capacity": "冷凍能力 Q<sub>e</sub>", "te": "蒸發溫度 T<sub>e</sub>", "tc": "冷凝溫度 T<sub>c</sub>",
           "sh": "過熱度 SH<sub>8</sub>", "sc": "過冷度 SC<sub>4</sub>", "length": "單程總長 L", "vertical": "垂直段長度"}
@@ -60,6 +60,8 @@ class CycleTab(PipingTab):
         self.position = ctx.session.conditions.indoor_position
         self.metering = ctx.session.conditions.metering
         self.route = RouteEditor(self)
+        self.heating = HeatingForm(self)
+        self.heating_panel = HeatingPanel(ctx)
         self.system = ctx.fmt.system
         self._seen = None
         self.diagram = DiagramPanel(ctx)
@@ -73,6 +75,7 @@ class CycleTab(PipingTab):
         self.position = session.conditions.indoor_position
         self.metering = session.conditions.metering
         self.route.reset()
+        self.heating.reset()
         self.system = self.ctx.fmt.system
         self.errors = {}
         self.ctx.form_dirty.clear()
@@ -103,6 +106,7 @@ class CycleTab(PipingTab):
             else:
                 self.values[key] = converted
         self.route.convert(old, new)
+        self.heating.convert(old, new)
         self.system = new
 
     def _mark(self) -> None:
@@ -146,11 +150,12 @@ class CycleTab(PipingTab):
             fluid = session.provider.resolve_design_fluid(self.fluid)
         except ValueError as error:
             errors["fluid"] = str(error)
+        duty, heating_ok = self.heating.parse()
         self.errors = errors
-        if parsed is None or errors:
+        if not heating_ok or parsed is None or errors:
             self.ctx.refresh()
             return False
-        session.set_conditions(replace(parsed, fluid=fluid, metering=self.metering))
+        session.set_conditions(replace(parsed, fluid=fluid, metering=self.metering, heating=duty))
         self._reset_draft()
         return True
 
@@ -206,16 +211,6 @@ class CycleTab(PipingTab):
         return ft.Column([txt("室內機位置", 12, C.ink2), seg(tuple((p.value, label) for p, label in POSITIONS),
                                                           self.position.value, pick)], spacing=3, tight=True)
 
-    def _metering(self) -> ft.Control:
-        def pick(value: str) -> None:
-            self.metering = Metering(value)
-            self._mark()
-            self.ctx.refresh()
-
-        note = ("細管裡是膨脹閥後的兩相冷媒；家用冷氣多屬這種" if self.metering == Metering.OUTDOOR else "細管裡是過冷液，須避免閃蒸")
-        return ft.Row([txt("膨脹閥位置", 12, C.ink2), seg(tuple((m.value, label) for m, label in METERINGS), self.metering.value, pick),
-                       hint(note)], spacing=10, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
-
     def _geometry(self, half: float) -> ft.Control:
         fmt = self.ctx.fmt
         preview = geometry_preview(self.values, fmt.system, self.position)
@@ -259,7 +254,7 @@ class CycleTab(PipingTab):
                              error=self.errors.get("fluid"), disabled=busy, on_change=self._edit_fluid,
                              on_submit=self.calculate, expand=True)
         thermal = ft.Column([ft.Row([fluid, txt("例如 R32、R410A；混合冷媒 Te 為露點、Tc 為泡點", 12, C.mu)], spacing=12),
-                             self._fields(THERMAL, half), self._metering()], spacing=8, tight=True)
+                             self._fields(THERMAL, half), *self.heating.controls(half)], spacing=8, tight=True)
         simple = [] if self.route.active else [
                               ft.Row([self._fields(GEOMETRY, half * 0.62), self._position()], spacing=10, wrap=True,
                                      vertical_alignment=ft.CrossAxisAlignment.START),
@@ -342,6 +337,8 @@ class CycleTab(PipingTab):
         result = session.result
         if result is None:
             return self.no_result()
+        if self.ctx.heating_on:
+            return self.heating_panel.render(self.key)
         combo = session.current_combination()
         fmt = self.ctx.fmt
         sel = session.selection

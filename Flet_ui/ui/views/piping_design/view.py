@@ -1,4 +1,4 @@
-"""冷凍循環與冷媒管路設計主頁面：狀態列、六個任務區切換、背景計算與取消。
+"""冷凍循環與冷媒管路設計主頁面：狀態列、七個任務區切換、背景計算與取消。
 
 - 計算在背景執行緒進行（沿用 :class:`~Flet_ui.ui.calculation_runner.CalculationRunner`）；完成回呼依「世代」決定是否採用，
   取消或已被新計算取代的結果不會覆蓋目前結果。
@@ -26,20 +26,23 @@ from .context import PipingContext, PipingTab
 from .tab_analysis import AnalysisTab
 from .tab_case import CaseTab
 from .tab_cycle import CycleTab
+from .tab_heating import HeatingPanel
+from .tab_inventory import InventoryTab
 from .tab_manual import ManualTab
 from .tab_pipe import PipeTab
 from .tab_verify import VerifyTab
-from .kit import button, chip, trim_number, txt
+from .kit import button, callout, chip, seg, trim_number, txt
 from .spec import C
 from .units import compact_size
 
-TAB_CLASSES: tuple[type[PipingTab], ...] = (CycleTab, PipeTab, AnalysisTab, ManualTab, VerifyTab, CaseTab)
+TAB_CLASSES: tuple[type[PipingTab], ...] = (CycleTab, PipeTab, AnalysisTab, InventoryTab, ManualTab, VerifyTab, CaseTab)
 TAB_KEYS = tuple(cls.key for cls in TAB_CLASSES)
 TAB_LABELS = {cls.key: cls.label for cls in TAB_CLASSES}
 _LOG = logging.getLogger(__name__)
 FRESH_CHIP = {Freshness.NONE: ("", "尚無結果"), Freshness.FRESH: ("ok", "結果為最新"), Freshness.STALE: ("w", "輸入已變更・結果已過期")}
 JOB_TEXT = {JobState.IDLE: "", JobState.RUNNING: "計算中…", JobState.CANCELLING: "取消中…", JobState.FAILED: "上次計算失敗"}
 TAB_SIZE = 14
+COOLING_ONLY = ("manual", "verify")
 SIDEBAR_AND_PAD = 256 + 2 * 24
 
 
@@ -66,6 +69,7 @@ class PipingDesignView(ft.Column):
         self.ctx.refresh_status = self.refresh_status
         self.ctx.calculate = self.perform_calculation
         self.tabs: dict[str, PipingTab] = {}
+        self.heating = HeatingPanel(self.ctx)
         self.current = TAB_KEYS[0]
         self.ctx.content_width = self.content_width
         self.status_line = ft.Container(padding=ft.Padding.symmetric(vertical=6))
@@ -220,8 +224,15 @@ class PipingDesignView(ft.Column):
     def _system(self) -> ft.Control:
         """系統總覽：目前研究的配置（要更改請到「冷凍循環模型」）。"""
         c = self.session.conditions
-        items = (("系統", "一對一"), ("模式", "冷房"), ("膨脹閥", metering_label(c)), ("冷媒", fluid_label(c.fluid)))
-        return ft.Row([part for name, value in items for part in (txt(name, 12, C.mu), txt(value, 13, C.ink, ft.FontWeight.W_500))],
+        items = (("系統", "一對一・" + ("冷專" if c.heating is None else "冷暖")), ("膨脹閥", metering_label(c)), ("冷媒", fluid_label(c.fluid)))
+
+        def pick(value: str) -> None:
+            self.ctx.mode = value
+            self.refresh()
+
+        view = [] if c.heating is None else [txt("檢視", 12, C.mu), seg((("cooling", "冷房"), ("heating", "暖房")),
+                                                                        "heating" if self.ctx.heating_on else "cooling", pick, True)]
+        return ft.Row([*view, *(part for name, value in items for part in (txt(name, 12, C.mu), txt(value, 13, C.ink, ft.FontWeight.W_500)))],
                       spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
     def _tabs(self) -> ft.Control:
@@ -267,6 +278,13 @@ class PipingDesignView(ft.Column):
         return ft.Row([ft.Container(left, expand=True), txt(self.message, 12, C.mu)], spacing=12,
                       vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
+    def _content(self) -> list[ft.Control]:
+        """目前任務區；檢視暖房時，管徑與性能兩頁改由暖房面板繪製。"""
+        if self.ctx.heating_on and self.current in (PipeTab.key, AnalysisTab.key):
+            return [self.heating.render(self.current)]
+        note = [callout("info", "i", txt("這一頁只有冷房的內容。", 13, C.lo))] if self.ctx.heating_on and self.current in COOLING_ONLY else []
+        return [*note, self._tab(self.current).render()]
+
     def _build(self) -> None:
         busy = self.session.job_state in (JobState.RUNNING, JobState.CANCELLING)
         self.status_line.content = self._status_row()
@@ -276,6 +294,6 @@ class PipingDesignView(ft.Column):
         self.header.content = self._header()
         try:
             from .design_help import glossary
-            self.body.controls = [*([glossary()] if self.show_terms else []), self._tab(self.current).render()]
+            self.body.controls = [*([glossary()] if self.show_terms else []), *self._content()]
         except PipingDesignInputError as error:
             self.body.controls = [text(str(error), color=C.er)]

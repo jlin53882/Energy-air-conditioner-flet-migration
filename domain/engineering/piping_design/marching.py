@@ -16,7 +16,7 @@ from domain.engineering.piping import darcy_friction
 
 from .catalog import ResolvedTube
 from .common import (
-    GRAVITY, LIQUID_ROLE, FailureCode,
+    GRAVITY, LIQUID_ROLES, FailureCode,
 )
 from .geometry import SubSegment, build_subsegments
 from .inputs import StudyConditions
@@ -141,7 +141,7 @@ class _LineMarcher:
         mid = self.model.point(self.role, p_mid, h_mid)
         if isinstance(mid, PointFailure):
             return mid
-        if self.role == LIQUID_ROLE and mid.on_boundary:
+        if self.role in LIQUID_ROLES and mid.on_boundary:
             return PointFailure(FailureCode.LIQUID_FLASH, "液管中段落在飽和液邊界（過冷度為 0）。", mid.margin_enthalpy_j_kg)
         straight, elbows, elevation = self._drops(mid, segment)
         h_out = enthalpy_j_kg - GRAVITY * segment.dz_m
@@ -149,7 +149,7 @@ class _LineMarcher:
         out = self.model.point(self.role, p_out, h_out)
         if isinstance(out, PointFailure):
             return out
-        if self.role == LIQUID_ROLE and out.on_boundary:
+        if self.role in LIQUID_ROLES and out.on_boundary:
             return PointFailure(FailureCode.LIQUID_FLASH, "液管在此處到達飽和液邊界（過冷度為 0）。", out.margin_enthalpy_j_kg)
         return _Step(p_out, h_out, out, mid, straight, elbows, elevation)
 
@@ -281,7 +281,7 @@ class _LineMarcher:
         start = self.model.point(self.role, p_in, h_in)
         if isinstance(start, PointFailure):
             return self._event(start.code, 0.0, None, f"入口狀態無效：{start.message}", [])
-        if self.role == LIQUID_ROLE and start.on_boundary:
+        if self.role in LIQUID_ROLES and start.on_boundary:
             return self._event(FailureCode.LIQUID_FLASH, 0.0, (p_in, h_in, start),
                                "液管入口已在飽和液邊界（過冷度為 0），不列入全程過冷。", [])
         state: tuple[float, float, PipePoint] = (p_in, h_in, start)
@@ -302,7 +302,7 @@ class _LineMarcher:
                 return self._event(failure.code, position, last, failure.message, profile)
             state = result
             profile.append(self.sample(segment.end_m, segment.elevation_out_m, segment.section, state))
-        if self.role == LIQUID_ROLE and state[2].on_boundary:
+        if self.role in LIQUID_ROLES and state[2].on_boundary:
             return self._event(FailureCode.LIQUID_FLASH, segments[-1].end_m, state,
                                "液管出口落在飽和液邊界，不列入全程過冷。", profile)
         return self._solution(profile, state, p_in, h_in)
@@ -342,11 +342,11 @@ class _LineMarcher:
 def march_line(model: FluidModel, role: str, tube: ResolvedTube, conditions: StudyConditions, mass_flow_kg_s: float,
                inlet_pressure_pa: float, inlet_enthalpy_j_kg: float,
                should_cancel: Callable[[], None] | None = None) -> LineSolution | LineEvent:
-    """沿程推進一條管路（液管或吸氣管）。
+    """沿程推進一條單相管路（液管、吸氣管或暖房熱氣管）。
 
 參數：
     model: 物性模型。
-    role: ``liquid`` 或 ``suction``。
+    role: 管別（見 ``common`` 的四種）。
     tube: 已核對內徑的管徑。
     conditions: 研究條件。
     mass_flow_kg_s: 研究質量流率。

@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass, field
 
 from .catalog import ResolvedTube
-from .common import DataMissing, FailureCode
+from .common import LIQUID_ROLES, DataMissing, FailureCode
 
 
 @dataclass(frozen=True)
@@ -310,7 +310,7 @@ def design_issues(line: LineSolution, limit_pa: float | None) -> tuple[str, ...]
     吸氣管看摩擦（含彎頭、不含高差）是否超過上限。"""
     if line.two_phase:
         return ("壓降超限",) if line.dp_share is None or line.dp_share > line.max_dp_share else ()
-    if line.role == "liquid":
+    if line.role in LIQUID_ROLES:
         return ("過冷裕量不足",) if line.min_margin_k <= MIN_SC_K else ()
     if limit_pa is None:
         return ("無法判定",)
@@ -326,7 +326,7 @@ def design_notices(line: LineSolution) -> tuple[str, ...]:
     if line.two_phase:
         return ()
     notices = []
-    if line.role == "liquid" and line.min_margin_k < REFERENCE_SC_K:
+    if line.role in LIQUID_ROLES and line.min_margin_k < REFERENCE_SC_K:
         notices.append(LOW_SC_NOTICE)
     dt = line.profile[-1].friction_delta_t_k
     if dt is None:
