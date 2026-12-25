@@ -16,7 +16,7 @@ from domain.engineering.piping import darcy_friction
 
 from .catalog import ResolvedTube
 from .common import (
-    GRAVITY, LIQUID_ROLE, FailureCode,
+    GRAVITY, HEATING_LIQUID_ROLE, HOT_GAS_ROLE, LIQUID_ROLES, FailureCode,
 )
 from .geometry import SubSegment, build_subsegments
 from .inputs import StudyConditions
@@ -29,6 +29,25 @@ from .results import (
 MAX_SPLIT_DEPTH = 6
 LOCATE_ITERATIONS = 48
 CANCEL_CHECK_EVERY = 10
+NOMINAL_FRICTION = 0.02
+"""只用來估各小段阻力大小的摩擦係數，不進入壓降計算。"""
+MAX_PIECES = 64
+
+
+def split_lumped_losses(segments: tuple[SubSegment, ...], diameter_m: float, elbow_le_over_d: float) -> tuple[SubSegment, ...]:
+    """把阻力遠大於平均的小段（短段大 ΣK、集中的彎頭）再細分。
+
+暖房分段少，集中的局部損失若落在同一小段會有誤差。只看幾何，不看當下壓力，所以同一條管路的分段固定，
+排氣壓力的試算保持連續。"""
+    weights = [NOMINAL_FRICTION * (s.length_m / diameter_m + elbow_le_over_d * s.elbows) + s.loss_k for s in segments]
+    limit = 1.5 * sum(weights) / len(weights)
+    refined: list[SubSegment] = []
+    for segment, weight in zip(segments, weights, strict=True):
+        pieces, count = [segment], 1
+        while weight / count > limit and count < MAX_PIECES:
+            pieces, count = [half for piece in pieces for half in piece.split()], count * 2
+        refined.extend(pieces)
+    return tuple(refined)
 
 
 @dataclass(frozen=True)
@@ -141,7 +160,7 @@ class _LineMarcher:
         mid = self.model.point(self.role, p_mid, h_mid)
         if isinstance(mid, PointFailure):
             return mid
-        if self.role == LIQUID_ROLE and mid.on_boundary:
+        if self.role in LIQUID_ROLES and mid.on_boundary:
             return PointFailure(FailureCode.LIQUID_FLASH, "液管中段落在飽和液邊界（過冷度為 0）。", mid.margin_enthalpy_j_kg)
         straight, elbows, elevation = self._drops(mid, segment)
         h_out = enthalpy_j_kg - GRAVITY * segment.dz_m
@@ -149,7 +168,7 @@ class _LineMarcher:
         out = self.model.point(self.role, p_out, h_out)
         if isinstance(out, PointFailure):
             return out
-        if self.role == LIQUID_ROLE and out.on_boundary:
+        if self.role in LIQUID_ROLES and out.on_boundary:
             return PointFailure(FailureCode.LIQUID_FLASH, "液管在此處到達飽和液邊界（過冷度為 0）。", out.margin_enthalpy_j_kg)
         return _Step(p_out, h_out, out, mid, straight, elbows, elevation)
 
@@ -278,10 +297,12 @@ class _LineMarcher:
 回傳：
     LineSolution（全程有效）或 LineEvent（在某處失去有效性）。"""
         segments = build_subsegments(self.role, self.conditions)
+        if self.role in (HOT_GAS_ROLE, HEATING_LIQUID_ROLE):
+            segments = split_lumped_losses(segments, self.diameter, self.conditions.elbow_le_over_d)
         start = self.model.point(self.role, p_in, h_in)
         if isinstance(start, PointFailure):
             return self._event(start.code, 0.0, None, f"入口狀態無效：{start.message}", [])
-        if self.role == LIQUID_ROLE and start.on_boundary:
+        if self.role in LIQUID_ROLES and start.on_boundary:
             return self._event(FailureCode.LIQUID_FLASH, 0.0, (p_in, h_in, start),
                                "液管入口已在飽和液邊界（過冷度為 0），不列入全程過冷。", [])
         state: tuple[float, float, PipePoint] = (p_in, h_in, start)
@@ -302,7 +323,7 @@ class _LineMarcher:
                 return self._event(failure.code, position, last, failure.message, profile)
             state = result
             profile.append(self.sample(segment.end_m, segment.elevation_out_m, segment.section, state))
-        if self.role == LIQUID_ROLE and state[2].on_boundary:
+        if self.role in LIQUID_ROLES and state[2].on_boundary:
             return self._event(FailureCode.LIQUID_FLASH, segments[-1].end_m, state,
                                "液管出口落在飽和液邊界，不列入全程過冷。", profile)
         return self._solution(profile, state, p_in, h_in)
@@ -342,11 +363,11 @@ class _LineMarcher:
 def march_line(model: FluidModel, role: str, tube: ResolvedTube, conditions: StudyConditions, mass_flow_kg_s: float,
                inlet_pressure_pa: float, inlet_enthalpy_j_kg: float,
                should_cancel: Callable[[], None] | None = None) -> LineSolution | LineEvent:
-    """沿程推進一條管路（液管或吸氣管）。
+    """沿程推進一條單相管路（液管、吸氣管或暖房熱氣管）。
 
 參數：
     model: 物性模型。
-    role: ``liquid`` 或 ``suction``。
+    role: 管別（見 ``common`` 的四種）。
     tube: 已核對內徑的管徑。
     conditions: 研究條件。
     mass_flow_kg_s: 研究質量流率。

@@ -20,10 +20,14 @@ from enum import StrEnum
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
 from domain.engineering.piping_design.common import Metering, PipingDesignInputError, StudyCancelled
+from domain.engineering.piping_design.heating import HeatingCombination
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import PipingPropertyProvider
 from domain.engineering.piping_design.results import MIN_SC_K, LineSolution, LiquidFlash, ValidCombination, design_issues
 from domain.engineering.piping_design.study import StudyResult, solve_study
+
+from .heating_view import heating_accepts
+from .inventory_view import ChargeInputs
 
 
 class JobState(StrEnum):
@@ -73,6 +77,8 @@ class SelectionSummary:
     reason: str
     thin_dp_share: float | None = None
     """室外節流細管占可用壓差的比例；室內節流為 None。"""
+    heating_cop: float | None = None
+    """暖房 COP；冷專或暖房無解時為 None。"""
 
 
 @dataclass(frozen=True)
@@ -105,9 +111,12 @@ def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
                     and not design_issues(line, None)}
         eligible_suction = {i for i, line in suction.items() if isinstance(line, LineSolution)
                             and not design_issues(line, result.suction_limit_pa)}
-        for pair in valid:
-            if pair.liquid_size_id in eligible and pair.suction_size_id in eligible_suction:
+        cooling = [p for p in valid if p.liquid_size_id in eligible and p.suction_size_id in eligible_suction]
+        for pair in cooling:
+            if result.heating is None or heating_accepts(result.heating, pair.liquid_size_id, pair.suction_size_id):
                 return AutoSizing(pair, previous)
+        if cooling:  # 冷房有合格管徑但暖房都不合格：保留冷房的選擇並說明，不隱藏衝突
+            return AutoSizing(cooling[0], previous, "冷房合格的管徑在暖房都不合格")
         if liquids[0].two_phase and not eligible:
             reason = "細管壓降超限"
         elif not liquids[0].two_phase and max(line.min_margin_k for line in liquids) <= MIN_SC_K:
@@ -138,6 +147,7 @@ class PipingDesignSession:
         self.provider = provider
         self.conditions = StudyConditions()
         self.selection = PipeSelection()
+        self.charge = ChargeInputs()
         self.auto_sizing: AutoSizing | None = None
         """最近一次計算的雙管選型紀錄；尚無結果時為 None。"""
         self.result: StudyResult | None = None
@@ -324,6 +334,12 @@ class PipingDesignSession:
             return None
         return self.result.combinations.get((self.selection.liquid_size_id, self.selection.suction_size_id))
 
+    def current_heating(self):
+        """目前管徑的暖房組合：HeatingCombination、InvalidCombination，或 None（冷專或無結果）。"""
+        if self.result is None or self.result.heating is None:
+            return None
+        return self.result.heating.combinations[(self.selection.liquid_size_id, self.selection.suction_size_id)]
+
     def summary(self) -> SelectionSummary | None:
         """目前組合的摘要。
 
@@ -333,14 +349,16 @@ class PipingDesignSession:
         if combo is None:
             return None
         key = combo.key
+        warm = self.current_heating()
+        heating_cop = warm.cycle.performance.cop if isinstance(warm, HeatingCombination) else None
         if isinstance(combo, ValidCombination):
             return SelectionSummary(
                 key.liquid_size_id, key.suction_size_id, True, combo.cycle.performance.cop, combo.delta_cop_percent,
                 combo.liquid.dp_total_pa, combo.suction.dp_total_pa,
-                None if combo.liquid.two_phase else combo.liquid.min_margin_k, "", combo.liquid.dp_share)
+                None if combo.liquid.two_phase else combo.liquid.min_margin_k, "", combo.liquid.dp_share, heating_cop)
         cause = combo.cause
         return SelectionSummary(key.liquid_size_id, key.suction_size_id, False, None, None, None, None, None,
-                                getattr(cause, "message", None) or getattr(cause, "reason", "無效"))
+                                getattr(cause, "message", None) or getattr(cause, "reason", "無效"), heating_cop=heating_cop)
 
     def with_conditions(self, **changes) -> None:
         """以欄位更新目前條件。

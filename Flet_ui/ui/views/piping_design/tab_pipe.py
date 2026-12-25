@@ -14,6 +14,7 @@ from domain.engineering.piping_design.inputs import IndoorPosition, PipeSelectio
 from domain.engineering.piping_design.results import ValidCombination
 
 from application.engineering.piping_design.auto_liquid import auto_liquid_notice, dt_text
+from application.engineering.piping_design.heating_view import heating_warning
 from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
 from .context import PipingTab
@@ -256,6 +257,11 @@ class PipeTab(PipingTab):
                                                                         alignment=ft.Alignment.CENTER_RIGHT)], spacing=12)
                           for k, v, mono in rows], spacing=4, tight=True)
 
+    def _heating_note(self, liquid_id: str, suction_id: str) -> list[ft.Control]:
+        """冷暖機：這組管徑在暖房不合格時的提醒。"""
+        text = heating_warning(self.ctx.session.result, liquid_id, suction_id, self.ctx.fmt)
+        return [callout("w", "!", txt(text, 12, C.wa))] if text else []
+
     def _side_card(self) -> ft.Control:
         session = self.ctx.session
         current, preview = session.current_combination(), self._valid_preview()
@@ -264,6 +270,7 @@ class PipeTab(PipingTab):
             body: list[ft.Control] = [heading(_pair(session.selection.liquid_size_id, session.selection.suction_size_id, self._thin))]
             body.append(ft.Container(self._facts(current), margin=ft.Margin.symmetric(vertical=8)) if isinstance(current, ValidCombination)
                         else hint("目前組合無效，沒有 COP、功與下游狀態。"))
+            body += self._heating_note(session.selection.liquid_size_id, session.selection.suction_size_id)
             body.append(hint("點矩陣任一格先預覽，按「套用此組合」才會改變目前組合，其他分頁跟著更新。"))
             return card("目前組合", *body, right=tag("已套用", "pr"))
         liquid_id, suction_id = preview
@@ -281,6 +288,7 @@ class PipeTab(PipingTab):
                      + (f"細管占可用壓差 {share_change(combo.liquid, current.liquid)}。" if combo.liquid.two_phase
                         else f"液管最低 SC {self.ctx.fmt.delta_t(combo.liquid.min_margin_k - current.liquid.min_margin_k)}。"))
             extra.append(callout("info", "i", txt(delta, 12, C.lo)))
+        extra += self._heating_note(liquid_id, suction_id)
         return card("候選預覽", title, ft.Container(self._facts(combo), margin=ft.Margin.symmetric(vertical=8)), *extra,
                     ft.Container(ft.Row([button("套用此組合", self._apply, "pri", disabled=self.ctx.session.job_state in BUSY), button("取消", self._cancel)], spacing=8),
                                  margin=ft.Margin.only(top=12)), right=tag("尚未套用", "lo"))

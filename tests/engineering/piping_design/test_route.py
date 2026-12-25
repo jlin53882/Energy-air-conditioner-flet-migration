@@ -171,7 +171,7 @@ class InlineRunner:
 def view(tmp_path_factory):
     root = tmp_path_factory.mktemp("route")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
-    session.with_conditions(segments=50)
+    session.with_conditions(segments=50, heating=None)
     return PipingDesignView(session, runner=InlineRunner(), services=services)
 
 

@@ -99,7 +99,7 @@ def mean_hem_density_linear_quality(x_in: float, x_out: float, rho_l: float, rho
         return F.TP_RHO_HEM.compute(x=x_in, rho_g=rho_g, rho_l=rho_l)
     total = 0.0
     for i in range(n + 1):
-        xi = x_in + (x_out - x_in) * i / n
+        xi = x_in + (x_out - x_in) * i / n if i < n else x_out  # 終點直接取 x_out：累加可能得到 1.0000000000000002 而超出定義域
         weight = 1 if i in (0, n) else (4 if i % 2 else 2)
         total += weight * F.TP_RHO_HEM.compute(x=xi, rho_g=rho_g, rho_l=rho_l)
     return total / (3 * n)

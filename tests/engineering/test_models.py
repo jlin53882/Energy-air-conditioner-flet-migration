@@ -139,6 +139,8 @@ def test_hem_mean_density_endpoints_and_simpson_against_analytic():
     assert mean_hem_density_linear_quality(0.0, 0.0, rl, rg) == pytest.approx(rl)
     analytic = rl * rg / (rl - rg) * math.log(rl / rg)  # ∫0^1 1/(x/ρg + (1−x)/ρl) dx
     assert mean_hem_density_linear_quality(0.0, 1.0, rl, rg, n=2000) == pytest.approx(analytic, rel=1e-6)
+    for step in range(1, 1000):  # 端點為 1 時，任何起點都不可因捨入誤差超出 0–1
+        assert rg < mean_hem_density_linear_quality(step / 1000, 1.0, rl, rg, n=20) < rl
 
 
 def test_inventory_unknown_component_gives_partial_subtotal_not_zero_fill():

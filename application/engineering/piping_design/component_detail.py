@@ -23,13 +23,24 @@ OUTDOOR_IO = {**COMPONENT_IO, "condenser": ("冷凝器", "3", "4", "4,5"), "valv
 """室外節流：膨脹閥在細管之前。"""
 
 
-def component_io(outdoor: bool) -> dict[str, tuple[str, str, str, str]]:
-    """元件的名稱與進出口狀態點（依膨脹閥位置）。"""
+HEATING_IO = {
+    "compressor": ("壓縮機", "1", "2", "2"), "suction": ("熱氣管", "2", "3", "3"), "condenser": ("室內機", "3", "4", "4"),
+    "liquid": ("細管", "4", "5", "5"), "valve": ("膨脹閥", "5", "6", "6"), "evaporator": ("室外機", "6", "1", "1"),
+}
+"""暖房：同一組管子流向相反；鍵沿用冷房的粗管 ``suction`` 與細管 ``liquid``。"""
+
+
+def component_io(outdoor: bool, heating: bool = False) -> dict[str, tuple[str, str, str, str]]:
+    """元件的名稱與進出口狀態點（依膨脹閥位置與運轉模式）。"""
+    if heating:
+        return HEATING_IO
     return OUTDOOR_IO if outdoor else COMPONENT_IO
 
 
-def component_order(outdoor: bool) -> tuple[str, ...]:
+def component_order(outdoor: bool, heating: bool = False) -> tuple[str, ...]:
     """沿冷媒流向的元件順序。"""
+    if heating:
+        return tuple(HEATING_IO)
     return OUTDOOR_ORDER if outdoor else ORDER
 
 

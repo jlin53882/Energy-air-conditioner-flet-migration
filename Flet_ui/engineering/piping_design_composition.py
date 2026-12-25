@@ -25,6 +25,7 @@ def build_piping_design(store: Any, output_root: Path | None = None) -> tuple[An
     from application.engineering.piping_design.services import PipingServices, Writers
     from application.engineering.piping_design.session import PipingDesignSession
     from domain.engineering.piping_design.common import Metering
+    from domain.engineering.piping_design.inputs import HeatingDuty
     from domain.thermodynamics.state_service import ThermodynamicStateService
     from domain.units.converter import CanonicalUnitConverter
     from infrastructure.engineering_reports import piping_charts as charts
@@ -38,5 +39,5 @@ def build_piping_design(store: Any, output_root: Path | None = None) -> tuple[An
     services = PipingServices(provider, PropsSI, CaseStore(store), writers, output_root or REPO_ROOT / "outputs" / "piping_design",
                              formula_service())
     session = PipingDesignSession(provider)
-    session.with_conditions(metering=Metering.OUTDOOR)  # 家用分離式冷氣的膨脹閥多在室外機
+    session.with_conditions(metering=Metering.OUTDOOR, heating=HeatingDuty())  # 家用分離式：膨脹閥多在室外機，新案例預設冷暖機
     return session, services

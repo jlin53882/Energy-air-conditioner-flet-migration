@@ -5,7 +5,7 @@ from __future__ import annotations
 import flet as ft
 
 from application.engineering.piping_design.cases import (
-    EXPORT_FILES, CaseExistsError, CaseFormatError, compare_summaries, document_name, has_unsaved_changes, name_problem, snapshot,
+    CaseExistsError, CaseFormatError, compare_summaries, document_name, export_files, has_unsaved_changes, name_problem, snapshot,
 )
 from application.engineering.piping_design.services import ExportBlockedError
 from application.engineering.piping_design.session import Freshness
@@ -42,6 +42,7 @@ class CaseTab(PipingTab):
         self.loaded: str | None = None
         self.previous: dict | None = None
         self.last_files: list[str] = []
+        self.exported: tuple = (None,)
         self.chart_message = ""
         self.message = ""
         self.pending_overwrite: str | None = None
@@ -107,6 +108,15 @@ class CaseTab(PipingTab):
             self.chart_message = f"圖表匯出失敗：{error}"
         self.ctx.refresh()
 
+    def _inputs(self) -> tuple:
+        session = self.ctx.session
+        return session.result, session.selection, session.charge
+
+    def _matches(self) -> bool:
+        """上次匯出的是不是目前這份結果。"""
+        now, then = self._inputs(), self.exported
+        return now[0] is then[0] and now[1:] == then[1:]
+
     def _export(self, _event=None) -> None:
         try:
             files = self.ctx.services.export(self.ctx.session, self.name_field.value or "")
@@ -116,6 +126,7 @@ class CaseTab(PipingTab):
             self.message = f"匯出失敗：{error}"
         else:
             self.last_files = [str(f) for f in files]
+            self.exported = self._inputs()
             self.message = f"已匯出 {len(files)} 個檔案（SI 單位，與畫面顯示單位無關）"
         self.ctx.refresh()
 
@@ -151,14 +162,14 @@ class CaseTab(PipingTab):
         return card("儲存與載入", *parts, right=tag(status[1], status[0]))
 
     def _export_card(self, can_export: bool) -> ft.Control:
-        done = bool(self.last_files) and can_export
+        done, files = bool(self.last_files) and can_export and self._matches(), export_files(self.ctx.session)
         items = [ft.Container(ft.Row([ft.Container(txt("✓" if done else "", 12, C.ok, W5), width=16),
                                       txt(name, ds.TABLE, C.ink), *([txt(sub, 11, C.mu)] if sub else [])], spacing=6),
-                              padding=ft.Padding.symmetric(vertical=4)) for name, sub in EXPORT_FILES]
+                              padding=ft.Padding.symmetric(vertical=4)) for name, sub in files]
         why = "只有最新結果可匯出。" if can_export else "結果過期、尚未計算或目前組合無效，已停用匯出。"
-        run = ft.Row([button(f"匯出 {len(EXPORT_FILES)} 個檔案", self._export, "pri" if can_export else "", disabled=not can_export),
+        run = ft.Row([button(f"匯出 {len(files)} 個檔案", self._export, "pri" if can_export else "", disabled=not can_export),
                       button("另存分析圖 PNG", self._charts, disabled=not can_export),
-                      hint(why if not done else f"已匯出 {len(EXPORT_FILES)} 個檔案（SI 單位，與畫面顯示單位無關）")], spacing=10, wrap=True,
+                      hint(why if not done else f"已匯出 {len(files)} 個檔案（SI 單位，與畫面顯示單位無關）")], spacing=10, wrap=True,
                      vertical_alignment=ft.CrossAxisAlignment.CENTER)
         return card("匯出", *items, ft.Container(run, margin=ft.Margin.only(top=8)), *[hint(f) for f in self.last_files],
                     *([hint(self.chart_message)] if self.chart_message else []),

@@ -33,6 +33,8 @@ class PipingContext:
     selected_metric: str = "cop"
     pressure_unit: str = "auto"
     open_sections: set[str] = field(default_factory=set)
+    mode: str = "cooling"
+    """要看冷房還是暖房（純檢視，不影響計算）；冷專案例一律看冷房，請用 ``heating_on`` 判斷。"""
     refresh_status: Callable[[], None] = lambda: None
     calculate: Callable[[], None] = lambda: None
     """套用草稿並計算（與 Ctrl+Enter 相同）；過期提示的「重新計算」用它，才不會略過未提交的輸入。"""
@@ -46,6 +48,11 @@ class PipingContext:
 回傳：
     Fmt。"""
         return self.fmt_getter()
+
+    @property
+    def heating_on(self) -> bool:
+        """目前畫面是否顯示暖房。"""
+        return self.mode == "heating" and self.session.conditions.heating is not None
 
     def kpi(self, label: str, value: str, note: str = "", fill: bool = False) -> ft.Control:
         """固定尺寸的數值卡（同一列高度一致）。

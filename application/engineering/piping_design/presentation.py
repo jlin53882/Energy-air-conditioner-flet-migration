@@ -10,7 +10,9 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
-from domain.engineering.piping_design.common import DataMissing, FailureCode, IndoorPosition, Metering
+from domain.engineering.piping_design.common import (
+    HEATING_LIQUID_ROLE, HOT_GAS_ROLE, DataMissing, FailureCode, IndoorPosition, Metering,
+)
 from domain.engineering.piping_design.results import (
     InvalidCombination, LineSolution, PipedCycle, StatePoint, ValidCombination,
 )
@@ -412,6 +414,10 @@ FAILURE_TEXT = {
 }
 
 
+HEATING_FAILURE_TEXT = {(HOT_GAS_ROLE, FailureCode.SUCTION_NOT_VAPOR): "熱氣開始凝結",
+                        (HEATING_LIQUID_ROLE, FailureCode.LIQUID_FLASH): "細管閃蒸（已進入兩相）"}
+
+
 def is_outdoor(conditions) -> bool:
     """膨脹閥是否在室外機（細管內為兩相流）。"""
     return conditions.metering == Metering.OUTDOOR
@@ -427,13 +433,20 @@ def metering_label(conditions) -> str:
     return "室外機膨脹" if is_outdoor(conditions) else "室內機膨脹"
 
 
+HEATING_NAMES = {HEATING_LIQUID_ROLE: "細管", HOT_GAS_ROLE: "熱氣管"}
+
+
 def line_name(line) -> str:
     """單條管路結果的管名。"""
+    if line.role in HEATING_NAMES:
+        return HEATING_NAMES[line.role]
     return "吸氣管" if line.role != "liquid" else "細管" if line.two_phase else "液管"
 
 
 def side_name(combo: InvalidCombination) -> str:
     """無效組合中失效的管名。"""
+    if combo.side in HEATING_NAMES:
+        return HEATING_NAMES[combo.side]
     return "吸氣管" if combo.side != "liquid" else "細管" if getattr(combo.cause, "two_phase", False) else "液管"
 
 
@@ -485,7 +498,8 @@ def failure_message(result, fmt: Fmt) -> str:
         return f"{result.reason}（缺少：{'、'.join(result.missing_fields)}；來源 {result.source_id}）"
     code = getattr(result, "code", None)
     where = f"，位置 {fmt.length(result.position_m)}" if _finite(getattr(result, "position_m", None)) else ""
-    return f"{FAILURE_TEXT.get(code, '無效')}{where}。{getattr(result, 'message', '')}"
+    text = HEATING_FAILURE_TEXT.get((getattr(result, "role", ""), code)) or FAILURE_TEXT.get(code, "無效")
+    return f"{text}{where}。{getattr(result, 'message', '')}"
 
 
 def size_label(size_id: str) -> str:

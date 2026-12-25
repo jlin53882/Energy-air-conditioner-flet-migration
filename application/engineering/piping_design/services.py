@@ -14,9 +14,11 @@ from typing import Any
 
 from domain.engineering.piping_design.common import LIQUID_ROLE, SUCTION_ROLE
 from domain.engineering.piping_design.cycle import solve_baseline, solve_boundary
+from domain.engineering.piping_design.heating import HeatingCombination
 from domain.engineering.piping_design.properties import FluidModel, PipingPropertyProvider
 from domain.engineering.piping_design.results import LineSolution, ValidCombination
 from domain.engineering.piping_design.study import StudyResult, combine, solve_line, solve_study
+from domain.refrigeration.states import StateQueryError
 
 from application.engineering.formula_image import FormulaImageService
 
@@ -24,6 +26,7 @@ from . import manual_guide, verification
 from .cases import CaseStore
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
 
+from .inventory_view import charge_document
 from .presentation import status_of, thin_name
 from .session import Freshness, JobState, PipingDesignSession
 
@@ -38,7 +41,7 @@ class Writers:
 
     matrix_csv: Callable[[StudyResult, Path], Path]
     profile_csv: Callable[[Any, Path], Path]
-    result_json: Callable[[StudyResult, str, str, Path], Path]
+    result_json: Callable[[StudyResult, str, str, Path, dict[str, Any] | None], Path]
     profile_png: Callable[..., Path]
     chart_png: Callable[[Any], bytes | None] | None = None
     sections_png: Callable[[list[tuple[str, float, float | None]]], bytes | None] | None = None
@@ -338,17 +341,42 @@ class PipingServices:
         data_key = ("diagram-data", conditions, liquid_id, suction_id)
         if data_key not in self._cache:
             model = FluidModel(self.provider, conditions.fluid, conditions.reference_state)
-            lower = min(233.15, conditions.evaporating_temperature_k - 20)
-            dome_key = ("dome", conditions.fluid, conditions.reference_state, lower)
-            if dome_key not in self._cache:
-                self._cache[dome_key] = diagrams.build_dome(model, lower, conditions.condensing_temperature_k)
             eff = conditions.isentropic_efficiency
             self._cache[data_key] = (
-                self._cache[dome_key],
+                self._dome(model, conditions, conditions.evaporating_temperature_k),
                 diagrams.build_cycle_diagram(model, combo.cycle, "目前案例（含管路）", combo, eff, conditions.metering),
                 diagrams.build_cycle_diagram(model, result.baseline.cycle, "無管路基準", None, eff, conditions.metering),
             )
         return self._cache[data_key]
+
+    def heating_diagram_data(self, result: StudyResult, liquid_id: str, gas_id: str):
+        """暖房 P-h／T-s 圖資料（飽和線與冷房共用快取）；沒有暖房或組合無效時為 None。"""
+        from . import diagrams
+
+        study, conditions = result.heating, result.conditions
+        combo = None if study is None else study.combinations[(liquid_id, gas_id)]
+        if not isinstance(combo, HeatingCombination):
+            return None
+        key = ("heating-diagram", conditions, liquid_id, gas_id)
+        if key not in self._cache:
+            model = FluidModel(self.provider, conditions.fluid, conditions.reference_state)
+            eff = conditions.isentropic_efficiency
+            try:
+                self._cache[key] = (self._dome(model, conditions, study.duty.evaporating_temperature_k),
+                                    diagrams.build_heating_diagram(model, combo.cycle, "暖房（含管路）", combo, eff),
+                                    diagrams.build_heating_diagram(model, study.baseline, "無管路基準", None, eff))
+            except (StateQueryError, RuntimeError, ValueError):
+                self._cache[key] = None  # 只有圖畫不出來；數值結果照常顯示
+        return self._cache[key]
+
+    def _dome(self, model: FluidModel, conditions, evaporating_k: float):
+        from . import diagrams
+
+        lower = diagrams.lowest_saturation(model, min(233.15, evaporating_k - 20), evaporating_k)
+        key = ("dome", conditions.fluid, conditions.reference_state, lower)
+        if key not in self._cache:
+            self._cache[key] = diagrams.build_dome(model, lower, conditions.condensing_temperature_k)
+        return self._cache[key]
 
     def diagram_png(self, result: StudyResult, liquid_id: str, suction_id: str, kind: str, *,
                     with_baseline: bool = True, selected: str = "", zoom: str = "",
@@ -509,12 +537,19 @@ class PipingServices:
                         spec = replace(spec, title=f"{result.conditions.fluid} · {name} · {spec.title}")
                         yield spec.key, self.chart_png(spec)
             return self._save_charts(charts(), folder)
+        warm = None if session.result.heating is None else session.result.heating.combinations[(liquid_id, suction_id)]
+        heating = [(warm.liquid, "heating_liquid_profile.csv"), (warm.gas, "heating_gas_profile.csv")] if isinstance(
+            warm, HeatingCombination) else []
+        if session.charge.errors():
+            raise ExportBlockedError("「冷媒存量」分頁有無效的輸入：請先更正，再匯出。")
+        charge = charge_document(session.charge, session.result, liquid_id, suction_id)
         return [
             self.writers.matrix_csv(session.result, folder / "matrix.csv"),
             self.writers.profile_csv(combo.liquid, folder / "liquid_profile.csv"),
             self.writers.profile_csv(combo.suction, folder / "suction_profile.csv"),
-            self.writers.result_json(session.result, liquid_id, suction_id, folder / "result.json"),
+            self.writers.result_json(session.result, liquid_id, suction_id, folder / "result.json", charge),
             self.writers.profile_png(combo.liquid, folder / "liquid_profile.png",
                                      thin_name(session.result.conditions) + "沿程壓力與流速"),
             self.writers.profile_png(combo.suction, folder / "suction_profile.png", "吸氣管沿程壓力與流速"),
+            *(self.writers.profile_csv(line, folder / name) for line, name in heating),
         ]
