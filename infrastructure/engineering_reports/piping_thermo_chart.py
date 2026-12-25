@@ -25,12 +25,13 @@ DPI = 120
 # 元件 → 放大視窗涵蓋的狀態點
 COMPONENT_POINTS = {"compressor": ("1", "2,3"), "condenser": ("2,3", "4"), "liquid": ("4", "5"),
                     "valve": ("5", "6,7"), "evaporator": ("6,7", "8"), "suction": ("8", "1")}
-PATH_COMPONENT = {"壓縮機": "compressor", "冷凝器": "condenser", "液管": "liquid", "膨脹閥": "valve",
+OUTDOOR_POINTS = {**COMPONENT_POINTS, "condenser": ("2,3", "4,5"), "valve": ("4,5", "6"), "liquid": ("6", "7"), "evaporator": ("7", "8")}
+PATH_COMPONENT = {"壓縮機": "compressor", "冷凝器": "condenser", "液管": "liquid", "細管": "liquid", "膨脹閥": "valve",
                   "蒸發器": "evaporator", "吸氣管": "suction"}
 # 標號偏移（點，x 右為正、y 上為正）
 LABEL_OFFSET = {
-    "ph": {"1": (14, -20), "2,3": (10, 10), "4": (-22, 14), "5": (14, -22), "6,7": (-34, -18), "8": (-18, 16)},
-    "ts": {"1": (14, -18), "2,3": (10, 8), "4": (-22, 12), "5": (-22, -18), "6,7": (-34, -16), "8": (-20, 14)},
+    "ph": {"1": (14, -20), "2,3": (10, 10), "4": (-22, 14), "5": (14, -22), "6,7": (-34, -18), "4,5": (-22, 14), "6": (-34, 12), "7": (8, -22), "8": (-18, 16)},
+    "ts": {"1": (14, -18), "2,3": (10, 8), "4": (-22, 12), "5": (-22, -18), "6,7": (-34, -16), "4,5": (-22, 12), "6": (-34, 12), "7": (8, -20), "8": (-20, 14)},
 }
 
 
@@ -103,16 +104,17 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
     label_pts = {key: xy(point) for key, point in current.labelled}
 
     # ----- 視窗 -----
-    zoomed = bool(zoom) and zoom in COMPONENT_POINTS
+    points = OUTDOOR_POINTS if current.outdoor else COMPONENT_POINTS
+    zoomed = bool(zoom) and zoom in points
     if zoomed:
-        window = [label_pts[k] for k in COMPONENT_POINTS[zoom] if k in label_pts]
+        window = [label_pts[k] for k in points[zoom] if k in label_pts]
         for diagram in diagrams:
             for path in diagram.paths:
                 if PATH_COMPONENT.get(path.name.split(" ")[0]) == zoom:
                     window += [xy(p) for p in path.points]
         for diagram in diagrams:
             lab = {key: xy(point) for key, point in diagram.labelled}
-            window += [lab[k] for k in COMPONENT_POINTS[zoom] if k in lab]
+            window += [lab[k] for k in points[zoom] if k in lab]
         x0, x1, y0, y1 = _view(window)
     else:
         x0, x1, y0, y1 = overview_bounds(dome, diagrams, ph)
@@ -212,7 +214,7 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
 
     # ----- 狀態點與標號 -----
     want = set(selected.split(",")) if selected else set()
-    comp_pts = set(COMPONENT_POINTS.get(zoom, ())) if zoomed else set()
+    comp_pts = set(points.get(zoom, ())) if zoomed else set()
     offsets = LABEL_OFFSET["ph" if ph else "ts"]
     for key, (x, y) in label_pts.items():
         if not (min(x0, x1) - 1e-9 <= x <= max(x0, x1) + 1e-9 and min(y0, y1) <= y <= max(y0, y1)):
@@ -230,7 +232,7 @@ def render_thermo_diagram(dome: Any, diagrams: list[Any], kind: str, selected: s
     ax.set_title(title, color=TEXT, fontsize=13, loc="left")
     if baseline is not None and not zoomed:
         gap = _baseline_gap(current, baseline)
-        ax.text(0.5, 1.02, f"紅色虛線＝無管路基準，與目前案例的最大管端壓差比例約 {gap:.1f}%，選液管或吸氣管看放大。",
+        ax.text(0.5, 1.02, f"紅色虛線＝無管路基準，與目前案例的最大管端壓差比例約 {gap:.1f}%，選{'細管' if current.outdoor else '液管'}或吸氣管看放大。",
                 transform=ax.transAxes, ha="center", va="bottom", fontsize=9.5, color=BASELINE)
     handles = [Line2D([], [], color=CYCLE, lw=2.6, label="目前案例（含管路）"),
                Line2D([], [], color=CYCLE, lw=2.0, ls="--", label="節流（等焓）")]
@@ -260,10 +262,10 @@ def _p_text(value_kpa: float, scale: float) -> str:
 
 
 def _baseline_gap(current: Any, baseline: Any) -> float:
-    """目前案例與無管路基準在狀態 1、5 的壓力差百分比（取較大者）。"""
+    """目前案例與無管路基準在狀態 1、5 的壓力差百分比（取較大者；室外節流改比狀態 1、6）。"""
     cur = {key: p for key, p in current.labelled}
     base = {key: p for key, p in baseline.labelled}
-    gaps = [abs(base[k].p - cur[k].p) / base[k].p * 100.0 for k in ("1", "5") if k in cur and k in base and base[k].p]
+    gaps = [abs(base[k].p - cur[k].p) / base[k].p * 100.0 for k in ("1", "6" if current.outdoor else "5") if k in cur and k in base and base[k].p]
     return max(gaps) if gaps else 0.0
 
 

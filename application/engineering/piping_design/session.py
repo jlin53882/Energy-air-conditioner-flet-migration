@@ -19,7 +19,7 @@ from enum import StrEnum
 
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
-from domain.engineering.piping_design.common import PipingDesignInputError, StudyCancelled
+from domain.engineering.piping_design.common import Metering, PipingDesignInputError, StudyCancelled
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.engineering.piping_design.properties import PipingPropertyProvider
 from domain.engineering.piping_design.results import MIN_SC_K, LineSolution, LiquidFlash, ValidCombination, design_issues
@@ -71,6 +71,8 @@ class SelectionSummary:
     suction_dp_pa: float | None
     liquid_min_subcooling_k: float | None
     reason: str
+    thin_dp_share: float | None = None
+    """室外節流細管占可用壓差的比例；室內節流為 None。"""
 
 
 @dataclass(frozen=True)
@@ -94,7 +96,8 @@ def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
     fallback = previous if previous in valid or not valid else valid[0]
     liquids = [line for line in liquid.values() if isinstance(line, LineSolution)]
     if not liquids:
-        reason = "全部閃蒸" if all(isinstance(x, LiquidFlash) for x in liquid.values()) else "液管無解"
+        reason = "全部閃蒸" if all(isinstance(x, LiquidFlash) for x in liquid.values()) else (
+            "細管無解" if result.conditions.metering == Metering.OUTDOOR else "液管無解")
     elif result.suction_limit_pa is None:
         reason = "無法換算吸氣管摩擦上限"
     else:
@@ -105,7 +108,9 @@ def choose_pipes(result: StudyResult, previous: PipeSelection) -> AutoSizing:
         for pair in valid:
             if pair.liquid_size_id in eligible and pair.suction_size_id in eligible_suction:
                 return AutoSizing(pair, previous)
-        if max(line.min_margin_k for line in liquids) <= MIN_SC_K:
+        if liquids[0].two_phase and not eligible:
+            reason = "細管壓降超限"
+        elif not liquids[0].two_phase and max(line.min_margin_k for line in liquids) <= MIN_SC_K:
             reason = "液管過冷裕量不足"
         elif not eligible_suction:
             reason = "無可計算且摩擦壓降達標的吸氣管"
@@ -331,7 +336,8 @@ class PipingDesignSession:
         if isinstance(combo, ValidCombination):
             return SelectionSummary(
                 key.liquid_size_id, key.suction_size_id, True, combo.cycle.performance.cop, combo.delta_cop_percent,
-                combo.liquid.dp_total_pa, combo.suction.dp_total_pa, combo.liquid.min_margin_k, "")
+                combo.liquid.dp_total_pa, combo.suction.dp_total_pa,
+                None if combo.liquid.two_phase else combo.liquid.min_margin_k, "", combo.liquid.dp_share)
         cause = combo.cause
         return SelectionSummary(key.liquid_size_id, key.suction_size_id, False, None, None, None, None, None,
                                 getattr(cause, "message", None) or getattr(cause, "reason", "無效"))

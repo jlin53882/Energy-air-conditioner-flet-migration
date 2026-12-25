@@ -5,7 +5,7 @@ from __future__ import annotations
 import flet as ft
 
 from application.engineering.piping_design import ab
-from application.engineering.piping_design.presentation import OIL_REFERENCES, size_label
+from application.engineering.piping_design.presentation import OIL_REFERENCES, size_label, thin_name
 from application.engineering.piping_design.services import ExportBlockedError
 
 from application.engineering.piping_design.plain import plain_number
@@ -103,7 +103,7 @@ class AbPanel:
             if slot.kind == "baseline":
                 pipes: ft.Control = txt("—（管長、彎頭、高差都為零）", ds.TABLE, C.ink)
             else:
-                pipes = ft.Row([_pill(f"液管 {compact_size(size_label(slot.selection.liquid_size_id))}", liquid_diff),
+                pipes = ft.Row([_pill(f"{thin_name(slot.conditions)} {compact_size(size_label(slot.selection.liquid_size_id))}", liquid_diff),
                                 txt("／", ds.TABLE, C.mu),
                                 _pill(f"吸氣管 {compact_size(size_label(slot.selection.suction_size_id))}", suction_diff)],
                                spacing=4, tight=True, wrap=True)
@@ -148,7 +148,7 @@ class AbPanel:
             else:
                 body = []
                 for e in group.entries:
-                    color = C.lo if "液管" in e.label else C.wa if "吸氣管" in e.label else (C.pr if e.label.startswith("A") else C.hi)
+                    color = C.lo if "液管" in e.label or "細管" in e.label else C.wa if "吸氣管" in e.label else (C.pr if e.label.startswith("A") else C.hi)
                     track = ft.Stack([ft.Container(left=0, top=0, width=TRACK_W, height=10, bgcolor=C.sf2, border_radius=ft.BorderRadius.all(3)),
                                       ft.Container(left=0, top=0, width=max(2.0, e.share * TRACK_W), height=10, bgcolor=color,
                                                    border_radius=ft.BorderRadius.all(3))], width=TRACK_W, height=10)

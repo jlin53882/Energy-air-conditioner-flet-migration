@@ -13,7 +13,7 @@ import flet as ft
 from application.engineering.piping_design import comparison, sweep
 from application.engineering.piping_design.chart_scene import line_scene
 from application.engineering.piping_design.auto_liquid import dt_text
-from application.engineering.piping_design.presentation import OIL_REFERENCES, conditions_summary
+from application.engineering.piping_design.presentation import OIL_REFERENCES, conditions_summary, is_outdoor, thin_name
 from application.engineering.piping_design.services import ExportBlockedError
 from domain.engineering.piping_design.common import SUCTION_ROLE, IndoorPosition, PipingDesignInputError, StudyCancelled
 
@@ -28,7 +28,7 @@ MINI_HEIGHT = 170
 MINI_GAP = 10
 POSITIONS = ((IndoorPosition.ABOVE.value, "室內機在上"), (IndoorPosition.BELOW.value, "室內機在下"))
 CHARTS = (("sw_cop", "理論 COP", "pr", 0, lambda v: f"{v:.2f}"), ("sw_dcop", "ΔCOP（同熱力基準，%）", "hi", 0, None),
-          ("sw_dp", "液管總壓差（帶號）", "lo", 0, None), ("sw_dp", "吸氣管總壓差（帶號）", "wa", 1, None),
+          ("sw_dp", "{thin}總壓差（帶號）", "lo", 0, None), ("sw_dp", "吸氣管總壓差（帶號）", "wa", 1, None),
           ("sw_sc", "液管最低過冷度", "ok", 0, None))
 
 
@@ -71,7 +71,7 @@ class SweepPanel:
 
     def _base(self):
         base = self.ctx.session.conditions
-        return base if self.position is None else replace(base, indoor_position=self.position)
+        return base if self.position is None or base.route else replace(base, indoor_position=self.position)
 
     def _range_texts(self) -> dict[str, str]:
         if self._range_ip != self._ip():
@@ -188,15 +188,17 @@ class SweepPanel:
                                                    for i in range(0, len(sweep.MODES), 3)], wrap=True))]
         if self.mode == "diameter":
             parts.append(self._labelled("掃描哪一條管（另一條固定為目前選擇）",
-                                        seg((("suction", "吸氣管"), ("liquid", "液管")), self.role, pick_role, small=True)))
+                                        seg((("suction", "吸氣管"), ("liquid", thin_name(self._base()))), self.role, pick_role, small=True)))
         else:
             stacked = fmt.ip and self.mode != "vertical"
             inputs = [field(label, texts.get(key, ""), unit, lambda v, k=key: self.texts.__setitem__(k, v), expand=not stacked)
                       for label, key in (("起點", "start"), ("終點", "stop"), ("步距", "step"))]
             parts.append(ft.Column(inputs, spacing=6) if stacked else ft.Row(inputs, spacing=10))
         position = (self.position or self.ctx.session.conditions.indoor_position).value
-        parts.append(self._labelled("室內機位置（決定吸氣管有沒有上升段）", seg(POSITIONS, position, pick_position, small=True)))
-        above = position == IndoorPosition.ABOVE.value
+        route = bool(self.ctx.session.conditions.route)  # 多段路徑的高低位置由各段高差決定，不能在這裡翻轉
+        if not route:
+            parts.append(self._labelled("室內機位置（決定吸氣管有沒有上升段）", seg(POSITIONS, position, pick_position, small=True)))
+        above = position == IndoorPosition.ABOVE.value and not route
         reference: list[ft.Control] = [seg(tuple((plain_number(v, 6), f"{plain_number(v, 6)} m/s") for v, _l in OIL_REFERENCES), plain_number(self.oil_ref, 6), pick_ref,
                                            small=True)]
         if above:
@@ -244,7 +246,7 @@ class SweepPanel:
         if not any(p.status == "valid" for p in self.result.points):
             return hint("回油需求比例 · 沒有可計算的循環")
         if not riser:
-            msg = ("全部「無上升段」：室內機在上，吸氣管往下流，不評估回油。" if position == IndoorPosition.ABOVE
+            msg = ("全部「無上升段」：室內機在上，吸氣管往下流，不評估回油。" if position == IndoorPosition.ABOVE and not self.result.request.base.route
                    else "所有點都沒有吸氣上升段，不評估回油。")
             return ft.Column([rich(title, 13, C.ink, W5), ft.Container(ft.Column([txt(msg, 12, C.mu), txt("不畫空白座標。", 12, C.mu)],
                                                                               spacing=0), padding=ft.Padding.only(top=12))],
@@ -259,13 +261,19 @@ class SweepPanel:
         columns = 3 if width > 730 else 2
         third = (width - (columns - 1) * MINI_GAP) / columns
         minis = []
+        outdoor, thin = is_outdoor(result.request.base), thin_name(result.request.base)
         for key, title, color, index, y_text in CHARTS:
+            title = title.replace("{thin}", thin)
             if key == "sw_dp":
                 title += " · " + fmt.pressure_difference_value(0)[1]
-            if key == "sw_sc":
+            if key == "sw_sc" and outdoor:
+                title = specs[key].title + " · %"
+            elif key == "sw_sc":
                 title += " · " + fmt.delta_t_value(0)[1]
             minis.append(self._mini(title, specs[key], color, index, third, y_text))
         for key, color in (("sw_liquid_dt", "pr"), ("sw_suction_dt", "lo"), ("sw_power", "hi")):
+            if key not in specs:
+                continue
             spec = specs[key]
             title = spec.ylabel if key == "sw_power" else spec.title + " · " + fmt.delta_t_value(1)[1]
             minis.append(self._mini(title, spec, color, 0, third))
@@ -287,11 +295,11 @@ class SweepPanel:
                 badge = tag("符合條件", "ok") if point.design_status == "符合條件" else hint(point.design_status, C.wa)
                 if point.design_notice:
                     badge = ft.Column([badge, hint(point.design_notice, C.wa)], spacing=3, tight=True)
-                rows.append([row[0], badge, row[3], row[4], dt_text(point.liquid_dt_k, fmt), dt_text(point.suction_dt_k, fmt),
+                rows.append([row[0], badge, row[3], row[4], "—" if outdoor else dt_text(point.liquid_dt_k, fmt), dt_text(point.suction_dt_k, fmt),
                              fmt.power(point.delta_power_w), row[5], row[6], row[7], row[8]])
         cols = (Col("點", 1.5, True), Col("狀態", 1.6, True), Col("COP", 0.9), Col("ΔCOP", 0.9),
-                Col("液管 ΔTsat", 1.4), Col("吸氣 ΔTsat", 1.4), Col("ΔW", 1.4), Col("液管總壓差", 1.2),
-                Col("吸氣管總壓差", 1.2), Col("最低 SC @ 位置", 1.7), Col("回油（上升段）", 2.2, True))
+                Col(f"{thin} ΔTsat", 1.4), Col("吸氣 ΔTsat", 1.4), Col("ΔW", 1.4), Col(f"{thin}總壓差", 1.2),
+                Col("吸氣管總壓差", 1.2), Col("占可用壓差" if outdoor else "最低 SC @ 位置", 1.7), Col("回油（上升段）", 2.2, True))
         return ft.Column([ft.Container(head, margin=ft.Margin.only(bottom=6)),
                           hint(sweep.scan_summary(result, fmt), C.ink), hint("橫軸 · " + specs["sw_cop"].xlabel), grid,
                           ft.Container(txt(f"逐點表（{len(result.points)} 點）", 13, C.ink, W5), margin=ft.Margin.only(top=12, bottom=4)),

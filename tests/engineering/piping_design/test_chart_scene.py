@@ -9,6 +9,7 @@ from application.engineering.piping_design.chart_scene import convergence_scene,
 from application.engineering.piping_design.comparison import ChartSeries, ChartSpec
 from application.engineering.piping_design.presentation import energy_closed, relative_error, share_of
 from application.engineering.piping_design.scene import Dot, Label, Poly
+from domain.engineering.piping_design.common import Metering
 
 
 def _spec(values, kind="bar"):
@@ -100,6 +101,7 @@ def chart_data(request, tmp_path_factory):
     conditions = StudyConditions(**{"segments": 20, **_CHART_CASES[request.param]})
     root = tmp_path_factory.mktemp("chart")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
+    session.with_conditions(metering=Metering.INDOOR)
     session.set_conditions(conditions)
     result = session.run_blocking()
     sel = session.selection

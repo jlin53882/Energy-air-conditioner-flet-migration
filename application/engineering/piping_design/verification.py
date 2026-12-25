@@ -98,8 +98,22 @@ def independent_baseline_cop(CP: Props, fluid: str, te_k: float, tc_k: float, sh
     return {"p_e": p_e, "p_c": p_c, "h4": h4, "h8": h8, "h2": h2, "cop": (h8 - h4) / (h2 - h8)}
 
 
+Leg = tuple[float, float, float, float]
+"""一段管路：(長度, 高差, 彎頭數, ΣK)。"""
+
+
+def route_legs(conditions: dict[str, Any]) -> list[Leg]:
+    """由條件字典列出由室外往室內的各段；兩段式的彎頭依長度比例分配。"""
+    if conditions.get("route"):
+        return [(s["length_m"], s["dz_m"], s["elbows"], s["loss_k"]) for s in conditions["route"]]
+    total, vertical = conditions["total_length_m"], conditions["vertical_length_m"]
+    z = vertical if conditions["indoor_position"] == "above" else -vertical
+    turns = conditions["elbows_per_line"] / total
+    return [(total - vertical, 0.0, turns * (total - vertical), 0.0), (vertical, z, turns * vertical, 0.0)]
+
+
 def independent_line_drop(CP: Props, fluid: str, role: str, p_in: float, h_in: float, mdot: float, d_m: float, roughness_m: float,
-                          legs: list[tuple[float, float]], elbows: int, le_over_d: float, total_length_m: float,
+                          legs: list[Leg], le_over_d: float,
                           steps_per_leg: int = 300) -> dict[str, float]:
     """以 Heun（預測校正）沿程重算一條管路的壓降。
 
@@ -112,10 +126,8 @@ def independent_line_drop(CP: Props, fluid: str, role: str, p_in: float, h_in: f
     mdot: 質量流率。
     d_m: 內徑。
     roughness_m: 粗糙度。
-    legs: 依流向的 (長度, 高差) 清單，高差向上為正。
-    elbows: 彎頭數。
+    legs: 依流向的 (長度, 高差, 彎頭數, ΣK) 清單，高差向上為正。
     le_over_d: 彎頭 Le/D。
-    total_length_m: 總長（彎頭依長度比例分配）。
     steps_per_leg: 每段分幾步。
 
 回傳：
@@ -130,29 +142,72 @@ def independent_line_drop(CP: Props, fluid: str, role: str, p_in: float, h_in: f
         mu = CP("V", "P", pressure, "H", enthalpy, fluid)
         return rho, mu
 
-    def rate(pressure: float, enthalpy: float, dl: float, dz: float) -> tuple[float, float]:
+    def rate(pressure: float, enthalpy: float, dl: float, dz: float, turns: float, k: float) -> tuple[float, float]:
         rho, mu = local(pressure, enthalpy)
         v = mdot / (rho * area)
         re = rho * v * d_m / mu
         f = _friction(re, rel)
         dyn = rho * v * v / 2.0
-        fr = f * dl / d_m * dyn + f * le_over_d * (elbows * dl / total_length_m) * dyn
+        fr = f * dl / d_m * dyn + f * le_over_d * turns * dyn + k * dyn
         return fr, rho * G * dz
 
-    for length, rise in legs:
+    for length, *others in legs:
         if length <= 0:
             continue
-        dl, dz = length / steps_per_leg, rise / steps_per_leg
+        dl = length / steps_per_leg
+        dz, turns, k = (value / steps_per_leg for value in others)
         for _ in range(steps_per_leg):
-            fr1, el1 = rate(p, h, dl, dz)
+            fr1, el1 = rate(p, h, dl, dz, turns, k)
             h_next = h - G * dz
-            fr2, el2 = rate(p - fr1 - el1, h_next, dl, dz)
+            fr2, el2 = rate(p - fr1 - el1, h_next, dl, dz, turns, k)
             fr, el = (fr1 + fr2) / 2.0, (el1 + el2) / 2.0
             p -= fr + el
             h = h_next
             friction_sum += fr
             elevation_sum += el
     return {"p_out": p, "dp_total": p_in - p, "dp_friction": friction_sum, "dp_elevation": elevation_sum}
+
+
+def independent_thin_drop(CP: Props, fluid: str, p_out: float, h_out: float, mdot: float, d_m: float, roughness_m: float,
+                          legs: list[Leg], le_over_d: float,
+                          steps_per_leg: int = 150) -> dict[str, float]:
+    """室外節流細管的獨立算法：由蒸發器入口反向積分均相流動量方程的微分式，密度直接用 CoolProp 兩相閃蒸。
+
+    −dP(1 + G²·∂v/∂P) = f·G²·v/(2D)·dL(1 + 彎頭) + g·dz/v + G²·∂v/∂h·dh，dh = −g·dz；以 Heun 法推進。
+
+參數：與 ``independent_line_drop`` 相同，但 ``p_out``、``h_out`` 是細管出口。
+
+回傳：
+    dict：dp_total、dp_friction（含彎頭）。"""
+    flux = mdot / (math.pi * d_m**2 / 4.0)
+
+    def volume(p: float, h: float) -> float:
+        return 1.0 / CP("D", "P", p, "H", h, fluid)
+
+    def slope(p: float, h: float, rise: float, turns: float, k: float) -> tuple[float, float]:
+        """每公尺（往上游）的壓力增量與其中的摩擦部分。"""
+        x = CP("Q", "P", p, "H", h, fluid)
+        mu = 1.0 / (x / CP("V", "P", p, "Q", 1, fluid) + (1.0 - x) / CP("V", "P", p, "Q", 0, fluid))
+        v = volume(p, h)
+        friction = flux**2 * v / 2.0 * (_friction(flux * d_m / mu, roughness_m / d_m) * (1.0 / d_m + le_over_d * turns) + k)
+        v_p = (volume(p * 1.0005, h) - volume(p * 0.9995, h)) / (p * 0.001)
+        v_h = (volume(p, h + 50.0) - volume(p, h - 50.0)) / 100.0
+        factor = 1.0 / (1.0 + flux**2 * v_p)
+        return (friction + G * rise / v - flux**2 * v_h * G * rise) * factor, friction
+
+    p, h, friction_sum = p_out, h_out, 0.0
+    for length, *others in reversed(legs):
+        if length <= 0:
+            continue
+        dl, per_metre = length / steps_per_leg, [value / length for value in others]
+        rise = per_metre[0]
+        for _ in range(steps_per_leg):
+            a, fa = slope(p, h, *per_metre)
+            h += G * rise * dl
+            b, fb = slope(p + a * dl, h, *per_metre)
+            p += (a + b) / 2.0 * dl
+            friction_sum += (fa + fb) / 2.0 * dl
+    return {"dp_total": p - p_out, "dp_friction": friction_sum}
 
 
 def verify_study(CP: Props, conditions: dict[str, Any], liquid_id_inner_m: float, suction_id_inner_m: float, result: dict[str, float]) -> list[Check]:
@@ -171,19 +226,19 @@ def verify_study(CP: Props, conditions: dict[str, Any], liquid_id_inner_m: float
     fluid = conditions["fluid"]
     base = independent_baseline_cop(CP, fluid, conditions["evaporating_temperature_k"], conditions["condensing_temperature_k"],
                                     conditions["superheat_k"], conditions["subcooling_k"], conditions["isentropic_efficiency"])
-    z = conditions["vertical_length_m"] if conditions["indoor_position"] == "above" else -conditions["vertical_length_m"]
-    z = z if conditions["vertical_length_m"] > 0 else 0.0
+    legs = route_legs(conditions)
+    z = sum(leg[1] for leg in legs)
     mdot = conditions["capacity_w"] / (base["h8"] - base["h4"] + G * z)
-    horizontal = conditions["total_length_m"] - conditions["vertical_length_m"]
-    vertical = conditions["vertical_length_m"]
-    liquid = independent_line_drop(
-        CP, fluid, "liquid", base["p_c"], base["h4"], mdot, liquid_id_inner_m, conditions["roughness_m"],
-        [(horizontal, 0.0), (vertical, z)], conditions["elbows_per_line"], conditions["elbow_le_over_d"],
-        conditions["total_length_m"])
+    outdoor = conditions.get("metering") == "outdoor"
+    thin_args = (mdot, liquid_id_inner_m, conditions["roughness_m"], legs, conditions["elbow_le_over_d"])
+    thin = "細管" if outdoor else "液管"
+    if outdoor:
+        liquid = independent_thin_drop(CP, fluid, base["p_e"], base["h4"] - G * z, *thin_args)
+    else:
+        liquid = independent_line_drop(CP, fluid, "liquid", base["p_c"], base["h4"], *thin_args)
     suction = independent_line_drop(
         CP, fluid, "suction", base["p_e"], base["h8"], mdot, suction_id_inner_m, conditions["roughness_m"],
-        [(vertical, -z), (horizontal, 0.0)], conditions["elbows_per_line"], conditions["elbow_le_over_d"],
-        conditions["total_length_m"])
+        [(length, -dz, turns, k) for length, dz, turns, k in reversed(legs)], conditions["elbow_le_over_d"])
     p1 = suction["p_out"]
     h1 = base["h8"] + G * z
     s1 = CP("S", "P", p1, "H", h1, fluid)
@@ -193,9 +248,10 @@ def verify_study(CP: Props, conditions: dict[str, Any], liquid_id_inner_m: float
     return [
         Check("基準 COP（無管路）", base["cop"], result["baseline_cop"], 1e-9, "—", "CoolProp 直接計算"),
         Check("質量流率 ṁ", mdot, result["mass_flow_kg_s"], 1e-9, "kg/s"),
-        Check("液管總壓降", liquid["dp_total"], result["liquid_dp_pa"], 2e-3, "Pa", "Heun 預測校正 vs 中點 RK2"),
+        Check(thin + "總壓降", liquid["dp_total"], result["liquid_dp_pa"], 2e-3, "Pa",
+              "動量方程微分式 vs 分段動量平衡" if outdoor else "Heun 預測校正 vs 中點 RK2"),
         Check("吸氣管總壓降", suction["dp_total"], result["suction_dp_pa"], 2e-3, "Pa"),
-        Check("液管含彎頭摩擦壓降", liquid["dp_friction"], result["liquid_friction_pa"], 2e-3, "Pa"),
+        Check(thin + "含彎頭摩擦壓降", liquid["dp_friction"], result["liquid_friction_pa"], 2e-3, "Pa"),
         Check("吸氣管含彎頭摩擦壓降", suction["dp_friction"], result["suction_friction_pa"], 2e-3, "Pa"),
         Check("循環 COP", cop, result["cop"], 1e-5, "—"),
     ]

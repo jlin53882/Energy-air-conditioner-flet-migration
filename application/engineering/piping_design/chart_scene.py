@@ -244,7 +244,7 @@ def tube_scene(width: float) -> Scene:
     return Scene(width, 170, (0, 0, width, 170), (), tuple(items))
 
 
-PROFILE_COLORS = ("pr", "lo", "wa", "hi")
+PROFILE_COLORS = ("pr", "lo", "wa", "hi", "ok")
 
 
 def profile_scene(spec: ChartSpec, width: float, height: float, *, shade: tuple[float, float], joint: float, labels: Sequence[tuple[str, float]],

@@ -13,10 +13,10 @@ from application.engineering.piping_design import comparison
 from application.engineering.piping_design.auto_liquid import dt_text, sizing_status
 from application.engineering.piping_design.chart_scene import tube_scene, vbars_scene
 from application.engineering.piping_design.presentation import (
-    OIL_REFERENCES, failure_message, minimum_liquid_size, share_of, size_label,
+    OIL_REFERENCES, failure_message, is_outdoor, minimum_liquid_size, share_of, size_label, thin_check, thin_name,
 )
 from domain.engineering.piping_design.catalog import SIZE_IDS
-from domain.engineering.piping_design.results import LineSolution, ValidCombination
+from domain.engineering.piping_design.results import LineSolution, ValidCombination, design_issues, max_thin_dp_share
 
 from application.engineering.piping_design.plain import plain_number
 from . import spec as ds
@@ -75,6 +75,8 @@ class ChartsSection:
         """液管檢查：結論句與含資料長條的表（一份就夠，不另畫長條圖）。"""
         session, fmt = self.ctx.session, self.ctx.fmt
         result = session.result
+        if is_outdoor(result.conditions):
+            return self._thin()
         smallest = minimum_liquid_size(result)
         if smallest is None:
             head = "目前沒有液管尺寸能在整段維持過冷（或缺資料）；各尺寸原因見下表。"
@@ -109,11 +111,39 @@ class ChartsSection:
                     scroll_table(cols, rows, self.ctx.content_width() - 36, 1380 if fmt.ip else 1220, on=on),
                     sub="只看液管本身是否全程維持過冷，依研究單相條件，不代表實機管路合規；自動選型另檢查過冷裕量與吸氣管摩擦壓降。")
 
+    def _thin(self) -> ft.Control:
+        """室外節流的細管檢查：各尺寸壓降占用多少膨脹閥壓差。"""
+        session, fmt = self.ctx.session, self.ctx.fmt
+        rows: list[list] = []
+        for sid in SIZE_IDS:
+            line = session.result.liquid_lines[sid]
+            name = rich(_name(sid), ds.TABLE, C.ink)
+            if not isinstance(line, LineSolution):
+                rows.append([name, "—", "—", "—", "—", "—", hint(failure_message(line, fmt), C.er)])
+                continue
+            bar = ft.Row([ft.Container(width=max(2.0, min(1.0, line.dp_share) * BAR_LIMIT), height=8, opacity=0.75,
+                                       bgcolor=C.pr if not design_issues(line, None) else C.hi, border_radius=ft.BorderRadius.all(2)),
+                          txt(thin_check(line, fmt)[1], ds.TABLE, C.ink, mono=True)], spacing=8, tight=True,
+                         alignment=ft.MainAxisAlignment.END, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+            rows.append([name, bar, fmt.pressure_difference(line.dp_total_pa, 2),
+                         fmt.pressure_difference(line.available_dp_pa - line.dp_total_pa, 2),
+                         f"{line.profile[0].quality:.3f} → {line.profile[-1].quality:.3f}", fmt.velocity(line.max_velocity_m_s),
+                         tag(*sizing_status(session, line, None))])
+        on = {i for i, sid in enumerate(SIZE_IDS) if sid == session.selection.liquid_size_id}
+        cols = (Col("細管", 1.4, True), Col("占可用壓差", 2.2), Col("總壓降", 1.4), Col("膨脹閥剩餘壓差", 1.6), Col("乾度 入口→出口", 1.8),
+                Col("最大流速", 1.2), Col("設計狀態", 2, True))
+        head = f"細管壓降最多占冷凝與蒸發壓差的 {max_thin_dp_share(session.result.conditions.fluid):.0%}，其餘留給膨脹閥；取符合的最小管徑。"
+        return card("細管檢查：膨脹閥後的兩相壓降", ft.Container(txt(head, ds.BODY, C.ink, W5), margin=ft.Margin.only(bottom=8)),
+                    scroll_table(cols, rows, self.ctx.content_width() - 36, 1220, on=on),
+                    sub="上限參考原廠機型的實際管徑，是專案設定，不是標準規定。兩相壓降為均相流估算；實際管徑仍以原廠為準。")
+
     # ----- 吸氣管 -----
     def suction(self) -> ft.Control:
         """吸氣管並列比較四張小圖（壓差分解可切吸氣管／液管）＋邊際效益表。"""
         session, fmt = self.ctx.session, self.ctx.fmt
         liquid_id = session.selection.liquid_size_id
+        outdoor, thin = is_outdoor(session.result.conditions), thin_name(session.result.conditions)
+        two_phase = outdoor and self.dp_role == "liquid"
         mark = SIZE_IDS.index(session.selection.suction_size_id)
         specs = comparison.suction_charts(session.result, liquid_id, fmt, self._tag)
         baseline = session.result.baseline.cycle.performance.cop
@@ -129,24 +159,25 @@ class ChartsSection:
 
         dp_cell = ft.Column([
             ft.Row([ft.Container(rich("壓差分解（帶號，ΔP = P<sub>in</sub> − P<sub>out</sub>）", 13, C.ink, W5), expand=True),
-                    seg((("suction", "吸氣管"), ("liquid", "液管")), self.dp_role, pick, small=True)], spacing=8),
-            self._bars(dp, ("pr", "lo", "wa"), mark=dp_mark, labels=False, totals_last=True),
+                    seg((("suction", "吸氣管"), ("liquid", thin)), self.dp_role, pick, small=True)], spacing=8),
+            self._bars(dp, ("pr", "lo", "wa", "ok") if two_phase else ("pr", "lo", "wa"), mark=dp_mark, labels=False, totals_last=True),
             ft.Row([legend_item("直管摩擦", C.pr), legend_item("彎頭", C.lo), legend_item("靜壓（負＝回升）", C.wa),
+                    *([legend_item("加速", C.ok)] if two_phase else []),
                     legend_item("總壓差", C.ink)], spacing=14, run_spacing=6, wrap=True)], spacing=4, tight=True)
         dt = comparison.friction_chart(session.result, self.dp_role, fmt)
-        dt_cell = ft.Column([_title(dt.title + "（含彎頭，不含高差）"),
+        dt_cell = ft.Column([_title(dt.title + ("（%）" if two_phase else "（含彎頭，不含高差）")),
                              self._bars(dt, ("ok",), mark=dp_mark, ref_colors=("wa", "hi"),
                                         color_of=lambda v: comparison.friction_grade(v, dt.ref_lines),
-                                        label_fmt=lambda v: f"{v:.3f}")], spacing=4, tight=True)
+                                        label_fmt=lambda v: f"{v:.1f}" if two_phase else f"{v:.3f}")], spacing=4, tight=True)
         grid = ft.Column([
             self._pair(ft.Column([_title("理論 COP"), self._bars(cop, ("pr",), mark=mark, label_fmt=lambda v: f"{v:.3f}",
                                                                  ref_colors=("hi",))], spacing=4, tight=True),
                        ft.Column([_title("ΔCOP（相對無管路）"), self._bars(delta, ("hi",), mark=mark)], spacing=4, tight=True)),
             self._pair(dp_cell, dt_cell),
             self._pair(ft.Column([_title("吸氣管最大流速"), self._bars(speed, ("lo",), mark=mark)], spacing=4, tight=True),
-                       ft.Column([_title("如何看選型與效率"), tag("自動選型", "ok"), hint("有效循環中，先液管再吸氣管，由小到大取第一組達標尺寸。"),
-                                  tag("最高 COP", "lo"), hint("固定液管比較可計算組合，未必符合摩擦或過冷限制。"),
-                                  hint("上方壓差與等效溫差共用管別切換。設計檢查只計摩擦與彎頭。")])),
+                       ft.Column([_title("如何看選型與效率"), tag("自動選型", "ok"), hint(f"有效循環中，先{thin}再吸氣管，由小到大取第一組達標尺寸。"),
+                                  tag("最高 COP", "lo"), hint(f"固定{thin}比較可計算組合，未必符合設計限制。"),
+                                  hint("上方兩張圖共用管別切換。吸氣管檢查只計摩擦與彎頭" + ("，細管看總壓降。" if outdoor else "。"))])),
         ], spacing=10, tight=True)
         marginal = comparison.marginal_rows(session.result, liquid_id, fmt)
         rows = []
@@ -168,7 +199,7 @@ class ChartsSection:
         return card("吸氣管並列比較", grid,
                     ft.Container(txt("邊際效益（相鄰有效尺寸）", 13, C.ink, W5), margin=ft.Margin.only(top=14, bottom=4)),
                     scroll_table(cols, rows, self.ctx.content_width() - 36, 1300 if fmt.ip else 1120, on={mark}),
-                    sub=f"液管固定 {_name(liquid_id)}，吸氣管 5 個尺寸並列；自動選型以有效循環及兩管設計條件為準。")
+                    sub=f"{thin}固定 {_name(liquid_id)}，吸氣管 5 個尺寸並列；自動選型以有效循環及兩管設計條件為準。")
 
     # ----- 回油 -----
     def oil(self) -> ft.Control:
@@ -186,7 +217,7 @@ class ChartsSection:
         reference = fmt.velocity_value(self.oil_ref)[0]
         body: list[ft.Control] = []
         if not applicable:
-            body.append(ft.Container(callout("info", "i", txt("目前室內機在上，吸氣管垂直段為下降，回油篩查不適用；圖上直接寫「不適用」，不畫空圖。",
+            body.append(ft.Container(callout("info", "i", txt(("目前的管路" if session.result.conditions.route else "目前室內機在上，") + "吸氣管垂直段為下降，回油篩查不適用；圖上直接寫「不適用」，不畫空圖。",
                                                               13, C.lo)), margin=ft.Margin.only(bottom=8)))
         left = ft.Column([_title("吸氣上升段最低流速"),
                           self._bars(vmin, ("ok",), mark=mark, y_range=(0, 18) if not applicable else None,

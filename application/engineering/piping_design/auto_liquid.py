@@ -2,16 +2,18 @@
 
 from domain.engineering.piping_design.inputs import PRIMARY_THRESHOLD_M_S
 from domain.engineering.piping_design.results import (
-    FRICTION_NOTICE, LOW_SC_NOTICE, MAX_SUCTION_DT_K, REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, LiquidFlash, ValidCombination,
-    design_issues, design_notices, friction_threshold_k,
+    FRICTION_NOTICE, LOW_SC_NOTICE, MAX_SUCTION_DT_K, REFERENCE_DT_K, REFERENCE_SC_K, LineSolution, LiquidFlash,
+    ValidCombination,
+    design_issues, design_notices, friction_threshold_k, max_thin_dp_share, thin_sizes_vary_by_maker,
 )
 
 from domain.engineering.piping_design.catalog import SIZE_IDS
 
-from .presentation import Fmt, failure_message, size_label
+from .presentation import Fmt, failure_message, is_outdoor, size_label, thin_check, thin_name
 from .session import MIN_SC_K, PipingDesignSession
 
 ALL_FLASH_TEXT = "2～6 分液管都會閃蒸，沒有可用的液管尺寸。"
+MIXED_THIN_TEXT = "這個能力的 R410A 機型，各廠細管 2 分、3 分都有，請以原廠說明書為準"
 
 
 def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str] | None:
@@ -21,6 +23,9 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
         return None
     if auto.reason == "全部閃蒸":
         return "er", ALL_FLASH_TEXT
+    thin = thin_name(result.conditions)
+    if auto.reason == "細管無解":
+        return "er", "2～6 分細管都無解。" + failure_message(next(iter(result.liquid_lines.values())), fmt)
     if auto.reason == "液管無解":
         event = next(x for x in result.liquid_lines.values() if not isinstance(x, LiquidFlash))
         return "er", "液管均無解（不全是閃蒸）。" + failure_message(event, fmt)
@@ -36,14 +41,19 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
         old = result.liquid_lines[auto.previous.liquid_size_id]
         if not isinstance(old, LineSolution):
             status += f"（原 {size_label(auto.previous.liquid_size_id)} {failure_message(old, fmt)}）"
-    limits = (f"液管沿程最低 SC 須高於 {fmt.delta_t(MIN_SC_K)}，吸氣管摩擦含彎頭上限 {fmt.pressure_difference(result.suction_limit_pa)}"
+    rule = (f"細管壓降最多占冷凝與蒸發壓差的 {max_thin_dp_share(result.conditions.fluid):.0%}，其餘留給膨脹閥" if is_outdoor(result.conditions)
+            else f"液管沿程最低 SC 須高於 {fmt.delta_t(MIN_SC_K)}")
+    limits = (f"{rule}，吸氣管摩擦含彎頭上限 {fmt.pressure_difference(result.suction_limit_pa)}"
               f"（等效 {fmt.delta_t(MAX_SUCTION_DT_K)}）")
     notes = [status, limits]
+    if is_outdoor(result.conditions) and thin_sizes_vary_by_maker(result.conditions.fluid, result.conditions.capacity_w):
+        notes.append(MIXED_THIN_TEXT)
     warnings = []
     if isinstance(combo, ValidCombination):
-        notes.append(f"目前最低 SC {fmt.delta_t(combo.liquid.min_margin_k)}")
-        for name, line in (("液管", combo.liquid), ("吸氣管", combo.suction)):
-            if line.dp_total_pa > 100_000:
+        notes.append(f"目前最低 SC {fmt.delta_t(combo.liquid.min_margin_k)}" if not combo.liquid.two_phase
+                     else "目前{0} {1}".format(*thin_check(combo.liquid, fmt)))
+        for name, line in ((thin, combo.liquid), ("吸氣管", combo.suction)):
+            if line.dp_total_pa > 100_000 and not line.two_phase:
                 warnings.append(f"{name}總壓降超過 {fmt.pressure_difference(100_000)}，請檢查高差與壓降")
             if LOW_SC_NOTICE in design_notices(line):
                 warnings.append(f"液管最低 SC 低於參考值 {fmt.delta_t(REFERENCE_SC_K)}，管長或高差增加時可能閃蒸")
@@ -68,7 +78,18 @@ def dt_text(value, fmt):
     return f"{number:.3f} {unit}"
 
 
+def sizing_limit(line, result):
+    """管徑檢查用的 (實際壓降, 參考或上限)，單位 Pa；兩相細管看總壓降占用的膨脹閥壓差。"""
+    if line.two_phase:
+        return line.dp_total_pa, line.max_dp_share * line.available_dp_pa
+    return line.dp_friction_with_elbows_pa, result.liquid_reference_pa if line.role == "liquid" else result.suction_limit_pa
+
+
 def sizing_facts(line, limit, fmt):
+    if line.two_phase:
+        name, value, note = thin_check(line, fmt)
+        return (f"總壓降 {fmt.pressure_difference(line.dp_total_pa, 2)} ／ 上限 {fmt.pressure_difference(limit, 2)}",
+                f"{name} {value}{note}", f"膨脹閥剩餘壓差 {fmt.pressure_difference(line.available_dp_pa - line.dp_total_pa, 2)}")
     loss = line.dp_friction_with_elbows_pa
     dt = line.profile[-1].friction_delta_t_k
     ratio = f"{loss / limit:.1%}" if limit else "—"
@@ -98,7 +119,7 @@ def selection_reasons(session, fmt):
         return []
     notes = []
     for name, sid, lines, limit in (
-        ("液管", auto.selection.liquid_size_id, study.liquid_lines, None),
+        (thin_name(study.conditions), auto.selection.liquid_size_id, study.liquid_lines, None),
         ("吸氣管", auto.selection.suction_size_id, study.suction_lines, study.suction_limit_pa),
     ):
         index = SIZE_IDS.index(sid)
@@ -111,7 +132,9 @@ def selection_reasons(session, fmt):
         else:
             details = []
             for issue in design_issues(candidate, limit):
-                if issue == "壓降超限":
+                if candidate.two_phase:
+                    details.append("占可用壓差 {1}{2}，超過上限".format(*thin_check(candidate, fmt)))
+                elif issue == "壓降超限":
                     details.append(f"摩擦壓降 {fmt.pressure_difference(candidate.dp_friction_with_elbows_pa, 2)} 超限"
                                    f"（{dt_text(candidate.profile[-1].friction_delta_t_k, fmt)}）")
                 elif issue == "過冷裕量不足":

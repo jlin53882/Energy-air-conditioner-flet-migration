@@ -3,13 +3,30 @@
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
-from .common import PipingDesignInputError, IndoorPosition
+from .common import IndoorPosition, Metering, PipingDesignInputError
 
 DEFAULT_THRESHOLDS_M_S = (6.0, 7.62, 8.0)
 PRIMARY_THRESHOLD_M_S = 7.62
 HORIZONTAL_REFERENCE_M_S = (3.5, 20.0)
+
+
+MAX_ROUTE_SEGMENTS = 20
+DEFAULT_ELBOWS = 4
+
+
+@dataclass(frozen=True)
+class RouteSegment:
+    """配管路徑的一段（由室外機往室內機；細管與粗管走同一條路徑）。"""
+
+    length_m: float
+    dz_m: float = 0.0
+    """本段高差，往室內機方向向上為正。"""
+    elbows: float = 0
+    """本段彎頭數，損失用共同的 Le/D 計算。"""
+    loss_k: float = 0.0
+    """本段其他零件（閥、接頭）的局部損失係數合計 ΣK，以管內動壓計。"""
 
 
 @dataclass(frozen=True)
@@ -36,6 +53,10 @@ class StudyConditions:
     elbow_le_over_d: float = 30.0
     reference_state: str = "DEF"
     oil_thresholds_m_s: tuple[float, ...] = DEFAULT_THRESHOLDS_M_S
+    metering: Metering = Metering.INDOOR
+    """膨脹閥位置。預設室內，讓沒有此欄位的舊案例維持原本的算法；新案例由組合根設為室外。"""
+    route: tuple[RouteSegment, ...] = ()
+    """多段路徑；空的表示「一段水平加一段垂直」。有值時總長、高差、彎頭數與室內機位置都由它推得（見 ``with_route``）。"""
 
     @property
     def horizontal_length_m(self) -> float:
@@ -59,6 +80,8 @@ class StudyConditions:
 
 回傳：
     淨高差，單位 m。"""
+        if self.route:
+            return math.fsum(s.dz_m for s in self.route)
         if self.vertical_length_m <= 0:
             return 0.0
         return self.vertical_length_m if self.indoor_position == IndoorPosition.ABOVE else -self.vertical_length_m
@@ -94,6 +117,8 @@ class StudyConditions:
             raise PipingDesignInputError("SC₄ 不可為負（0 表示飽和液，視為飽和邊界）")
         if not 0 < self.isentropic_efficiency <= 1:
             raise PipingDesignInputError("ηis 必須介於 0（不含）與 1 之間")
+        if self.route:
+            self._validate_route()
         if self.total_length_m <= 0:
             raise PipingDesignInputError(
                 "管長需大於 0。無管路參考請到「案例與報告」選用（管長、等效長度、高差三項皆為 0）"
@@ -107,6 +132,28 @@ class StudyConditions:
         if not self.oil_thresholds_m_s or any(v <= 0 for v in self.oil_thresholds_m_s):
             raise PipingDesignInputError("回油門檻必須是正數")
 
+    def _validate_route(self) -> None:
+        if len(self.route) > MAX_ROUTE_SEGMENTS:
+            raise PipingDesignInputError(f"管路最多 {MAX_ROUTE_SEGMENTS} 段")
+        if isinstance(self.segments, int) and self.segments < len(self.route):
+            raise PipingDesignInputError("計算分段數不可少於管路段數")
+        for number, part in enumerate(self.route, 1):
+            for value in (part.length_m, part.dz_m, part.elbows, part.loss_k):
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                    raise PipingDesignInputError(f"第 {number} 段請輸入數值")
+            if part.length_m <= 0:
+                raise PipingDesignInputError(f"第 {number} 段長度必須大於 0")
+            if abs(part.dz_m) > part.length_m * (1 + 1e-9):
+                raise PipingDesignInputError(f"第 {number} 段高差不可超過該段長度")
+            if part.elbows < 0 or part.loss_k < 0:
+                raise PipingDesignInputError(f"第 {number} 段彎頭數與 ΣK 不可為負")
+        derived = with_route(self, self.route)
+        same = (math.isclose(derived.total_length_m, self.total_length_m, rel_tol=1e-9)
+                and math.isclose(derived.vertical_length_m, self.vertical_length_m, rel_tol=1e-9, abs_tol=1e-9)
+                and derived.elbows_per_line == self.elbows_per_line and derived.indoor_position == self.indoor_position)
+        if not same:
+            raise PipingDesignInputError("管路各段與總長、垂直長度、彎頭數或室內機位置不一致")
+
     def to_dict(self) -> dict[str, object]:
         """可序列化（JSON）的欄位字典。
 
@@ -115,6 +162,8 @@ class StudyConditions:
         data = asdict(self)
         data["indoor_position"] = self.indoor_position.value
         data["oil_thresholds_m_s"] = list(self.oil_thresholds_m_s)
+        data["metering"] = self.metering.value
+        data["route"] = [asdict(part) for part in self.route]
         return data
 
     @classmethod
@@ -129,7 +178,27 @@ class StudyConditions:
         values = dict(data)
         values["indoor_position"] = IndoorPosition(values["indoor_position"])
         values["oil_thresholds_m_s"] = tuple(values["oil_thresholds_m_s"])
+        values["metering"] = Metering(values.get("metering", Metering.INDOOR))
+        values["route"] = tuple(RouteSegment(**part) for part in values.get("route", ()))
         return cls(**values)
+
+
+def with_route(conditions: StudyConditions, route: tuple[RouteSegment, ...]) -> StudyConditions:
+    """套用多段路徑，並同步總長、垂直長度（各段高差絕對值合計）、彎頭數與室內機位置。
+
+參數：
+    conditions: 其餘條件。
+    route: 由室外機往室內機的各段；空的表示改回一段水平加一段垂直（彎頭數回到預設）。
+
+回傳：
+    新的條件（尚未檢查合理性）。"""
+    if not route:
+        return replace(conditions, route=(), elbows_per_line=DEFAULT_ELBOWS) if conditions.route else conditions
+    return replace(
+        conditions, route=route, total_length_m=math.fsum(s.length_m for s in route),
+        vertical_length_m=math.fsum(abs(s.dz_m) for s in route), elbows_per_line=math.fsum(s.elbows for s in route),
+        indoor_position=IndoorPosition.ABOVE if math.fsum(s.dz_m for s in route) >= 0 else IndoorPosition.BELOW,
+    )
 
 
 @dataclass(frozen=True)

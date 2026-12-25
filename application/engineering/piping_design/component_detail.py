@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from domain.engineering.piping_design.results import ValidCombination
 
 from .plain import plain_number
-from .presentation import DASH, Fmt, oil_assessment_at, sci_or_zero
+from .presentation import DASH, Fmt, is_outdoor, oil_assessment_at, sci_or_zero, thin_check
 
 # 元件鍵 → (顯示名稱, 入口狀態點, 出口狀態點, 出口狀態點標示)
 COMPONENT_IO = {
@@ -18,7 +18,23 @@ COMPONENT_IO = {
     "liquid": ("液管", "4", "5", "5"), "valve": ("膨脹閥", "5", "6", "6,7"),
     "evaporator": ("蒸發器", "7", "8", "8"), "suction": ("吸氣管", "8", "1", "1"),
 }
+OUTDOOR_IO = {**COMPONENT_IO, "condenser": ("冷凝器", "3", "4", "4,5"), "valve": ("膨脹閥", "5", "6", "6"),
+              "liquid": ("細管", "6", "7", "7")}
+"""室外節流：膨脹閥在細管之前。"""
+
+
+def component_io(outdoor: bool) -> dict[str, tuple[str, str, str, str]]:
+    """元件的名稱與進出口狀態點（依膨脹閥位置）。"""
+    return OUTDOOR_IO if outdoor else COMPONENT_IO
+
+
+def component_order(outdoor: bool) -> tuple[str, ...]:
+    """沿冷媒流向的元件順序。"""
+    return OUTDOOR_ORDER if outdoor else ORDER
+
+
 ORDER = ("compressor", "condenser", "liquid", "valve", "evaporator", "suction")
+OUTDOOR_ORDER = ("compressor", "condenser", "valve", "liquid", "evaporator", "suction")
 
 
 @dataclass(frozen=True)
@@ -97,7 +113,7 @@ def component_detail(key: str, result, combo, fmt: Fmt, oil_ref: float = 7.62) -
 
 回傳：
     ComponentDetail。"""
-    name, a, b, _out = COMPONENT_IO[key]
+    name, a, b, _out = component_io(is_outdoor(result.conditions))[key]
     cond = result.conditions
     if not isinstance(combo, ValidCombination):
         from .presentation import failure_message
@@ -128,7 +144,8 @@ def component_detail(key: str, result, combo, fmt: Fmt, oil_ref: float = 7.62) -
         q = s["6"].quality
         d = [Derived("等焓驗證 h₆−h₅", sci_or_zero(s["6"].enthalpy_j_kg - s["5"].enthalpy_j_kg, 1e-3), "J/kg",
                      "差值為 0，符合等焓"),
-             Derived("出口乾度 x₆", DASH if q is None else f"{q:.4f}")]
+             Derived("出口乾度 x₆", DASH if q is None else f"{q:.4f}"),
+             Derived("閥壓差 P₅−P₆", *fmt.pressure_difference(s["5"].pressure_pa - s["6"].pressure_pa).split(" ", 1))]
     elif key == "evaporator":
         d = [Derived("蒸發溫度", *fmt.temperature(cond.evaporating_temperature_k).split(" ", 1)),
              Derived("製冷量 ṁ(h₈−h₇)", *fmt.power(perf.capacity_w).split(" ", 1)),
@@ -139,7 +156,13 @@ def component_detail(key: str, result, combo, fmt: Fmt, oil_ref: float = 7.62) -
              Derived("總壓差", *fmt.pressure_difference(line.dp_total_pa, 2).split(" ", 1)),
              Derived("最大流速", *fmt.velocity(line.max_velocity_m_s).split(" ", 1))]
         bar = (("直管摩擦", line.dp_friction_pa), ("彎頭", line.dp_elbows_pa), ("靜壓", line.dp_elevation_pa))
-        if key == "liquid":
+        if line.two_phase:
+            bar = (*bar, ("加速", line.dp_acceleration_pa))
+            label, value, note = thin_check(line, fmt)
+            d.append(Derived(label.removeprefix("細管"), value, note))
+            d.append(Derived("乾度 入口→出口", f"{line.profile[0].quality:.3f} → {line.profile[-1].quality:.3f}"))
+            d.append(Derived("流態", "閥後兩相（均相流估算）", tag="neutral"))
+        elif key == "liquid":
             d.append(Derived("最低過冷度", fmt.delta_t(line.min_margin_k).split(" ", 1)[0],
                              f"{fmt.delta_t(line.min_margin_k).split(' ', 1)[-1]} @ {fmt.length(line.min_margin_position_m)}"))
             d.append(Derived("閃蒸", "全程維持過冷（未閃蒸）", tag="ok"))
@@ -151,4 +174,5 @@ def component_detail(key: str, result, combo, fmt: Fmt, oil_ref: float = 7.62) -
     return ComponentDetail(key, name, inlet, outlet, tuple(d), bar)
 
 
-__all__ = ["COMPONENT_IO", "ORDER", "ComponentDetail", "Derived", "StateCard", "component_detail", "state_card"]
+__all__ = ["COMPONENT_IO", "ORDER", "ComponentDetail", "Derived", "StateCard", "component_detail", "component_io", "component_order",
+           "state_card"]

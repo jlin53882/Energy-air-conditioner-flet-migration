@@ -87,6 +87,7 @@ class FluidModel:
         self._states: dict[tuple, Mapping[str, float | str]] = {}
         self._saturation: dict[float, SaturationAt] = {}
         self._viscosity: dict[tuple[float, float], float] = {}
+        self._saturation_viscosity: dict[float, tuple[float, float]] = {}
         self.state_queries = 0
         self.transport_queries = 0
 
@@ -152,6 +153,25 @@ class FluidModel:
                 self.fluid, [("T", temperature_k), ("D", density_kg_m3)]
             )["VISCOSITY"])
             self._viscosity[key] = cached
+        return cached
+
+    def saturation_viscosity(self, pressure_pa: float) -> tuple[float, float]:
+        """某壓力下飽和液與飽和氣的黏度（快取）。
+
+參數：
+    pressure_pa: 絕對壓力。
+
+回傳：
+    (飽和液, 飽和氣) 動力黏度，單位 Pa·s。
+
+引發：
+    RuntimeError：輸送性質查詢失敗時。"""
+        cached = self._saturation_viscosity.get(pressure_pa)
+        if cached is None:
+            self.transport_queries += 2
+            liquid, vapor = (float(self.provider.transport_properties_si(
+                self.fluid, [("P", pressure_pa), ("Q", quality)])["VISCOSITY"]) for quality in (0.0, 1.0))
+            cached = self._saturation_viscosity[pressure_pa] = (liquid, vapor)
         return cached
 
     def point(self, role: str, pressure_pa: float, enthalpy_j_kg: float) -> PipePoint | PointFailure:

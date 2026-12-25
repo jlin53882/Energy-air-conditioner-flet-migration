@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import flet as ft
 
 from application.engineering.piping_design.chart_scene import convergence_scene
-from application.engineering.piping_design.presentation import relative_error, sci, size_label
+from application.engineering.piping_design.presentation import relative_error, sci, size_label, thin_name
 from application.engineering.piping_design.services import ConvergenceRow, VerificationRequest, convergence_verdict
 from application.engineering.piping_design.verification import CATEGORY_LABELS, HISTORICAL
 from application.engineering.piping_design.verify_view import (
@@ -140,7 +140,7 @@ class VerifyTab(PipingTab):
         session = self.ctx.session
         same = (request.fingerprint == (session.result_fingerprint or "") and not session.draft_dirty
                 and (request.liquid_id, request.suction_id) == (session.selection.liquid_size_id, session.selection.suction_size_id))
-        label = (f"液管 {compact_size(size_label(request.liquid_id))}／吸氣管 {compact_size(size_label(request.suction_id))}")
+        label = (f"{thin_name(request.result.conditions)} {compact_size(size_label(request.liquid_id))}／吸氣管 {compact_size(size_label(request.suction_id))}")
         if same:
             return ft.Row([tag("與目前相同", "ok"), txt(f"驗算對象：{label}", ds.TABLE, C.ink),
                            txt(f"指紋 {request.fingerprint[:8]}", ds.TABLE, C.mu, mono=True)], spacing=8, wrap=True)
@@ -228,7 +228,7 @@ class VerifyTab(PipingTab):
             return [str(row.n), tag(row.status, "er"), row.message, "", "", "", "", ""]
         err = "基準" if ref is row else ("" if ref is None or ref.cop is None else sci(relative_error(row.cop, ref.cop), 2))
         return [str(row.n), tag("可計算", "ok"), f"{row.cop:.8f}", err, fmt.pressure_difference(row.dp_liquid_pa, 3),
-                fmt.pressure_difference(row.dp_suction_pa, 3), f"{fmt.delta_t(row.min_sc_k)} @ {fmt.length(row.min_sc_position_m)}",
+                fmt.pressure_difference(row.dp_suction_pa, 3), "—" if row.min_sc_k is None else f"{fmt.delta_t(row.min_sc_k)} @ {fmt.length(row.min_sc_position_m)}",
                 fmt.velocity(row.max_velocity_m_s) + ("" if row.oil_ratio is None else f"；回油比例 {row.oil_ratio:.4f}")]
 
     def _convergence(self) -> ft.Control:
@@ -236,7 +236,7 @@ class VerifyTab(PipingTab):
         job = self.jobs["convergence"]
         rows = job.payload if job is not None and job.payload else []
         if job is None:
-            parts.append(hint("把液管、吸氣管各切成 50／100／200／400 段重算，看結果是否已不隨分段數改變。"))
+            parts.append(hint("把兩條管各切成 50／100／200／400 段重算，看結果是否已不隨分段數改變。"))
         if rows:
             ref = next((r for r in rows if r.n == 400), None)
             verdict = convergence_verdict(rows)
@@ -267,7 +267,7 @@ class VerifyTab(PipingTab):
                                               txt(f"各 N 的結果（{len(rows)} 列）", ds.TABLE, C.ink2)], spacing=6),
                                       padding=ft.Padding.symmetric(vertical=8), on_click=toggle, margin=ft.Margin.only(top=6)))
             if self.rows_open:
-                cols = (Col("N", 0.5), Col("狀態", 1, True), Col("COP", 1.3), Col("對 N=400 相對誤差", 1.5), Col("液管總壓降", 1.2),
+                cols = (Col("N", 0.5), Col("狀態", 1, True), Col("COP", 1.3), Col("對 N=400 相對誤差", 1.5), Col("細管總壓降", 1.2),
                         Col("吸氣管總壓降", 1.2), Col("最低 SC @ 位置", 1.8), Col("最大流速", 1.6))
                 parts.append(table(cols, [self._row_cells(r, ref) for r in rows], on={i for i, r in enumerate(rows) if r.n == 400}))
         return card("分段收斂", *parts, sub="只針對凍結的這一組管徑，不涵蓋其他幾何與工況")

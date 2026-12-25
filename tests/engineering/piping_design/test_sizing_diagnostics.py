@@ -9,6 +9,7 @@ from application.engineering.piping_design import comparison
 from application.engineering.piping_design.auto_liquid import selection_reasons, sizing_status
 from application.engineering.piping_design.presentation import Fmt, UnitSystem
 from application.engineering.piping_design.sweep import SweepRequest, parse_range, run_sweep, scan_summary
+from domain.engineering.piping_design.common import Metering
 from domain.engineering.piping_design.inputs import PipeSelection, StudyConditions
 from domain.units import engineering_units as eu
 from Flet_ui.engineering.piping_design_composition import build_piping_design
@@ -19,6 +20,7 @@ from infrastructure.storage.json_document_store import JsonDocumentStore
 def example(tmp_path_factory):
     root = tmp_path_factory.mktemp("piping")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
+    session.with_conditions(metering=Metering.INDOOR)
     session.set_conditions(StudyConditions(segments=20, capacity_w=16000))
     session.run_blocking()
     return session, services

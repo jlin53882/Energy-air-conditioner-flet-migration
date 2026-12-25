@@ -24,7 +24,7 @@ from . import manual_guide, verification
 from .cases import CaseStore
 from domain.engineering.piping_design.catalog import SIZE_IDS, catalog_entry
 
-from .presentation import status_of
+from .presentation import status_of, thin_name
 from .session import Freshness, JobState, PipingDesignSession
 
 CONVERGENCE_COUNTS = (50, 100, 200, 400)
@@ -100,7 +100,8 @@ def _convergence_row(n: int, combo, liquid, suction) -> ConvergenceRow:
     return ConvergenceRow(
         n, "可計算", "", combo.cycle.performance.cop, combo.liquid.dp_total_pa, combo.suction.dp_total_pa,
         combo.liquid.dp_friction_with_elbows_pa, combo.liquid.dp_elevation_pa, combo.suction.dp_friction_with_elbows_pa,
-        combo.suction.dp_elevation_pa, combo.liquid.min_margin_k, combo.liquid.min_margin_position_m,
+        combo.suction.dp_elevation_pa, None if combo.liquid.two_phase else combo.liquid.min_margin_k,
+        None if combo.liquid.two_phase else combo.liquid.min_margin_position_m,
         max(combo.liquid.max_velocity_m_s, combo.suction.max_velocity_m_s), ratio)
 
 
@@ -124,13 +125,18 @@ def convergence_verdict(rows: list[ConvergenceRow]) -> list[tuple[str, float, fl
         return abs(x - y), max(1.0, 0.0005 * abs(y))
 
     items = []
-    for label, x, y in (("液管摩擦＋彎頭（Pa）", a.friction_liquid_pa, b.friction_liquid_pa),
-                        ("液管靜壓（Pa）", a.elevation_liquid_pa, b.elevation_liquid_pa),
+    thin = "細管" if a.min_sc_k is None else "液管"
+    for label, x, y in ((thin + "摩擦＋彎頭（Pa）", a.friction_liquid_pa, b.friction_liquid_pa),
+                        (thin + "靜壓（Pa）", a.elevation_liquid_pa, b.elevation_liquid_pa),
                         ("吸氣管摩擦＋彎頭（Pa）", a.friction_suction_pa, b.friction_suction_pa),
                         ("吸氣管靜壓（Pa）", a.elevation_suction_pa, b.elevation_suction_pa)):
         diff, tol = pa(x, y)
         items.append((label, diff, tol, diff <= tol))
-    items.append(("液管最低過冷度（K）", abs(a.min_sc_k - b.min_sc_k), 0.005, abs(a.min_sc_k - b.min_sc_k) <= 0.005))
+    if a.min_sc_k is None or b.min_sc_k is None:
+        diff, tol = pa(a.dp_liquid_pa, b.dp_liquid_pa)
+        items.append(("細管總壓降（Pa，含加速）", diff, tol, diff <= tol))
+    else:
+        items.append(("液管最低過冷度（K）", abs(a.min_sc_k - b.min_sc_k), 0.005, abs(a.min_sc_k - b.min_sc_k) <= 0.005))
     items.append(("COP（相對）", rel(a.cop, b.cop), 1e-4, rel(a.cop, b.cop) <= 1e-4))
     items.append(("最大流速（相對）", rel(a.max_velocity_m_s, b.max_velocity_m_s), 5e-4,
                   rel(a.max_velocity_m_s, b.max_velocity_m_s) <= 5e-4))
@@ -339,8 +345,8 @@ class PipingServices:
             eff = conditions.isentropic_efficiency
             self._cache[data_key] = (
                 self._cache[dome_key],
-                diagrams.build_cycle_diagram(model, combo.cycle, "目前案例（含管路）", combo, eff),
-                diagrams.build_cycle_diagram(model, result.baseline.cycle, "無管路基準", None, eff),
+                diagrams.build_cycle_diagram(model, combo.cycle, "目前案例（含管路）", combo, eff, conditions.metering),
+                diagrams.build_cycle_diagram(model, result.baseline.cycle, "無管路基準", None, eff, conditions.metering),
             )
         return self._cache[data_key]
 
@@ -485,18 +491,21 @@ class PipingServices:
         if charts_only:
             result = session.result
             from .comparison import friction_chart, profile_spec
-            from .presentation import Fmt
+            from .presentation import Fmt, line_name
 
             def charts():
                 for kind in ("ph", "ts"):
                     yield kind, self.diagram_png(result, liquid_id, suction_id, kind)
                 for line in (combo.liquid, combo.suction):
+                    skipped = ("equivalent",) if line.two_phase else ()
                     spec = friction_chart(result, line.role, Fmt())
                     yield spec.key, self.chart_png(spec)
                     for metric in ("pressure", "velocity", "margin", "temperature", "cumulative",
                                    "equivalent", "density", "reynolds", "darcy"):
+                        if metric in skipped:
+                            continue
                         spec = profile_spec(line, metric, line.role, Fmt())
-                        name = "液管" if line.role == "liquid" else "吸氣管"
+                        name = line_name(line)
                         spec = replace(spec, title=f"{result.conditions.fluid} · {name} · {spec.title}")
                         yield spec.key, self.chart_png(spec)
             return self._save_charts(charts(), folder)
@@ -505,6 +514,7 @@ class PipingServices:
             self.writers.profile_csv(combo.liquid, folder / "liquid_profile.csv"),
             self.writers.profile_csv(combo.suction, folder / "suction_profile.csv"),
             self.writers.result_json(session.result, liquid_id, suction_id, folder / "result.json"),
-            self.writers.profile_png(combo.liquid, folder / "liquid_profile.png", "液管沿程壓力與流速"),
+            self.writers.profile_png(combo.liquid, folder / "liquid_profile.png",
+                                     thin_name(session.result.conditions) + "沿程壓力與流速"),
             self.writers.profile_png(combo.suction, folder / "suction_profile.png", "吸氣管沿程壓力與流速"),
         ]

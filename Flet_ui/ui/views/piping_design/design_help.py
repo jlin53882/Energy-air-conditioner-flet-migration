@@ -2,7 +2,8 @@
 
 import flet as ft
 
-from application.engineering.piping_design.auto_liquid import selection_reasons, sizing_facts, sizing_status
+from application.engineering.piping_design.auto_liquid import selection_reasons, sizing_facts, sizing_limit, sizing_status
+from application.engineering.piping_design.presentation import line_name
 
 from .kit import card, hint, tag, txt
 from .spec import C
@@ -10,7 +11,10 @@ from .spec import C
 
 TERMS = {
     "選型與壓力": (
-        "自動選型按液管、吸氣管由小到大，取第一組達標的有效循環。最高 COP 只比較固定液管下可計算的吸氣管。",
+        "自動選型按細管（液管）、吸氣管由小到大，取第一組達標的有效循環。最高 COP 只比較固定細管下可計算的吸氣管。",
+        "室外機膨脹：冷房時膨脹閥在室外機，細管裡是閥後兩相冷媒，沒有過冷度。細管壓降最多占冷凝與蒸發壓差的 43%（R410A 為 48%），其餘留給膨脹閥；"
+        "這是參考原廠機型實際管徑的專案設定，不是標準規定。R410A 7 至 9.2 kW 各廠 2 分、3 分都有，以原廠說明書為準。兩相壓降採均相流估算，未經小管徑實驗驗證。",
+        "室內機膨脹：細管裡是過冷液，以下液管過冷度規則只適用這種配置。",
         "ΔP = 入口壓力 − 出口壓力。總壓差含直管、彎頭及高差，靜壓為負表示壓力回升。abs 表示絕對壓力。",
         "摩擦等效 ΔTsat = T0 − Tsat(P0 − 直管及彎頭損失)。液管用冷凝端，吸氣管用蒸發端。排除高差，與實際降溫不同。",
         "摩擦等效超過 1 K 只提醒。吸氣管超過 1.5 K 才淘汰，這是專案設定，不是標準規定。液管最低 SC 不高於 0.5 K 才淘汰，低於 2 K 提醒。總壓差超過 100 kPa 另作提醒。",
@@ -45,9 +49,10 @@ def glossary():
 
 def sizing_card(session, combo, fmt):
     rows = []
-    for name, line, limit in (("液管", combo.liquid, session.result.liquid_reference_pa),
-                              ("吸氣管", combo.suction, session.result.suction_limit_pa)):
-        rows.append(ft.Row([txt(name, 13, C.ink), tag(*sizing_status(session, line, limit)),
+    for line in (combo.liquid, combo.suction):
+        _used, limit = sizing_limit(line, session.result)
+        rows.append(ft.Row([txt(line_name(line), 13, C.ink), tag(*sizing_status(session, line, limit)),
                             *[hint(v, C.ink2) for v in sizing_facts(line, limit, fmt)[:2]]], wrap=True, spacing=12))
     return card("目前管徑的設計檢查", *rows, *[hint(note) for note in selection_reasons(session, fmt)],
-                sub="摩擦不計高差。手動選擇將於下次計算重設。" if session.selection_is_manual else "摩擦不計高差。")
+                sub=("吸氣管摩擦不計高差，細管看總壓降。" if combo.liquid.two_phase else "摩擦不計高差。")
+                + ("手動選擇將於下次計算重設。" if session.selection_is_manual else ""))

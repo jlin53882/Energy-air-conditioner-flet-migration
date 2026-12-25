@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 
-from .geometry import HORIZONTAL, VERTICAL
+from .geometry import DROP, HORIZONTAL, RISER, VERTICAL
 from .inputs import StudyConditions
 from .results import (
     LineSolution, OilReturnAssessment, ProfileSample, SectionVelocity, ThresholdAssessment,
@@ -43,6 +43,8 @@ def assess_oil_return(solution: LineSolution, conditions: StudyConditions) -> Oi
 回傳：
     OilReturnAssessment。"""
     area = math.pi * solution.tube.inner_diameter_m**2 / 4.0
+    if conditions.route:
+        return _assess_route(solution, conditions, area)
     vertical = [s for s in solution.profile if s.section == VERTICAL]
     horizontal = [s for s in solution.profile if s.section == HORIZONTAL]
     riser = conditions.vertical_length_m > 0 and conditions.net_height_m < 0
@@ -54,12 +56,36 @@ def assess_oil_return(solution: LineSolution, conditions: StudyConditions) -> Oi
         )
         reason = "不適用：無吸氣上升段" if conditions.vertical_length_m <= 0 else "不適用：吸氣管垂直段為下降"
         return OilReturnAssessment(False, reason, 0.0, None, (), horizontal_velocity, descending)
-    thresholds: list[ThresholdAssessment] = []
-    for v_min in conditions.oil_thresholds_m_s:
-        minimum_flow = max(s.density_kg_m3 * area * v_min for s in vertical)
-        ratio = minimum_flow / solution.mass_flow_kg_s
-        thresholds.append(ThresholdAssessment(v_min, ratio <= 1.0, minimum_flow, ratio))
     return OilReturnAssessment(
         True, "適用：吸氣管有上升段", conditions.vertical_length_m, min(s.velocity_m_s for s in vertical),
-        tuple(thresholds), horizontal_velocity, None,
+        _thresholds(vertical, solution, conditions, area), horizontal_velocity, None,
     )
+
+
+def _thresholds(rising: list[ProfileSample], solution: LineSolution, conditions: StudyConditions,
+                area: float) -> tuple[ThresholdAssessment, ...]:
+    densest = max(s.density_kg_m3 for s in rising)
+    return tuple(ThresholdAssessment(v_min, densest * area * v_min / solution.mass_flow_kg_s <= 1.0, densest * area * v_min,
+                                     densest * area * v_min / solution.mass_flow_kg_s)
+                 for v_min in conditions.oil_thresholds_m_s)
+
+
+def _assess_route(solution: LineSolution, conditions: StudyConditions, area: float) -> OilReturnAssessment:
+    """多段路徑：只要吸氣管有任一上升段就要檢查，即使淨高差是下降。"""
+    lengths = {section: sum(v.length_m for v in solution.section_velocities if v.section == section)
+               for section in (HORIZONTAL, RISER, DROP)}
+    profile = solution.profile
+
+    def samples(section: str) -> list[ProfileSample]:
+        # 小段的取樣點在出口；連同該段入口（前一點）一起看，入口密度最大、流速最低
+        return [s for i, s in enumerate(profile)
+                if s.section == section or (i + 1 < len(profile) and profile[i + 1].section == section)]
+
+    horizontal = _section_velocity(samples(HORIZONTAL), HORIZONTAL, lengths[HORIZONTAL])
+    falling = _section_velocity(samples(DROP), DROP, lengths[DROP])
+    if not lengths[RISER]:
+        reason = "不適用：吸氣管垂直段為下降" if lengths[DROP] else "不適用：無吸氣上升段"
+        return OilReturnAssessment(False, reason, 0.0, None, (), horizontal, falling)
+    rising = samples(RISER)
+    return OilReturnAssessment(True, "適用：吸氣管有上升段", lengths[RISER], min(s.velocity_m_s for s in rising),
+                               _thresholds(rising, solution, conditions, area), horizontal, falling)

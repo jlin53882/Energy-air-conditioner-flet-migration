@@ -214,7 +214,7 @@ class ManualTab(PipingTab):
 
     def _lock_bar(self) -> ft.Control:
         sel = guide.LOCKED_SELECTION
-        text = (f"L 15 m（水平 10 m＋垂直 5 m）　室內機在上　液管 {compact_size(size_label(sel.liquid_size_id))}　"
+        text = (f"L 15 m（水平 10 m＋垂直 5 m）　室內機在上　室內機膨脹　液管 {compact_size(size_label(sel.liquid_size_id))}　"
                 f"吸氣管 {compact_size(size_label(sel.suction_size_id))}　Q<sub>e</sub> = 5 kW・T<sub>e</sub> = 7 °C・T<sub>c</sub> = 45 °C・"
                 "SH<sub>8</sub> = SC<sub>4</sub> = 5 K")
         return box(ft.Row([tag("鎖定案例", "pr"), rich(text, ds.TABLE, C.ink),
