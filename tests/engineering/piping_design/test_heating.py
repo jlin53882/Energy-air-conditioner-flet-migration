@@ -170,6 +170,20 @@ def test_discharge_search_skips_a_condensing_band(view):
         assert line.outlet_pressure_pa == pytest.approx(boundary.condensing_pressure_pa, rel=1e-8)
 
 
+@pytest.mark.parametrize(("fluid", "duty", "efficiency", "pipe", "pressure"), [
+    ("R410A", HeatingDuty(16000, 275.15, 303.15, 5, 8), 0.8, (30, 5, IndoorPosition.ABOVE), 2_672_846),
+    ("R1234yf", HeatingDuty(16300, 268.15, 338.15, 1, 12), 1.0, (15, 15, IndoorPosition.BELOW), 2_518_513),
+])
+def test_discharge_search_keeps_going_past_unusable_pressures(view, fluid, duty, efficiency, pipe, pressure):
+    """長管在低壓試算時會先降到物性範圍外；大高差的下降管則靠焓增維持單相。兩者都還有更高壓的解。"""
+    length, vertical, position = pipe
+    conditions = StudyConditions(fluid=fluid, metering=Metering.OUTDOOR, isentropic_efficiency=efficiency, segments=20, heating=duty,
+                                 total_length_m=length, vertical_length_m=vertical, indoor_position=position)
+    model = FluidModel(view.session.provider, fluid, conditions.reference_state)
+    line = heating.solve_hot_gas(model, "acr_3_8", conditions, duty, heating.solve_heating_boundary(model, conditions, duty))
+    assert isinstance(line, LineSolution) and line.inlet_pressure_pa == pytest.approx(pressure, rel=1e-5)
+
+
 def test_missing_viscosity_is_reported_as_such(view):
     event = _hot_gas(view.session.provider, "R114", "acr_1_2", superheat_k=15)[3]
     assert event.code == FailureCode.PROPERTY_OUT_OF_RANGE and "無法查詢管內物性" in event.message

@@ -22,6 +22,7 @@ from .common import (
     GRAVITY, HEATING_LIQUID_ROLE, HOT_GAS_ROLE, DataMissing, FailureCode, PipingDesignInputError,
 )
 from .cycle import CycleAssemblyError
+from .geometry import build_subsegments
 from .inputs import HeatingDuty, StudyConditions
 from .marching import march_line
 from .properties import FluidModel
@@ -168,11 +169,14 @@ def _golden_peak(function: Callable[[float], float], low: float, high: float) ->
 class DryRange:
     """排氣壓力的可行區間：整條粗管都能維持單相熱氣的 P₂ 範圍，與管徑無關。
 
-    管內比焓幾乎不變，壓力由 P₂ 降到 P_c，因此單相的條件是 h₂(P₂) 不低於這段壓力內最高的飽和氣焓。
+    入口要單相；之後比焓只隨高差略變，壓力由 P₂ 降到 P_c，所以 h₂ 加上沿途最大下降量帶來的焓增，
+    不得低於這段壓力內最高的飽和氣焓。這是必要條件，邊緣是否真的可行由實際推進判定。
     可行範圍隨冷媒而異，可能只有一小段、只在高壓側，或分成幾段，所以先掃描再逐段求解。"""
 
-    def __init__(self, model: FluidModel, boundary: HeatingBoundary, efficiency: float) -> None:
-        self.model, self.boundary, self.efficiency = model, boundary, efficiency
+    def __init__(self, model: FluidModel, boundary: HeatingBoundary, conditions: StudyConditions) -> None:
+        self.model, self.boundary, self.efficiency = model, boundary, conditions.isentropic_efficiency
+        parts = build_subsegments(HOT_GAS_ROLE, conditions)
+        self._gain = GRAVITY * max(0.0, parts[0].elevation_in_m - min(p.elevation_out_m for p in parts))
         self._intervals: tuple[tuple[float, float, bool], ...] | None = None
         self._dew_peak_pa: float | None = None
 
@@ -197,8 +201,8 @@ class DryRange:
         """單相裕度（J/kg）；超出物性範圍時為 NaN。"""
         try:
             h2 = float(_discharge(self.model, self.boundary, self.efficiency, pressure)["H"])
-            self._dew(pressure)
-            return h2 - self._highest_dew(self.boundary.condensing_pressure_pa, pressure)
+            return min(h2 - self._dew(pressure),
+                       h2 + self._gain - self._highest_dew(self.boundary.condensing_pressure_pa, pressure))
         except (StateQueryError, RuntimeError, ValueError):
             return math.nan
 
@@ -284,7 +288,7 @@ def solve_hot_gas(model: FluidModel, size_id: str, conditions: StudyConditions, 
         previous = (pressure, gap)
         pressure -= gap / slope
 
-    dry = dry or DryRange(model, boundary, conditions.isentropic_efficiency)
+    dry = dry or DryRange(model, boundary, conditions)
     failure: LineEvent | None = None
     for low, high, wet_above in dry.intervals():
         found = _bracketed(march, dry, low, high, target)
@@ -320,8 +324,11 @@ def _bracketed(march: Callable[[float], LineSolution | LineEvent], dry: DryRange
             return line.outlet_pressure_pa - target, line
         if line.code == FailureCode.NONPOSITIVE_PRESSURE:
             return -target, line
-        if line.code != FailureCode.SUCTION_NOT_VAPOR:
-            failure = failure or line
+        if line.code == FailureCode.SUCTION_NOT_VAPOR:
+            return None, line
+        if line.position_m > 0:
+            return -target, line  # 壓力在途中降到物性範圍以下，也是排氣壓力不夠
+        failure = failure or line
         return None, line
 
     a, gap_a, short = low, None, False
@@ -329,14 +336,12 @@ def _bracketed(march: Callable[[float], LineSolution | LineEvent], dry: DryRange
     for k in range(count + 1):
         b = high if k == count else low * (high / low) ** (k / count)
         gap_b, line = gap_at(b)
-        if failure is not None:
-            return failure
         if gap_b is not None and gap_b >= 0:
             break
         short = short or gap_b is not None
         a, gap_a = b, gap_b
     else:
-        return None if short else line
+        return None if short else failure or line
     for count in range(MAX_ITERATIONS):
         if gap_b <= PRESSURE_TOLERANCE * target and isinstance(line, LineSolution):
             return line
@@ -433,7 +438,7 @@ def solve_heating(model: FluidModel, conditions: StudyConditions,
         baseline = assemble(model, conditions, duty, flat, boundary.condensing_pressure_pa, boundary.condensing_pressure_pa)
     except CycleAssemblyError as error:
         raise PipingDesignInputError(f"暖房工況無法形成有效循環：{error}") from error
-    dry = DryRange(model, boundary, conditions.isentropic_efficiency)
+    dry = DryRange(model, boundary, conditions)
     gas_lines = {sid: solve_hot_gas(model, sid, conditions, duty, boundary, should_cancel, dry) for sid in SIZE_IDS}
     combinations = {
         (liquid_id, gas_id): _combine(model, conditions, duty, boundary, baseline, CombinationKey(liquid_id, gas_id),
