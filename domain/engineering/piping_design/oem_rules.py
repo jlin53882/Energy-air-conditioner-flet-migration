@@ -80,7 +80,7 @@ def _panasonic(series: str, page: str, url: str, small, large) -> list[OemRule]:
 
 
 _SMALL = (("22", "23"), ("28", "23"), ("36", "23"), ("40", "24"), ("50", "24"))
-_FUJITSU = {"source": "空調機 室外機組 安裝說明書 9377863607-02", "page": "PDF 5–6",
+_FUJITSU = {"source": "空調機 室外機組 安裝說明書 9377863607-02", "page": "PDF 2、5–6",
             "url": "https://www.fujitsu-general.com/shared/tw/pdf-fctw-support-inst-aocg022-028-036-040-050-063-071cmtc-01.pdf"}
 _SAMPO = {"source": "聲寶變頻分離式冷暖氣機 使用說明書", "page": "PDF 20（印刷 19）",
           "url": "https://www.sampo.com.tw/upload/manual/47_635427696217428750.pdf"}
@@ -107,8 +107,8 @@ OEM_RULES: tuple[OemRule, ...] = (
     *_panasonic("PX", "PDF 42、45", "2386/0_H_25901.pdf", _SMALL,
                 (((("63", "24"), ("71", "25")), 12), ((("80", "25"), ("90", "25")), 20), ((("110", "35"),), 25))),
     *_group("富士通", "AOCG{}CMTC", (("022", "23"), ("028", "23"), ("036", "23"), ("040", "23"), ("050", "24"), ("063", "24")),
-            None, 20, 15, 15, 20, **_FUJITSU),
-    *_group("富士通", "AOCG{}CMTC", (("071", "24"),), None, 30, 25, 15, 20, **_FUJITSU),
+            "R32", 20, 15, 15, 20, **_FUJITSU),
+    *_group("富士通", "AOCG{}CMTC", (("071", "24"),), "R32", 30, 25, 15, 20, **_FUJITSU),
     *_group("聲寶", "AU-T{}D", (("20", "23"), ("25", "23"), ("32", "23"), ("36", "24"), ("45", "24"), ("56", "25"),
                                 ("63", "25"), ("71", "35")), "R410A", 15, 5, 10, 15, **_SAMPO),
 )

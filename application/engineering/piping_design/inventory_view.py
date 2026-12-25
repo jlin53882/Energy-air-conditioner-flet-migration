@@ -30,6 +30,8 @@ VOLUME_FIELDS = (("outdoor", "室外熱交換器"), ("indoor", "室內熱交換�
 CUSTOM_FIELDS = (("max_length_m", "最長管長", "m"), ("max_height_m", "最大高差", "m"), ("min_length_m", "最短管長", "m"),
                  ("chargeless_m", "免追加長度", "m"), ("extra_g_per_m", "每公尺追加量", "g/m"))
 CUSTOM_KEY = CUSTOM_BRAND
+MAX_NUMBER = 100_000
+"""單格輸入上限；遠大於任何實機，只為避免乘積溢位成無限大。"""
 BRANDS = (*dict.fromkeys(rule.brand for rule in OEM_RULES), CUSTOM_BRAND)
 _VOLUME_KEYS = frozenset(key for key, _name in VOLUME_FIELDS)
 _CUSTOM_KEYS = frozenset(key for key, _name, _unit in CUSTOM_FIELDS)
@@ -68,12 +70,16 @@ class ChargeInputs:
         for values, keys in ((custom, _CUSTOM_KEYS), (volumes, _VOLUME_KEYS)):
             if not isinstance(values, Mapping) or not set(values) <= keys or not all(isinstance(v, str) for v in values.values()):
                 raise ValueError("冷媒存量輸入格式不符")
-        return cls(rule, dict(custom), dict(volumes))
+        loaded = cls(rule, dict(custom), dict(volumes))
+        if errors := loaded.errors():
+            raise ValueError("冷媒存量數值無效：" + "、".join(errors))
+        return loaded
 
     def errors(self) -> dict[str, str]:
-        """逐欄錯誤；空白不是錯誤。"""
+        """逐欄錯誤；空白不是錯誤。選內建型號時，隱藏的自行輸入欄不檢查。"""
         out = {}
-        for key, text in (*self.custom.items(), *self.volumes_l.items()):
+        custom = self.custom if self.rule_key == CUSTOM_KEY else {}
+        for key, text in (*custom.items(), *self.volumes_l.items()):
             try:
                 _number(text)
             except ValueError as error:
@@ -90,6 +96,8 @@ def _number(text: str | None) -> float | None:
         value = math.nan
     if not math.isfinite(value) or value < 0:
         raise ValueError("請輸入 0 以上的數值")
+    if value > MAX_NUMBER:
+        raise ValueError(f"數值過大，上限 {MAX_NUMBER}")
     return value
 
 

@@ -9,16 +9,20 @@ import pytest
 
 from application.engineering.piping_design import cases, heating_view
 from application.engineering.piping_design import inventory_view as iv
-from application.engineering.piping_design.presentation import Fmt, UnitSystem
+from application.engineering.piping_design.auto_liquid import auto_liquid_notice
+from application.engineering.piping_design.presentation import Fmt, UnitSystem, failure_message
 from application.engineering.piping_design.services import ExportBlockedError
 from application.engineering.piping_design.session import Freshness, PipingDesignSession, choose_pipes, fingerprint
 from domain.engineering.piping_design import heating, oem_rules, pipe_inventory
 from domain.engineering.piping_design.catalog import SIZE_IDS, resolve_size
-from domain.engineering.piping_design.common import HEATING_LIQUID_ROLE, HOT_GAS_ROLE, IndoorPosition, Metering, PipingDesignInputError
+from domain.engineering.piping_design.common import (
+    HEATING_LIQUID_ROLE, HOT_GAS_ROLE, FailureCode, IndoorPosition, Metering, PipingDesignInputError,
+)
 from domain.engineering.piping_design.inputs import HeatingDuty, PipeSelection, RouteSegment, StudyConditions, with_route
 from domain.engineering.piping_design.marching import march_line
 from domain.engineering.piping_design.properties import FluidModel
 from domain.engineering.piping_design.results import InvalidCombination, LineSolution
+from domain.engineering.piping_design.study import solve_study
 from Flet_ui.engineering.piping_design_composition import build_piping_design
 from Flet_ui.ui.calculation_runner import run_work
 from Flet_ui.ui.views.piping_design import PipingDesignView
@@ -126,6 +130,47 @@ def test_impossible_hot_gas_line_reports_the_reason(model):
     assert not isinstance(event, LineSolution) and event.role == HOT_GAS_ROLE and "熱氣管壓降過大" in event.message
 
 
+def _hot_gas(provider, fluid, size, segments=20, **duty):
+    conditions = StudyConditions(fluid=fluid, metering=Metering.OUTDOOR, heating=HeatingDuty(**duty), segments=segments)
+    model = FluidModel(provider, fluid, conditions.reference_state)
+    boundary = heating.solve_heating_boundary(model, conditions, conditions.heating)
+    return model, conditions, boundary, heating.solve_hot_gas(model, size, conditions, conditions.heating, boundary)
+
+
+def test_discharge_search_agrees_with_an_independent_scan(view):
+    """R600a 排氣壓力太高時一出壓縮機就凝結：可行範圍很窄，求解器說無解前要真的沒有解。"""
+    for capacity in (4700, 6500):
+        conditions = StudyConditions(fluid="R600a", metering=Metering.OUTDOOR, heating=HeatingDuty(capacity_w=capacity), segments=20)
+        model = FluidModel(view.session.provider, "R600a", conditions.reference_state)
+        boundary = heating.solve_heating_boundary(model, conditions, conditions.heating)
+        target, gaps = boundary.condensing_pressure_pa, []
+        for step in range(40):
+            pressure = target * (0.99 + step * 0.008)
+            h2 = float(heating._discharge(model, boundary, 1.0, pressure)["H"])
+            line = march_line(model, HOT_GAS_ROLE, resolve_size("acr_1_2"), conditions,
+                              heating._mass_flow(boundary, conditions.heating, h2), pressure, h2)
+            if isinstance(line, LineSolution):
+                gaps.append(line.outlet_pressure_pa - target)
+        found = isinstance(heating.solve_hot_gas(model, "acr_1_2", conditions, conditions.heating, boundary), LineSolution)
+        crosses = bool(gaps) and min(gaps) <= 0 <= max(gaps)
+        assert found or not crosses, capacity
+        if capacity == 4700:
+            assert found
+
+
+def test_condensing_discharge_is_not_reported_as_pressure_drop(view):
+    event = _hot_gas(view.session.provider, "R600a", "acr_3_4", superheat_k=0)[3]
+    assert event.code == FailureCode.SUCTION_NOT_VAPOR and "凝結" in event.message
+    assert "熱氣開始凝結" in failure_message(event, FMT) and "吸氣管" not in failure_message(event, FMT)
+
+
+def test_heating_without_outdoor_heat_absorption_is_rejected(view):
+    conditions = StudyConditions(fluid="R1234yf", metering=Metering.OUTDOOR, isentropic_efficiency=0.6, segments=20,
+                                 heating=HeatingDuty(2500, 230, 366, 5, 1))
+    with pytest.raises(PipingDesignInputError, match="沒有吸熱"):
+        heating.solve_heating(FluidModel(view.session.provider, "R1234yf", conditions.reference_state), conditions)
+
+
 def test_heating_needs_the_valve_outdoors_and_valid_numbers():
     with pytest.raises(PipingDesignInputError, match="室外機"):
         StudyConditions(heating=HeatingDuty(), metering=Metering.INDOOR).validate()
@@ -176,6 +221,18 @@ def test_two_phase_range_is_ordered_and_missing_lines_are_unknown(result):
     assert iv.pipe_rows(broken, *PAIR, FMT) == [["冷房", "未知", "未知", "未知"], ["暖房", "未知", "未知", "未知"]]
 
 
+def test_slip_sampling_keeps_a_concentrated_loss(view):
+    """短段大 ΣK：抽樣積分與逐點積分相同。"""
+    conditions = with_route(StudyConditions(metering=Metering.OUTDOOR, segments=50),
+                            (RouteSegment(0.1, 0, 0, 250), RouteSegment(14.9, 0, 0, 0)))
+    model = FluidModel(view.session.provider, "R32", conditions.reference_state)
+    line = solve_study(view.session.provider, conditions).liquid_lines["acr_1_4"]
+    slip = [pipe_inventory.zivi_density(s.quality, sat.rho_liquid_kg_m3, sat.rho_vapor_kg_m3)
+            for s in line.profile for sat in [model.saturation(s.pressure_pa)]]
+    full = pipe_inventory._integrate(line.profile, slip, math.pi / 4 * line.tube.inner_diameter_m**2)
+    assert pipe_inventory.line_inventory(model, line).high_kg == pytest.approx(full, rel=1e-3)
+
+
 def test_blank_component_is_unknown_and_zero_is_zero(result):
     assert iv.component_results(iv.ChargeInputs(), result) == {}
     partial = iv.component_results(iv.ChargeInputs(volumes_l={"outdoor": "1.5", "receiver": "0"}), result)
@@ -213,6 +270,7 @@ def test_limits_are_checked_before_any_amount():
         found = _assess(rule, **change)
         assert found.violations and found.extra_charge_g is None
     assert _assess(oem_rules.rule_by_key("聲寶|AU-T20D")).violations  # 原廠是 R410A
+    assert _assess(oem_rules.rule_by_key("富士通|AOCG050CMTC"), fluid="R410A").extra_charge_g is None  # 原廠是 R32
     tight = replace(rule, max_height_outdoor_above_m=10)
     assert _assess(tight, net_height_m=-12).violations and not _assess(tight, net_height_m=12).violations
     assert _assess(rule, net_height_m=-10).notes and not _assess(rule, net_height_m=10).notes  # 存油彎只在室內機較低時
@@ -237,6 +295,9 @@ def test_custom_rule_uses_typed_text(result):
         with pytest.raises(ValueError):
             iv.oem_report(wrong, result, *PAIR, FMT)
     assert "chargeless_m" not in inputs.with_value("custom", "chargeless_m", " ").custom
+    assert "extra_g_per_m" in inputs.with_value("custom", "extra_g_per_m", "1e308").errors()  # 乘積溢位會讓匯出中斷
+    hidden = replace(inputs.with_value("custom", "chargeless_m", "abc"), rule_key="Panasonic|CU-LJ50 機種")
+    assert not hidden.errors() and iv.oem_report(hidden, result, *PAIR, FMT).assessment.extra_charge_g == pytest.approx(84)
 
 
 # ----- 案例與匯出 -----
@@ -251,10 +312,12 @@ def test_case_keeps_heating_and_inventory_inputs(view, result):
     summary = store.load("pipedesign_warm", fresh)
     assert fresh.conditions == session.conditions and fresh.charge.volumes_l == {"outdoor": "1.5"} and summary["heating_cop"] > 1
     document = cases.snapshot(session, "x")
-    for bad in ({"rule": "不存在"}, {"volumes_l": {"outdoor": 1}}, {"volumes_l": {"x": "1"}}, []):
+    for bad in ({"rule": "不存在"}, {"volumes_l": {"outdoor": 1}}, {"volumes_l": {"x": "1"}}, [],
+                {"volumes_l": {"receiver": "-1"}}, {"volumes_l": {"receiver": "nan"}}):
         store.store.write("pipedesign_bad", {**document, "charge": bad})
         with pytest.raises(cases.CaseFormatError):
             store.load("pipedesign_bad", fresh)
+        assert fresh.conditions == session.conditions
     assert fresh.charge.volumes_l == {"outdoor": "1.5"}
     session.charge = iv.ChargeInputs(volumes_l={"outdoor": "x"})
     with pytest.raises(cases.CaseFormatError, match="冷媒存量"):
@@ -316,6 +379,7 @@ def test_heating_form_reports_errors_and_converts_units(view, result):
     form.convert(UnitSystem.SI, UnitSystem.IP)
     assert float(form.values["capacity"]) == pytest.approx(24567, abs=2) and float(form.values["te"]) == pytest.approx(35.6)
     form.convert(UnitSystem.IP, UnitSystem.SI)
+    assert form.values["capacity"] == "7.2" and form.parse()[0].capacity_w == pytest.approx(7200, rel=1e-12)
     form._set("te", "60")
     assert tab.apply() is False and "te" in form.errors and view.session.conditions == before
     tab.discard()
@@ -342,4 +406,43 @@ def test_typing_in_the_inventory_tab_updates_results_in_place(view, result):
     view.session.selection = PipeSelection(*PAIR)
     tab._pick_rule("Panasonic|CU-LJ50 機種")
     assert "原廠追加量 84 g" in texts(tab.oem)
+    tab._pick_brand(iv.CUSTOM_KEY)
+    assert "最長管長" in texts(view.body) and tab.notes.keys() >= {"max_length_m"}
+    view.session.charge = iv.ChargeInputs()  # 等同載入沒有存量欄位的舊案例
+    view.refresh()
+    assert "max_length_m" not in tab.notes
     assert view.session.freshness == Freshness.FRESH
+
+
+def test_cooling_view_warns_when_the_pair_fails_in_heating(view, result):
+    combos = dict(result.heating.combinations)
+    weak = combos[PAIR]
+    combos[PAIR] = replace(weak, liquid=replace(weak.liquid, min_margin_k=0.4))
+    view.session.selection, original = PipeSelection(*PAIR), view.session.result
+    view.session.result = replace(result, heating=replace(result.heating, combinations=combos))
+    try:
+        view.select("pipe")
+        assert "暖房不合格" in texts(view._tab("pipe")._side_card())
+        assert "暖房不合格" in auto_liquid_notice(view.session, FMT)[1]
+    finally:
+        view.session.result = original
+    view.refresh()
+    assert "暖房不合格" not in texts(view.body)
+
+
+def test_heating_view_shows_the_heating_duty(view, result):
+    view.ctx.mode = "heating"
+    view.select("cycle")
+    assert "熱氣管" in texts(view.status_line) and "Q\nh\n：\n6\n kW" in texts(view.body)
+    view.ctx.mode = "cooling"
+    view.refresh()
+    assert "吸氣管" in texts(view.status_line)
+
+
+def test_export_marks_only_the_exported_result_as_done(view, result):
+    view.select("case")
+    tab = view._tab("case")
+    tab._export()
+    assert tab._matches()
+    view.session.charge = iv.ChargeInputs(volumes_l={"outdoor": "2"})
+    assert not tab._matches()

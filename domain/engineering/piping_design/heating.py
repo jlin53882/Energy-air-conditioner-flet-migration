@@ -159,20 +159,23 @@ def solve_hot_gas(model: FluidModel, size_id: str, conditions: StudyConditions, 
         return tube
     target = boundary.condensing_pressure_pa
     pressure, previous = target, None
-    low = high = failure = None
+    low = high = None
+    ceiling: LineEvent | None = None  # 上界是哪一種失敗；None 表示上界是一次有效試算
     for _ in range(MAX_ITERATIONS):
+        following = None
         try:
             h2 = float(_discharge(model, boundary, conditions.isentropic_efficiency, pressure)["H"])
             line = march_line(model, HOT_GAS_ROLE, tube, conditions, _mass_flow(boundary, duty, h2), pressure, h2, should_cancel)
+        except CycleAssemblyError as error:
+            return SolverFailure(HOT_GAS_ROLE, tube, error.code, 0.0, pressure, None, None, str(error))
         except (StateQueryError, RuntimeError, ValueError) as error:
             line = SolverFailure(HOT_GAS_ROLE, tube, FailureCode.PROPERTY_OUT_OF_RANGE, 0.0, pressure, None, None, str(error))
         if isinstance(line, LineEvent):
-            failure = line
-            if line.code == FailureCode.PROPERTY_OUT_OF_RANGE and line.position_m <= 0:
-                high = pressure  # 排氣壓力已超出物性範圍
+            wet = line.code == FailureCode.SUCTION_NOT_VAPOR
+            if line.position_m <= 0 or (wet and previous is not None):
+                high, ceiling = pressure, line  # 排氣一出口就凝結或超出物性範圍：壓力再高也沒有用
             else:
                 low = pressure  # 壓力在途中用完：排氣壓力還不夠
-            following = None
         else:
             gap = line.outlet_pressure_pa - target
             if abs(gap) <= PRESSURE_TOLERANCE * target:
@@ -180,7 +183,7 @@ def solve_hot_gas(model: FluidModel, size_id: str, conditions: StudyConditions, 
             if gap < 0:
                 low = pressure
             else:
-                high = pressure
+                high, ceiling = pressure, None
             slope = 1.0 if previous is None else (gap - previous[1]) / (pressure - previous[0])
             previous = (pressure, gap)
             following = pressure - gap / slope if slope > 0 else None
@@ -192,8 +195,11 @@ def solve_hot_gas(model: FluidModel, size_id: str, conditions: StudyConditions, 
         elif following is None:
             following = pressure * RAISE_FACTOR if high is None else pressure / RAISE_FACTOR
         pressure = following
-    position = failure.position_m if failure is not None else 0.0
-    return SolverFailure(HOT_GAS_ROLE, tube, FailureCode.PROPERTY_OUT_OF_RANGE, position, pressure, None, None,
+    if ceiling is None:
+        return SolverFailure(HOT_GAS_ROLE, tube, FailureCode.NUMERICAL_FAILURE, 0.0, pressure, None, None, "排氣壓力的試算沒有收斂。")
+    if ceiling.code == FailureCode.SUCTION_NOT_VAPOR:
+        return replace(ceiling, message="維持此暖房能力所需的排氣壓力下，壓縮機出口的冷媒已開始凝結，不是單相熱氣。")
+    return SolverFailure(HOT_GAS_ROLE, tube, ceiling.code, 0.0, pressure, None, None,
                          "熱氣管壓降過大：要維持此暖房能力，排氣壓力須超出此冷媒可計算的範圍。")
 
 
@@ -219,6 +225,8 @@ def assemble(model: FluidModel, conditions: StudyConditions, duty: HeatingDuty, 
         raise CycleAssemblyError(FailureCode.PROPERTY_OUT_OF_RANGE, f"無法完成暖房循環物性：{error}") from error
     if h2 <= h1:
         raise CycleAssemblyError(FailureCode.NUMERICAL_FAILURE, "壓縮功不為正，暖房循環無效。")
+    if h1 <= h5:
+        raise CycleAssemblyError(FailureCode.NUMERICAL_FAILURE, "室外機沒有吸熱（節流前比焓不低於壓縮機入口），暖房循環無效。")
     flow = _mass_flow(boundary, duty, h2)
     heating, power, absorbed = flow * (h2 - lift - h4), flow * (h2 - h1), flow * (h1 - h5)
     states = {

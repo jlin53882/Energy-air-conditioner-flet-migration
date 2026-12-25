@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass
 
 from domain.engineering.charge import InventoryItem, InventoryResult, compute_inventory
@@ -42,6 +43,20 @@ def _integrate(profile: tuple[ProfileSample, ...], densities: list[float], area:
                             for a, b, x, y in zip(profile, profile[1:], densities, densities[1:], strict=False))
 
 
+def _slip_samples(profile: tuple[ProfileSample, ...]) -> tuple[ProfileSample, ...]:
+    """取樣點：沿長度與沿壓降各等分一次，局部大損失（短段大 ΣK）前後都會取到。"""
+    distance = [s.position_m - profile[0].position_m for s in profile]
+    drop = [0.0]
+    for a, b in zip(profile, profile[1:], strict=False):
+        drop.append(drop[-1] + abs(b.pressure_pa - a.pressure_pa))
+    chosen = {0, len(profile) - 1}
+    for scale in (distance, drop):
+        for k in range(1, SLIP_INTERVALS):
+            index = bisect_left(scale, scale[-1] * k / SLIP_INTERVALS)
+            chosen |= {max(index - 1, 0), index}
+    return tuple(profile[i] for i in sorted(chosen))
+
+
 def line_inventory(model: FluidModel, line: LineSolution) -> LineInventory:
     """沿程積分一條有效管路的存量。
 
@@ -55,8 +70,7 @@ def line_inventory(model: FluidModel, line: LineSolution) -> LineInventory:
     low = _integrate(line.profile, [s.density_kg_m3 for s in line.profile], area)
     high = low
     if line.two_phase:
-        last = len(line.profile) - 1
-        points = tuple(line.profile[i] for i in sorted({round(last * k / SLIP_INTERVALS) for k in range(SLIP_INTERVALS + 1)}))
+        points = _slip_samples(line.profile)
         slip = []
         for sample in points:
             sat = model.saturation(sample.pressure_pa)

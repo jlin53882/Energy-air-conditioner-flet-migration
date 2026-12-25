@@ -28,6 +28,7 @@ class InventoryTab(PipingTab):
     def __init__(self, ctx) -> None:
         super().__init__(ctx)
         self.brand = ""
+        self.seen = ctx.session.charge
         self.oem, self.components = ft.Container(), ft.Container()
         self.notes: dict[str, ft.Text] = {}
 
@@ -35,7 +36,7 @@ class InventoryTab(PipingTab):
     def _set(self, group: str, key: str, text: str) -> None:
         """改一格：只更新錯誤字樣與兩塊結果。重建整頁會讓輸入格失去游標。"""
         session = self.ctx.session
-        session.charge = session.charge.with_value(group, key, text)
+        self.seen = session.charge = session.charge.with_value(group, key, text)
         self._fill()
         for control in (*self.notes.values(), self.oem, self.components):
             safe_update(control)
@@ -47,7 +48,7 @@ class InventoryTab(PipingTab):
 
     def _pick_rule(self, key: str) -> None:
         charge = self.ctx.session.charge
-        self.ctx.session.charge = ChargeInputs(key, charge.custom, charge.volumes_l)
+        self.seen = self.ctx.session.charge = ChargeInputs(key, charge.custom, charge.volumes_l)
         self.ctx.refresh()
 
     def _field(self, group: str, key: str, label: str, unit: str) -> ft.Control:
@@ -118,6 +119,8 @@ class InventoryTab(PipingTab):
         """建立內容。"""
         if self.ctx.session.result is None:
             return self.no_result()
+        if self.seen is not self.ctx.session.charge:  # 載入了別的案例：不沿用前一案例選到一半的品牌
+            self.brand, self.seen = "", self.ctx.session.charge
         self.notes = {}
         banner = self.stale_banner()
         cards = [self._pipe_card(), self._oem_card(), self._component_card()]

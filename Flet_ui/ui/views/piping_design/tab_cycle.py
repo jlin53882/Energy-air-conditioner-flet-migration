@@ -7,6 +7,7 @@ from dataclasses import replace
 import flet as ft
 
 from application.engineering.piping_design.auto_liquid import auto_liquid_notice
+from application.engineering.piping_design.heating_view import heating_summary
 from application.engineering.piping_design.plain import grouped
 from application.engineering.piping_design.input_form import (
     FIELDS, convert_value, geometry_preview, parse_form, slider_percent, to_form, unit_of, vertical_text_from_ratio,
@@ -291,16 +292,18 @@ class CycleTab(PipingTab):
         values = to_form(c, fmt.system)
         number = {spec.key: f"{grouped(values[spec.key])} {unit_of(spec, fmt.system)}" for spec in FIELDS}
 
-        items = [item("冷媒", fluid_label(c.fluid)), item("Q<sub>e</sub>", number["capacity"]),
-                 item("T<sub>e</sub>", number["te"]),
-                 item("T<sub>c</sub>", number["tc"]),
-                 item("SH<sub>8</sub>", number["sh"]), item("SC<sub>4</sub>", number["sc"]),
+        heating = self.ctx.heating_on
+        duty = number | {s.key: f"{grouped(t)} {unit_of(s, fmt.system)}" for s, t in heating_summary(c.heating, fmt.system)} if heating else number
+        names = ("Q<sub>h</sub>", "SH", "SC") if heating else ("Q<sub>e</sub>", "SH<sub>8</sub>", "SC<sub>4</sub>")
+
+        items = [item("冷媒", fluid_label(c.fluid)), item(names[0], duty["capacity"]), item("T<sub>e</sub>", duty["te"]),
+                 item("T<sub>c</sub>", duty["tc"]), item(names[1], duty["sh"]), item(names[2], duty["sc"]),
                  *([item("管路", route_text(c, fmt))] if c.route else [
                  item("管長", f"{number['length']}（水平 {fmt.length(c.total_length_m - c.vertical_length_m)}"
                               f"＋垂直 {number['vertical']}）"),
                  item("位置", f"{'室內機在上' if c.indoor_position == IndoorPosition.ABOVE else '室內機在下'}，Z = "
                               f"{'+' if c.indoor_position == IndoorPosition.ABOVE else '−'}{number['vertical']}")]),
-                 item("膨脹閥", metering_label(c)), item(thin_name(c), size(sel.liquid_size_id)), item("吸氣管", size(sel.suction_size_id))]
+                 item("膨脹閥", metering_label(c)), item(thin_name(c), size(sel.liquid_size_id)), item("熱氣管" if heating else "吸氣管", size(sel.suction_size_id))]
         return card("研究條件", ft.Row(items, wrap=True, spacing=22, run_spacing=6,
                                        vertical_alignment=ft.CrossAxisAlignment.CENTER),
                     sub="已計算的條件", right=button("編輯條件", self._open_editor))

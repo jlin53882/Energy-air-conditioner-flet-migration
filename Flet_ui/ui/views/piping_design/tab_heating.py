@@ -10,9 +10,9 @@ import flet as ft
 from application.engineering.piping_design import comparison
 from application.engineering.piping_design.chart_scene import PROFILE_COLORS, line_scene
 from application.engineering.piping_design.heating_view import (
-    HEATING_FIELDS, gas_rows, heating_form, heating_kpis, heating_notice, heating_state_rows, liquid_rows, parse_heating, shared_matrix,
+    HEATING_FIELDS, convert_heating, gas_rows, heating_form, heating_kpis, heating_notice, heating_state_rows, liquid_rows, parse_heating, shared_matrix, with_exact,
 )
-from application.engineering.piping_design.input_form import convert_value, unit_of
+from application.engineering.piping_design.input_form import unit_of
 from application.engineering.piping_design.presentation import line_name, size_label
 from application.engineering.piping_design.thermo_scene import thermo_scene
 from domain.engineering.piping_design.catalog import SIZE_IDS
@@ -52,6 +52,7 @@ class HeatingForm:
         self.base = duty or HeatingDuty()
         self.values = heating_form(self.base, ctx.fmt.system)
         self.dirty: set[str] = set()
+        self.exact: dict[str, float] = {}
         self.errors: dict[str, str] = {}
 
     @property
@@ -61,21 +62,21 @@ class HeatingForm:
 
     def convert(self, old, new) -> None:
         """切換顯示單位時換算草稿；無法解析的文字原樣保留。"""
-        fresh = heating_form(self.base, new)
-        self.values = {key: (convert_value(key, text, old, new) or text) if key in self.dirty else fresh[key]
-                       for key, text in self.values.items()}
+        texts, self.exact = convert_heating(self.values, self.exact, self.dirty, old, new)
+        self.values = {**heating_form(self.base, new), **texts}
 
     def parse(self) -> tuple[HeatingDuty | None, bool]:
         """草稿 → (暖房工況或 None, 是否有效)。"""
         self.errors = {}
         if not self.enabled:
             return None, True
-        duty, self.errors = parse_heating(self.values, self.tab.ctx.fmt.system, self.base, self.dirty)
+        duty, self.errors = parse_heating(self.values, self.tab.ctx.fmt.system, with_exact(self.base, self.exact), self.dirty - set(self.exact))
         return duty, not self.errors
 
     def _set(self, key: str, value: str) -> None:
         self.values[key] = value
         self.dirty.add(key)
+        self.exact.pop(key, None)
         self.errors.pop(key, None)
         self.tab._mark()
 

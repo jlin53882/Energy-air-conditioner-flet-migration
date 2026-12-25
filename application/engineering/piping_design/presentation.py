@@ -414,6 +414,10 @@ FAILURE_TEXT = {
 }
 
 
+HEATING_FAILURE_TEXT = {(HOT_GAS_ROLE, FailureCode.SUCTION_NOT_VAPOR): "熱氣開始凝結",
+                        (HEATING_LIQUID_ROLE, FailureCode.LIQUID_FLASH): "細管閃蒸（已進入兩相）"}
+
+
 def is_outdoor(conditions) -> bool:
     """膨脹閥是否在室外機（細管內為兩相流）。"""
     return conditions.metering == Metering.OUTDOOR
@@ -494,7 +498,8 @@ def failure_message(result, fmt: Fmt) -> str:
         return f"{result.reason}（缺少：{'、'.join(result.missing_fields)}；來源 {result.source_id}）"
     code = getattr(result, "code", None)
     where = f"，位置 {fmt.length(result.position_m)}" if _finite(getattr(result, "position_m", None)) else ""
-    return f"{FAILURE_TEXT.get(code, '無效')}{where}。{getattr(result, 'message', '')}"
+    text = HEATING_FAILURE_TEXT.get((getattr(result, "role", ""), code)) or FAILURE_TEXT.get(code, "無效")
+    return f"{text}{where}。{getattr(result, 'message', '')}"
 
 
 def size_label(size_id: str) -> str:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from domain.engineering.piping_design.catalog import SIZE_IDS
 from domain.engineering.piping_design.common import PipingDesignInputError
@@ -37,6 +37,12 @@ def heating_form(duty: HeatingDuty, system: UnitSystem) -> dict[str, str]:
     return {key: plain_number(_display_of_si(key, getattr(duty, name), system == UnitSystem.IP)) for key, name in _ATTRIBUTES.items()}
 
 
+def heating_summary(duty: HeatingDuty, system: UnitSystem) -> list[tuple[FieldSpec, str]]:
+    """已提交工況的 (欄位, 文字)。"""
+    values = heating_form(duty, system)
+    return [(spec, values[spec.key]) for spec in HEATING_FIELDS]
+
+
 def parse_heating(values: dict[str, str], system: UnitSystem, base: HeatingDuty,
                   dirty: set[str]) -> tuple[HeatingDuty | None, dict[str, str]]:
     """表單文字 → 暖房工況；沒改過的欄位沿用 ``base`` 的 SI 值，避免顯示取捨造成數值漂移。
@@ -65,6 +71,40 @@ def parse_heating(values: dict[str, str], system: UnitSystem, base: HeatingDuty,
         message = str(error)
         return None, {next((key for mark, key in _ERROR_KEYS if mark in message), "capacity"): message}
     return duty, {}
+
+
+def convert_heating(values: dict[str, str], exact: dict[str, float], dirty: set[str], old: UnitSystem,
+                    new: UnitSystem) -> tuple[dict[str, str], dict[str, float]]:
+    """切換顯示單位：回傳 (改過的欄位在新單位的文字, 各欄位的 SI 原值)。
+
+``exact`` 記住第一次換算前的 SI 值，來回切換不會累積捨入；無法解析的文字原樣保留。"""
+    texts, kept = {}, {}
+    for key in dirty:
+        si = exact.get(key)
+        if si is None:
+            try:
+                si = _from_display(key, float(values[key]), old == UnitSystem.IP)
+            except ValueError:
+                si = math.nan
+        if math.isfinite(si):
+            kept[key] = si
+            texts[key] = plain_number(_display_of_si(key, si, new == UnitSystem.IP), 6)
+        else:
+            texts[key] = values[key]
+    return texts, kept
+
+
+def with_exact(base: HeatingDuty, exact: dict[str, float]) -> HeatingDuty:
+    """把記住的 SI 原值放回工況。"""
+    return replace(base, **{_ATTRIBUTES[key]: value for key, value in exact.items()})
+
+
+def heating_warning(result: StudyResult, liquid_id: str, gas_id: str, fmt: Fmt) -> str:
+    """冷房畫面用：這組管徑在暖房不合格時的說明；合格或沒有暖房時為空字串。"""
+    study = result.heating
+    if study is None or heating_accepts(study, liquid_id, gas_id):
+        return ""
+    return "暖房不合格：" + heating_notice(study, liquid_id, gas_id, fmt)[1]
 
 
 # ----- 管徑判定 -----

@@ -264,9 +264,11 @@ class PipingDesignView(ft.Column):
         result = self.session.result
         if result is not None:
             c, sel = result.conditions, self.session.selection
-            parts.append(chip(trim_number(f"結果對應：{c.fluid}・{route_short(c, fmt)}・{thin_name(c)} {compact_size(size_label(sel.liquid_size_id))}／"
-                              f"吸氣管 {compact_size(size_label(sel.suction_size_id))}・"
-                              f"SC {fmt.delta_t(c.subcooling_k)}・SH {fmt.delta_t(c.superheat_k)}")))
+            warm = result.heating.duty if self.ctx.heating_on and result.heating is not None else None
+            duty, thin, thick = (c, thin_name(c), "吸氣管") if warm is None else (warm, "暖房 細管", "熱氣管")
+            parts.append(chip(trim_number(f"結果對應：{c.fluid}・{route_short(c, fmt)}・{thin} {compact_size(size_label(sel.liquid_size_id))}／"
+                              f"{thick} {compact_size(size_label(sel.suction_size_id))}・"
+                              f"SC {fmt.delta_t(duty.subcooling_k)}・SH {fmt.delta_t(duty.superheat_k)}")))
         if JOB_TEXT[self.session.job_state]:
             parts.append(chip(JOB_TEXT[self.session.job_state], "pr"))
         if has_unsaved_changes(self.session):
