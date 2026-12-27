@@ -21,6 +21,9 @@ from .ui.views.dedicated_analysis_view import DedicatedAnalysisView
 from .ui.views.state_library_view import StateLibraryView
 from .ui.views.psychrometrics_view import PsychrometricsView
 from .ui.views.thermo_diagram_view import ThermoDiagramView
+from .ui.views.engineering_tools import EngineeringToolsView
+from application.engineering.tools import ToolSuite
+from infrastructure.hvac_engines import HvacEngines
 from .ui.views.unit_converter_view import UnitConverterView
 from .ui.views.engineering import EngineeringWorkspaceView
 from .engineering.composition import build_session
@@ -252,6 +255,7 @@ def main(page: ft.Page) -> None:
         "ph_chart": diagram_view,
         "ts_chart": diagram_view,
         "psychrometric_chart": psychrometric_chart_view,
+        "engineering_tools": EngineeringToolsView(ToolSuite(HvacEngines(), workspace_store), FletCalculationRunner(page)),
         "unit_converter": UnitConverterView(unit_converter),
         # 第一階段「工程建模與驗證」：單一側欄入口，內含八個按需建立的分頁；與命令列入口共用同一組合根，
         # 計算在背景執行緒進行。第二階段「動態模擬與性能改善」將是另一個主頁面，共用同一組服務。
