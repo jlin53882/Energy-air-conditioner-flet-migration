@@ -40,7 +40,7 @@ Domain psychrometric service 回傳中立的 numeric SI-oriented result。
 
 ### Psychrometric 舊有行為
 
-`Flet_ui/PsychrometricChart/PsychrometricChart_01_ASHF_model.py` 仍是實際 calculation provider，並透過 `infrastructure.psychrometrics.LegacyPsychrometricModelAdapter` 存取。
+`infrastructure/psychrometrics/ashf.py` 仍是實際 calculation provider，並透過 `infrastructure.psychrometrics.LegacyPsychrometricModelAdapter` 存取。
 
 ### Psychrometric 保留原因
 

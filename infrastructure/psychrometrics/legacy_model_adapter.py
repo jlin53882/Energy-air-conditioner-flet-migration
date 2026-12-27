@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from Flet_ui.PsychrometricChart import PsychrometricChart_01_ASHF_model as legacy_model
+from . import ashf as legacy_model
 
 
 class LegacyPsychrometricModelAdapter:
