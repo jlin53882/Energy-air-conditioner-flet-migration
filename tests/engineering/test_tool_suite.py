@@ -284,3 +284,26 @@ def test_four_layers():
                 assert not (item.module or "").startswith(forbidden)
             elif isinstance(item, ast.Import):
                 assert all(not name.name.startswith(forbidden) for name in item.names)
+
+
+def test_home_deep_link():
+    from Flet_ui.ui.views.home_view import HomeView
+
+    selected = []
+    home = HomeView(lambda key: None, on_tool=selected.append)
+    home.search.value = "矩形 選徑"
+    home._filter_tools(None)
+    assert home.suggestions.visible
+    home.suggestions.controls[0].on_click(None)
+    assert selected == ["duct"]
+
+
+def test_no_charge_when_routing_limits_fail(suite):
+    for kwargs in [dict(length=26), dict(rise=-12), dict(rise=4, length=3), dict(included=30)]:
+        with pytest.raises(ValueError, match="停止估算"):
+            numbers(suite, "charge", **kwargs)
+
+
+def test_csv_diagnostics():
+    with pytest.raises(ValueError, match="第 2 列"):
+        series('1,2\n"3,4', 2)

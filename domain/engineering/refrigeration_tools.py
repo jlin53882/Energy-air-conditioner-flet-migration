@@ -150,7 +150,9 @@ def split(_, capacity, trunk, main, rho, minimum, threshold, rows):
     return result
 
 
-def charge(_, base, length, included, rate, rows):
+def charge(_, base, length, included, rate, maximum, rise, allowed, rows):
+    if length > maximum or abs(rise) > allowed or abs(rise) > length or included > maximum:
+        raise ValueError("管長、高差或免追加長度超過指定限制，停止估算追加量。")
     total = 0
     for i, (volume, void, liquid, vapor) in enumerate(series(rows, 4, 300), 1):
         if volume < 0 or not 0 <= void <= 1 or not liquid >= vapor > 0:
@@ -350,8 +352,11 @@ PIPES = (
         "元件存量與原廠追加比較",
         "氣相體積率不同於乾度。追加規則限單一線性區段，範例為假設，實機請核對型號及原廠手冊。",
         (
-            F("base", "銘牌量", "kg", 0.8),
-            F("length", "計算配管長度", "m", 18),
+            P("base", "銘牌量", "kg", 0.8),
+            P("length", "計算配管長度", "m", 18),
+            P("maximum", "假設最大管長", "m", 25),
+            F("rise", "實際高差", "m", 2, None),
+            F("allowed", "此方向高差上限", "m", 10),
             F("included", "免追加長度", "m", 15),
             F("rate", "超長追加率", "g/m", 10),
             F(

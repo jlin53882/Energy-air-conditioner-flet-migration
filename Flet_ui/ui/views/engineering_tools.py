@@ -157,21 +157,23 @@ class EngineeringToolsView(ft.Column):
         self.generation += 1
         self.output.controls = []
         self.submit.disabled = False
+        self.status.color = TOKENS.text_muted
         self.status.value = "輸入已變更，請重新計算。" if event else ""
 
     def perform_save(self, event=None):
         self.activate_route(None)
         try:
             self.suite.save(self.tool_key, self.values(), self.slot.value)
+            self.status.color = TOKENS.primary
             self.status.value = f"已儲存本工具案例 {self.slot.value.upper()} 的輸入。"
         except (ValueError, OSError) as exc:
-            self.status.value = str(exc)
+            self.failure(exc)
 
     def restore(self, event=None):
         try:
             self.select(self.tool_key, self.suite.restore(self.tool_key, self.slot.value))
         except (ValueError, OSError) as exc:
-            self.status.value = str(exc)
+            self.failure(exc)
 
     def perform_calculation(self, event=None):
         self.activate_route(None)
@@ -220,6 +222,7 @@ class EngineeringToolsView(ft.Column):
             self.failure(exc)
 
     def failure(self, exc):
+        self.status.color = TOKENS.error
         if isinstance(exc, (ValueError, OSError)):
             self.status.value = str(exc)
         else:

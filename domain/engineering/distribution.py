@@ -65,7 +65,7 @@ def rect(eng, cfm, height, width, ratio, speed, limit, rho, nu, rough, length, l
         return v / 0.00508, grad * 30.48 / 249.08891, dh, de, re, f, mode, grad
 
     def valid(w, v, dp):
-        return max(w / height, height / w) <= ratio and v <= speed and dp <= limit
+        return max(w / height, height / w) <= ratio and v <= speed * (1 + 1e-12) and dp <= limit * (1 + 1e-12)
 
     v, dp, dh, de, re, f, mode, grad = evaluate(width)
     local = loss * rho * (v * 0.00508) ** 2 / 2

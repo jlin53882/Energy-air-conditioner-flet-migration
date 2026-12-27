@@ -3,6 +3,7 @@
 import flet as ft
 from collections.abc import Callable, Mapping
 
+from application.engineering.tools import TOOLS
 from ..components.engineering_card import EngineeringCard
 from ..navigation import ROUTES, WorkspaceRoute
 from ..theme import TOKENS
@@ -26,6 +27,7 @@ class HomeView(ft.Column):
         analysis_counts: Mapping[str, int] | None = None,
         total_analyses: int | None = None,
         on_fluid: Callable[[str], None] | None = None,
+        on_tool: Callable[[str], None] | None = None,
     ) -> None:
         """使用與側邊導覽相同的穩定路由清單建立首頁捷徑。
 
@@ -41,6 +43,8 @@ class HomeView(ft.Column):
         self.analysis_counts = dict(analysis_counts or {})
         self.total_analyses = total_analyses
         self.on_fluid = on_fluid
+        self.on_tool = on_tool
+        self.suggestions = ft.Row(wrap=True, visible=False)
         self.tool_cards: dict[str, ft.Container] = {}
         tool_routes = [route for route in ROUTES if route.key != "home"]
         for route in tool_routes:
@@ -54,7 +58,7 @@ class HomeView(ft.Column):
         tools = EngineeringCard(
             "工程工具",
             ft.Column([
-                self.search, self.matches,
+                self.search, self.matches, self.suggestions,
                 ft.ResponsiveRow(list(self.tool_cards.values()), spacing=TOKENS.spacing_md,
                                  run_spacing=TOKENS.spacing_md),
             ]),
@@ -80,8 +84,16 @@ class HomeView(ft.Column):
             if route.key in self.tool_cards:
                 text = f"{route.section} {route.label} {route.description} {route.key}".casefold()
                 self.tool_cards[route.key].visible = all(word in text for word in terms)
-        count = sum(card.visible for card in self.tool_cards.values())
-        self.matches.value = (f"找到 {count} 個工具" if count else "找不到工具，請改用較短的關鍵字。") if terms else ""
+        suggestions = []
+        if terms and self.on_tool:
+            for key, tool in TOOLS.items():
+                text = f"{key} {tool.title} {tool.basis} {tool.source}".casefold()
+                if all(word in text for word in terms):
+                    suggestions.append(ft.OutlinedButton(tool.title, on_click=lambda event, k=key: self.on_tool(k)))
+        self.suggestions.controls = suggestions
+        self.suggestions.visible = bool(suggestions)
+        count = len(suggestions) + sum(card.visible for card in self.tool_cards.values())
+        self.matches.value = (f"找到 {count} 個入口" if count else "找不到工具，請改用較短的關鍵字。") if terms else ""
 
     def _hero(self, tool_count: int) -> ft.Container:
         """建立首頁頂端的歡迎橫幅與主要行動按鈕。

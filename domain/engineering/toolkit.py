@@ -69,7 +69,11 @@ class Metric:
 def series(text: str, columns: int, limit=10000):
     """數值表可直接貼試算表，保留錯誤列號。"""
     result = []
-    for line, row in enumerate(csv.reader(text.replace("\t", ",").splitlines()), 1):
+    for line, source in enumerate(text.splitlines(), 1):
+        try:
+            row = next(csv.reader([source.replace("\t", ",")], strict=True))
+        except csv.Error:
+            raise ValueError(f"第 {line} 列 CSV 格式錯誤或欄位過長。") from None
         if not row:
             continue
         if len(result) >= limit:
