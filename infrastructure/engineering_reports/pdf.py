@@ -16,7 +16,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFont, TTFError
 from reportlab.platypus import Image, KeepTogether, LongTable, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, TableStyle
 
 from application.engineering.formula_image import STYLE_VERSION
@@ -24,6 +24,7 @@ from application.engineering.formula_image import STYLE_VERSION
 from .figures import render_formula_png
 
 FONT_CANDIDATES = (
+    (str(Path.home() / ".local/share/fonts/wqy-zenhei.ttc"), 0),
     ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
     ("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc", 0),
@@ -54,15 +55,23 @@ def register_font() -> str:
         return "已註冊"
     for path, index in FONT_CANDIDATES:
         if Path(path).is_file():
-            font = TTFont(FONT_NAME, path, subfontIndex=index)
+            try:
+                font = TTFont(FONT_NAME, path, subfontIndex=index)
+            except (TTFError, OSError):
+                # 某些 TTC 只有 PostScript 輪廓，ReportLab 無法嵌入。
+                continue
             pdfmetrics.registerFont(font)
             _GLYPHS[FONT_NAME] = set(font.face.charToGlyph)
             break
     else:
-        raise PdfFontError("系統未安裝可用的 CJK 字型（例如 WenQuanYi Zen Hei 或 Noto Sans CJK）；無法產生中文 PDF。")
+        raise PdfFontError("系統未安裝可用的 CJK 字型（請安裝 TrueType 版文泉驛正黑或微軟正黑體）；無法產生中文 PDF。")
     for fallback in FALLBACK_CANDIDATES:
         if Path(fallback).is_file():
-            font = TTFont(FALLBACK_NAME, fallback)
+            try:
+                font = TTFont(FALLBACK_NAME, fallback)
+            except (TTFError, OSError):
+                # 某些 TTC 只有 PostScript 輪廓，ReportLab 無法嵌入。
+                continue
             pdfmetrics.registerFont(font)
             _GLYPHS[FALLBACK_NAME] = set(font.face.charToGlyph)
             break
