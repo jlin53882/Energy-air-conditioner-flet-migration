@@ -2,8 +2,7 @@
 
 這個基底類別只依賴 :class:`AnalysisModuleAdapter` 與 :class:`AnalysisWorkspace`
 提供的泛用契約，完全不知道 compressor / evaporator / condenser /
-psychrometric 等任何特定分類邏輯。新增分類時只需要提供新的 module 與
-子類別，不需要修改這個檔案。
+psychrometric 等任何特定分類邏輯。新增分類時只需要註冊 module 與頁面資訊，不需要修改這個檔案。
 """
 
 from __future__ import annotations
@@ -23,8 +22,7 @@ from ..structured_result import structured_from_text
 class DedicatedAnalysisView(ft.Column):
     """擁有自己 active tool 與 result 狀態的獨立分析畫面骨架。
 
-    子類別 (CompressorView / EvaporatorView / CondenserView /
-    PsychrometricsView) 只需要在建構時提供 title、subtitle 與已建構完成的
+    一般分析畫面只需要在建構時提供 title、subtitle 與已建構完成的
     既有分析模組；如需額外的 tool-switch 行為（例如 PsyModule 的顯示模式
     切換），可覆寫 :meth:`_on_tool_selected`。
     """

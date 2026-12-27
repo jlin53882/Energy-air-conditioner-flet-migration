@@ -17,18 +17,9 @@ from .ui.calculation_runner import FletCalculationRunner
 from .ui.theme import MONO_FONT_URL, TOKENS, workspace_theme
 from .ui.state import WorkspaceState
 from .ui.views.home_view import HomeView
-from .ui.views.compressor_view import CompressorView
-from .ui.views.evaporator_view import EvaporatorView
-from .ui.views.condenser_view import CondenserView
-from .ui.views.refrigeration_cycle_view import RefrigerationCycleView
-from .ui.views.saturation_view import SaturationView
+from .ui.views.dedicated_analysis_view import DedicatedAnalysisView
 from .ui.views.state_library_view import StateLibraryView
-from .ui.views.superheat_subcooling_view import SuperheatSubcoolingView
 from .ui.views.psychrometrics_view import PsychrometricsView
-from .ui.views.air_load_view import AirLoadView
-from .ui.views.batch_view import BatchView
-from .ui.views.air_process_view import AirProcessView
-from .ui.views.psychrometric_chart_view import PsychrometricChartView
 from .ui.views.thermo_diagram_view import ThermoDiagramView
 from .ui.views.unit_converter_view import UnitConverterView
 from .ui.views.engineering import EngineeringWorkspaceView
@@ -171,20 +162,25 @@ def main(page: ft.Page) -> None:
     )
     diagram_module = ThermoDiagramModule(unit_converter, page, hvac_analyzer, state_calculator)
 
-    compressor_view = CompressorView(compressor_module, workspace_state=workspace_state)
-    evaporator_view = EvaporatorView(evaporator_module, workspace_state=workspace_state)
-    condenser_view = CondenserView(condenser_module, workspace_state=workspace_state)
-    cycle_view = RefrigerationCycleView(cycle_module, workspace_state=workspace_state)
-    saturation_view = SaturationView(saturation_module, workspace_state=workspace_state)
-    superheat_view = SuperheatSubcoolingView(superheat_module, workspace_state=workspace_state)
+    def analysis(module: object, title: str, subtitle: str, *, background: bool = False) -> DedicatedAnalysisView:
+        """只差標題與服務的頁面共用建構方式，每次仍建立獨立控制項。"""
+        return DedicatedAnalysisView(
+            title=title, subtitle=subtitle, modules=[module], workspace_state=workspace_state,
+            runner=FletCalculationRunner(page) if background else None,
+        )
+
+    compressor_view = analysis(compressor_module, "壓縮機分析", "分析壓縮機壓力、功率與效率相關計算")
+    evaporator_view = analysis(evaporator_module, "蒸發器分析", "分析蒸發器熱交換相關計算")
+    condenser_view = analysis(condenser_module, "冷凝器分析", "分析冷凝器熱交換相關計算")
+    cycle_view = analysis(cycle_module, "冷凍循環", "蒸氣壓縮循環 COP、流量與 P-h 圖")
+    saturation_view = analysis(saturation_module, "飽和性質", "已知壓力或溫度，查詢冷媒泡點、露點與溫度滑移；已知壓力時另提供蒸發潛熱")
+    superheat_view = analysis(superheat_module, "過熱／過冷", "以現場量測壓力（錶壓或絕對）與管溫判讀過熱度或過冷度")
     # 批次計算最多 400 點，在背景執行緒計算，避免阻塞 UI 事件迴圈。
-    batch_view = BatchView(batch_module, workspace_state=workspace_state, runner=FletCalculationRunner(page))
+    batch_view = analysis(batch_module, "批次與比較", "冷凍循環與冷凝器 Exergy 的參數掃描、冷媒比較與敏感度分析", background=True)
     psychrometrics_view = PsychrometricsView(psy_module, workspace_state=workspace_state)
-    air_process_view = AirProcessView(air_process_module, workspace_state=workspace_state)
-    air_load_view = AirLoadView(air_load_module, workspace_state=workspace_state)
-    psychrometric_chart_view = PsychrometricChartView(
-        psychrometric_chart_module, workspace_state=workspace_state
-    )
+    air_process_view = analysis(air_process_module, "空氣處理程序", "氣流混合、顯熱加熱／冷卻、冷卻除濕與送風量估算")
+    air_load_view = analysis(air_load_module, "空調負荷", "新風負荷、加濕負荷，以及風量與冷量換算")
+    psychrometric_chart_view = analysis(psychrometric_chart_module, "濕空氣線圖", "依海拔繪製濕空氣線圖並標示多個狀態點")
     diagram_view = ThermoDiagramView(diagram_module)
 
     # 使用者保存的狀態點與工作區設定（家目錄下的工作區資料夾）；可保存狀態點的畫面共用同一個服務。

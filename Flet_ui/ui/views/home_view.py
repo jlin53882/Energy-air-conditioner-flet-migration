@@ -45,10 +45,19 @@ class HomeView(ft.Column):
         tool_routes = [route for route in ROUTES if route.key != "home"]
         for route in tool_routes:
             self.tool_cards[route.key] = self._tool_card(route)
+        self.search = ft.TextField(
+            hint_text="搜尋名稱、分類或用途，例如冷媒、風量、焓",
+            prefix_icon=ft.Icons.SEARCH, on_change=self._filter_tools,
+            border_radius=TOKENS.radius_sm, border_color=TOKENS.border_strong,
+        )
+        self.matches = ft.Text(size=TOKENS.caption, color=TOKENS.text_secondary)
         tools = EngineeringCard(
             "工程工具",
-            ft.ResponsiveRow(list(self.tool_cards.values()), spacing=TOKENS.spacing_md,
-                             run_spacing=TOKENS.spacing_md),
+            ft.Column([
+                self.search, self.matches,
+                ft.ResponsiveRow(list(self.tool_cards.values()), spacing=TOKENS.spacing_md,
+                                 run_spacing=TOKENS.spacing_md),
+            ]),
             "以下捷徑只連至目前已實作的計算功能。",
             icon=ft.Icons.APPS_OUTLINED,
         )
@@ -64,6 +73,15 @@ class HomeView(ft.Column):
             expand=True,
             scroll=ft.ScrollMode.AUTO,
         )
+
+    def _filter_tools(self, _event) -> None:
+        terms = (self.search.value or "").casefold().split()
+        for route in ROUTES:
+            if route.key in self.tool_cards:
+                text = f"{route.section} {route.label} {route.description} {route.key}".casefold()
+                self.tool_cards[route.key].visible = all(word in text for word in terms)
+        count = sum(card.visible for card in self.tool_cards.values())
+        self.matches.value = (f"找到 {count} 個工具" if count else "找不到工具，請改用較短的關鍵字。") if terms else ""
 
     def _hero(self, tool_count: int) -> ft.Container:
         """建立首頁頂端的歡迎橫幅與主要行動按鈕。
