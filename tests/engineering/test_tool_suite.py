@@ -53,7 +53,10 @@ def test_form_result_report_roundtrip(suite, key):
     assert report.metrics
     view.render_result(report)
     assert view.output.controls
-    assert len(list(csv.reader(StringIO(report.csv())))) == len(report.metrics) + len(report.inputs) + 3
+    rows = list(csv.reader(StringIO(report.csv())))
+    assert all(len(row) == 5 for row in rows)
+    assert all(any(row[2].startswith(f.label) for row in rows if row[1] == "輸入") for f in report.tool.fields)
+    assert all(any(row[2].startswith(m.label) for row in rows if row[1] == "輸出") for m in report.present())
     view.perform_save()
     assert suite.restore(key, "a") == example(key)
     assert {t.key for t, changes in report.transfers()} == set(NEXT.get(key, ()))

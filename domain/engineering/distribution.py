@@ -86,10 +86,12 @@ def rect(eng, cfm, height, width, ratio, speed, limit, rho, nu, rough, length, l
         M("局部損失", local, "Pa"),
         M("此段總壓降", local + grad * length, "Pa", "pressure"),
         M("本段風量", cfm * CFM * 3600, "m³/h", "air"),
-        M("最小可行偶數寬", choices[0][0] if choices else "無解", "in"),
-        M(
-            "可行寬度 / FPM / inWG 每百呎",
-            "\n".join(f"{w} / {vel:.1f} / {drop:.5f}" for w, vel, drop in choices) or "請調整限制",
+        M("最小可行寬度（偶數英吋）", choices[0][0] if choices else "無解", "in"),
+        M.table(
+            "可行風管尺寸",
+            (("寬度", "in"), ("實際風速", "FPM"), ("摩擦梯度", "inWG/100 ft")),
+            choices,
+            "請調整限制",
         ),
     ]
 
@@ -120,14 +122,16 @@ def paths(_, common, rows):
         M("合計流量", sum(q for q, *_ in branches), "m³/h", "flow"),
         M("需求壓差", common + critical, "Pa", "pressure"),
         M("最不利支路", drops.index(critical) + 1),
-        M("支路 / 需補阻力 Pa", "\n".join(f"{i} / {critical - x:.4g}" for i, x in enumerate(drops, 1))),
+        M.table(
+            "支路平衡", (("支路", ""), ("需補阻力", "Pa")), [(i, critical - x) for i, x in enumerate(drops, 1)]
+        ),
     ]
 
 
 def drive(_, air, pressure, eff, hours):
     shaft = air / 3600 * pressure / 1000
     return [
-        M("空氣功率", shaft, "kW"),
+        M("空氣功率", shaft, "kW", kind="shaft"),
         M("輸入功率", shaft / eff, "kW", "power"),
         M("耗電量", shaft / eff * hours, "kWh", "kwh"),
     ]
@@ -149,7 +153,7 @@ def filters(_, air, face, clean, dirty, eff, hours):
         raise ValueError("終阻力不可小於初阻力。")
     return [
         M("面風速", air / 3600 / face, "m/s"),
-        M("髒污增加功率", air * (dirty - clean) / 3.6e6 / eff, "kW"),
+        M("髒污增加功率", air * (dirty - clean) / 3.6e6 / eff, "kW", kind="electric"),
         M("全期維持終阻力的額外耗電上限", air * (dirty - clean) / 3.6e6 / eff * hours, "kWh", "kwh"),
     ]
 
@@ -199,7 +203,7 @@ def pipes(_, water, density, visc, rough, length, loss, velocity, gradient, rows
             grad = Clamond(re, rough / mm) * density * v * v / 2 / d
         ok = grad <= gradient and v <= velocity
         dp = grad * length + loss * density * v * v / 2
-        out.append(f"{mm:g} / {v:.3g} / {grad:.4g} / {dp:.5g} / {mode} / {'可' if ok else '超限'}")
+        out.append((mm, v, grad, dp, mode, "可" if ok else "超限"))
         if ok and choice is None:
             choice = [
                 M("最小可行內徑", mm, "mm"),
@@ -207,7 +211,11 @@ def pipes(_, water, density, visc, rough, length, loss, velocity, gradient, rows
                 M("水量", water, "m³/h", "water"),
             ]
     return (choice or [M("選徑結果", "無解，請調整管規或限制")]) + [
-        M("內徑 mm / m/s / Pa/m / Pa / 流態 / 判定", "\n".join(out))
+        M.table(
+            "候選水管",
+            (("內徑", "mm"), ("速度", "m/s"), ("摩擦梯度", "Pa/m"), ("壓降", "Pa"), ("流態", ""), ("判定", "")),
+            out,
+        )
     ]
 
 
@@ -229,7 +237,10 @@ def tank(_, volume, cold, hot, pre, initial, final):
     if hot >= cold or not pre <= initial < final:
         raise ValueError("熱態密度須較低，絕壓需滿足預充 ≤ 冷態 < 熱態。")
     increase = volume * (cold / hot - 1)
-    return [M("膨脹水量", increase, "L"), M("理想桶容積下限", increase / (pre * (1 / initial - 1 / final)), "L")]
+    return [
+        M("膨脹水量", increase, "L"),
+        M("理想桶容積下限", increase / (pre * (1 / initial - 1 / final)), "L"),
+    ]
 
 
 def valve(_, water, density, drop, rest):

@@ -133,7 +133,7 @@ def split(_, capacity, trunk, main, rho, minimum, threshold, rows):
         v = q / effect / (rho * tubes(fen))
         low = v * minimum
         status = ("達門檻" if low >= threshold else "低於門檻") if rise > 0 else "無上升段"
-        lines.append(f"{i} / {q / effect:.4g} / {v:.4g} / {low:.4g} / {status}")
+        lines.append((i, q / effect, v, low, status))
         total += q
         flow += q / effect
     result = [
@@ -143,7 +143,11 @@ def split(_, capacity, trunk, main, rho, minimum, threshold, rows):
         M("配置", "單一分歧盒" if trunk else "星狀直連"),
         M("配管總長（單側）", trunk + sum(r[3] for r in branches), "m"),
         M("最長路徑", trunk + max(r[3] for r in branches), "m"),
-        M("支路 / kg/s / 設計與低載 m/s / 上升段初篩", "\n".join(lines)),
+        M.table(
+            "吸氣支路",
+            (("支路", ""), ("流率", "kg/s"), ("設計", "m/s"), ("低載", "m/s"), ("上升段初篩", "")),
+            lines,
+        ),
     ]
     if trunk:
         result.append(M("共用吸氣管設計流速", flow / rho / tubes(main), "m/s"))
@@ -212,8 +216,8 @@ def two_stage(eng, kw, te, tc, mid, eff):
             M("閃發比例", x),
             M("低段流率", m, "kg/s"),
             M("高段流率", m / (1 - x), "kg/s"),
-            M("低段軸功率", a, "kW"),
-            M("高段軸功率", b, "kW"),
+            M("低段軸功率", a, "kW", kind="shaft"),
+            M("高段軸功率", b, "kW", kind="shaft"),
             M("冷房 COP", kw / (a + b)),
             M("高段排氣溫度", p("T", "P", high, "H", h4) - 273.15, "°C"),
             M("冷凝放熱", m / (1 - x) * (h4 - h3) / 1000, "kW"),
@@ -233,16 +237,22 @@ def transcritical(eng, te, high, outlet, eff, mass):
             raise ValueError("無正製冷能力或正壓縮功。")
         return [
             M("製冷能力", mass * (h1 - h3) / 1000, "kW", "kw"),
-            M("軸功率", mass * (h2 - h1) / 1000, "kW"),
+            M("軸功率", mass * (h2 - h1) / 1000, "kW", kind="shaft"),
             M("氣冷器放熱", mass * (h2 - h3) / 1000, "kW"),
             M("COP", (h1 - h3) / (h2 - h1)),
             M("排氣溫度", p("T", "P", high, "H", h2) - 273.15, "°C"),
-            M(
-                "1 吸氣 → 2 排氣 → 3 氣冷器出口 → 4 節流出口",
-                "\n".join(
-                    f"{i} / {pr / 1e6:.4g} MPa / {h / 1000:.5g} kJ/kg"
-                    for i, (pr, h) in enumerate(((low, h1), (high, h2), (high, h3), (low, h3)), 1)
-                ),
+            M.table(
+                "循環狀態點",
+                (("狀態", ""), ("絕壓", "MPa"), ("比焓", "kJ/kg")),
+                [
+                    (label, pr / 1e6, h / 1000)
+                    for label, pr, h in (
+                        ("1 吸氣", low, h1),
+                        ("2 排氣", high, h2),
+                        ("3 氣冷器出口", high, h3),
+                        ("4 節流出口", low, h3),
+                    )
+                ],
             ),
         ]
 

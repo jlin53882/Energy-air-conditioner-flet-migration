@@ -10,7 +10,8 @@ from domain.engineering.energy import ENERGY
 from domain.engineering.refrigeration_tools import PIPES, EQUIPMENT
 from domain.engineering.building_loads import BUILDING, COLD
 from domain.engineering.distribution import AIR, WATER_TOOLS
-from domain.engineering.toolkit import Metric, Tool
+from domain.engineering.toolkit import Metric, Tool, series
+from domain.units.toolbox import display
 
 
 GROUPS = {
@@ -79,17 +80,127 @@ class Result:
                 if changes:
                     yield target, changes
 
-    def csv(self):
-        output = StringIO()
-        writer = csv.writer(output)
-        writer.writerow(["工具", "類型", "名稱", "數值", "單位"])
-        for label, value in [("計算條件", self.tool.basis), ("依據", self.tool.source)]:
-            writer.writerow([self.tool.title, "說明", label, value, ""])
-        for f, v in zip(self.tool.fields, self.inputs, strict=True):
-            writer.writerow([self.tool.title, "輸入", f.label, v, f.unit])
+    def present(self, system="SI"):
+        """對原始結果作唯讀投影，換算前保留明細的完整精度。"""
+        key = self.tool.key
+        kind = {
+            "duct": "air",
+            "round": "air",
+            "water": "water",
+            "pipe": "water",
+            "tower": "water",
+            "split": "gas",
+            "valve": "kv",
+            "product": "heat",
+        }.get(key, "")
+        result = []
         for m in self.metrics:
-            writer.writerow([self.tool.title, "輸出", m.label, m.value, m.unit])
-        return output.getvalue()
+            # 輸出同一物理量一次。跨工具傳遞仍使用完整原始值。
+            if (key, m.unit) in {("supply", "CFM"), ("duct", "Pa/m"), ("quick", "BTU/h")} or (
+                key == "water" and m.unit == "L/min" and system == "Imperial"
+            ):
+                continue
+            role = m.kind or ("electric" if m.key == "power" else kind)
+            if m.columns:
+                columns = [(name, display(0, u, system, role)[1]) for name, u in m.columns]
+                rows = [
+                    [display(x, u, system, role)[0] for x, (_, u) in zip(row, m.columns, strict=True)]
+                    for row in m.rows
+                ]
+                result.append(Metric.table(m.label, columns, rows, m.value))
+            else:
+                v, u = display(m.value, m.unit, system, role)
+                label = "需求 Cv" if role == "kv" and u == "Cv" else m.label
+                result.append(Metric(label, v, u, m.key))
+        return tuple(result)
+
+    def csv(self, system="SI"):
+        rows = [["工具", "類型", "名稱", "數值", "單位"]]
+        for label, value in [("計算條件", self.tool.basis), ("依據", self.tool.source), ("輸出單位", system)]:
+            rows.append([self.tool.title, "說明", label, value, ""])
+        for f, v in zip(self.tool.fields, self.inputs, strict=True):
+            if isinstance(v, str):
+                # 原始輸入表格依列輸出，單一儲存格不持有全年資料。
+                for i, record in enumerate(series(v, len(f.unit.split(",")), 100000), 1):
+                    rows.append([self.tool.title, "輸入", f"{f.label} [{i}]", ", ".join(map(str, record)), f.unit])
+            else:
+                rows.append([self.tool.title, "輸入", f.label, v, f.unit])
+        for (name, unit), value in _cells(self.present(system)).items():
+            rows.append([self.tool.title, "輸出", name, value, unit])
+        return _csv(rows)
+
+
+def _csv(rows):
+    out = StringIO()
+    csv.writer(out).writerows(rows)
+    return out.getvalue()
+
+
+def _cells(metrics):
+    values = {}
+    for m in metrics:
+        if not m.rows:
+            values[m.label, m.unit] = m.value
+        for index, row in enumerate(m.rows, 1):
+            for (col, unit), value in zip(m.columns, row, strict=True):
+                values[f"{m.label} [{index}] {col}", unit] = value
+    return values
+
+
+@dataclass(frozen=True)
+class Comparison:
+    a: Result
+    b: Result
+
+    def rows(self, system):
+        left, right = (_cells(r.present(system)) for r in (self.a, self.b))
+        for name, unit in dict.fromkeys((*left, *right)):
+            a, b = left.get((name, unit), "—"), right.get((name, unit), "—")
+            delta = "—" if isinstance(a, str) or isinstance(b, str) else b - a
+            yield (name, unit, a, b, delta)
+
+    def csv(self, system="SI"):
+        return _csv([("項目", "單位", "案例 A", "案例 B", "B − A"), *self.rows(system)])
+
+
+@dataclass(frozen=True)
+class Sweep:
+    axis: str
+    points: tuple[tuple[float, Result | None, str], ...]
+
+    def grid(self, system, *, details=False):
+        """先列出每個工況，完整匯出再附帶有工況及列號的明細。"""
+        columns = {}
+        rows = []
+        extra = []
+        for point, (x, result, error) in enumerate(self.points, 1):
+            metrics = result.present(system) if result else ()
+            summary = _cells(m for m in metrics if not m.rows)
+            columns.update(dict.fromkeys(summary))
+            rows.append((x, summary, error, f"工況 {point}"))
+            if details:
+                for metric in metrics:
+                    headers = [(metric.label + " · " + n, u) for n, u in metric.columns]
+                    columns.update(dict.fromkeys(headers))
+                    for i, cells in enumerate(metric.rows, 1):
+                        extra.append(
+                            (x, dict(zip(headers, cells, strict=True)), "", f"工況 {point} · {metric.label} [{i}]")
+                        )
+        labels = [f"{n} ({u})" if u else n for n, u in columns]
+        header = [self.axis, *labels, *(["資料列"] if extra else []), "錯誤"]
+        data = [
+            [x, *(values.get(c, "") for c in columns), *([label] if extra else []), error]
+            for x, values, error, label in rows + extra
+        ]
+        if not details and any(row[-1] for row in data):
+            header.insert(1, header.pop())
+            for row in data:
+                row.insert(1, row.pop())
+        return header, data
+
+    def csv(self, system="SI"):
+        header, rows = self.grid(system, details=True)
+        return _csv([header, *rows])
 
 
 class ToolSuite:
@@ -117,6 +228,9 @@ class ToolSuite:
 
     def save(self, key, raw, slot):
         values = self.parse(key, raw)
+        for field in TOOLS[key].fields:
+            if isinstance(field.default, str):
+                series(values[field.key], len(field.unit.split(",")), 100000)
         self.store.write(self._name(key, slot), {"schema": 1, "tool": key, "inputs": values})
 
     def restore(self, key, slot):
@@ -133,39 +247,26 @@ class ToolSuite:
             raise ValueError("請選擇有效的工具與案例。")
         return f"tool_{key}_{slot}"
 
-    def compare(self, key):
-        a, b = (self.calculate(key, self.restore(key, slot)) for slot in ("a", "b"))
-        right = {(m.label, m.unit): m.value for m in b.metrics}
-        lines = []
-        for m in a.metrics:
-            other = right.get((m.label, m.unit))
-            if isinstance(m.value, str) or other is None or isinstance(other, str):
-                continue
-            lines.append(f"{m.label} ({m.unit})　{m.value:.6g} → {other:.6g}　{other - m.value:+.6g}")
-        return "\n".join(lines) or "兩案沒有相同名稱及單位的數值。"
+    def comparison(self, key):
+        return Comparison(*(self.calculate(key, self.restore(key, slot)) for slot in ("a", "b")))
 
-    def sweep(self, key, raw, axis, points):
-        from domain.engineering.toolkit import series
+    def compare(self, key, system="SI"):
+        return self.comparison(key).csv(system)
 
+    def scan(self, key, raw, axis, points):
         field = next((f for f in TOOLS[key].fields if f.key == axis and not isinstance(f.default, str)), None)
         if field is None:
             raise ValueError("須選擇數值欄位。")
         rows = []
-        columns = {}
         for (v,) in series(points, 1, 25):
             try:
-                result = self.calculate(key, {**raw, axis: v})
-                row = {(m.label, m.unit): m.value for m in result.metrics if not isinstance(m.value, str)}
-                columns.update(dict.fromkeys(row))
-                rows.append((v, row, ""))
+                rows.append((v, self.calculate(key, {**raw, axis: v}), ""))
             except ValueError as exc:
-                rows.append((v, {}, str(exc)))
-        out = StringIO()
-        writer = csv.writer(out)
-        writer.writerow([f"{field.label} ({field.unit})", *(f"{name} ({unit})" for name, unit in columns), "錯誤"])
-        for v, row, error in rows:
-            writer.writerow([v, *(row.get(col, "") for col in columns), error])
-        return out.getvalue()
+                rows.append((v, None, str(exc)))
+        return Sweep(f"輸入 · {field.label} ({field.unit})", tuple(rows))
+
+    def sweep(self, key, raw, axis, points, system="SI"):
+        return self.scan(key, raw, axis, points).csv(system)
 
 
 def read_table(key, name, data):

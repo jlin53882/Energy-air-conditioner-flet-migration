@@ -26,7 +26,7 @@ def state(_, t, h, pressure):
         M("含濕量", w * 1000, "g/kg乾空氣"),
         M("比焓", enthalpy / 1000, "kJ/kg乾空氣"),
         M("比容", v, "m³/kg乾空氣"),
-        M("水蒸氣分壓", pw, "Pa"),
+        M("水蒸氣分壓", pw, "Pa", kind="absolute"),
     ]
 
 
@@ -94,13 +94,13 @@ def rooms(eng, outside, ro, inside, ri, pressure, rows, ps, pl):
         warm += max(-qs, 0)
         supply += max(qs, 0)
         latent += ql
-        lines.append(f"{i} / {qs:.4g} / {ql:.4g} / {qs + ql:.4g}")
+        lines.append((i, qs, ql, qs + ql))
     return [
         M("正全熱合計", cool, "kW", "kw"),
         M("正顯熱合計", supply, "kW", "sensible"),
         M("淨潛熱", latent, "kW"),
         M("需補顯熱", warm, "kW"),
-        M("房間 / 顯熱 / 潛熱 / 淨全熱 kW", "\n".join(lines)),
+        M.table("逐室負荷", (("房間", ""), ("顯熱", "kW"), ("潛熱", "kW"), ("淨全熱", "kW")), lines),
     ]
 
 
@@ -218,7 +218,10 @@ BUILDING = (
         "weather",
         "逐時氣象與度時",
         "請輸入同站同時區的連續小時序號。最高點僅代表樣本。",
-        (T("base", "平衡點", 24), F("rows", "小時序號、乾球、相對濕度", "h, °C, %", "1,27,75\n2,29,72\n3,32,60")),
+        (
+            T("base", "平衡點", 24),
+            F("rows", "小時序號、乾球、相對濕度", "h, °C, %", "1,27,75\n2,29,72\n3,32,60"),
+        ),
         weather,
         "逐時乾球與平衡點差值累計",
     ),

@@ -24,7 +24,7 @@ def plant(_, kw, power, aux, hours):
     return [
         M("主機 COP", kw / power),
         M("機房 COP", kw / gross),
-        M("主機 EER", kw / power * 12000 / rt, "BTU/(Wh)"),
+        M("主機 EER", kw / power * 12 / rt, "BTU/(Wh)"),
         M("主機單位耗電", power * rt / kw, "kW/RT"),
         M("全機房單位耗電", gross * rt / kw, "kW/RT"),
         M("冷凝器排熱初估", kw + power, "kW", "kw"),
@@ -44,6 +44,8 @@ def tier_bill(total, months, summer_fraction):
 
 
 def billing(_, base, kwh, months, summer, days):
+    if not (28 <= days <= 31 if months == 1 else 59 <= days <= 62):
+        raise ValueError("完整計費週期須為一個月 28–31 天，或兩個月 59–62 天。")
     if summer > days:
         raise ValueError("夏月天數超過計費天數。")
     initial = tier_bill(base, months, summer / days)
@@ -96,7 +98,7 @@ def demand(_, rows, rate):
     peak = max(x for x, _ in values)
     cost = sum(x * p * 0.25 for x, p in values)
     return [
-        M("最高 15 分鐘平均需量", peak, "kW"),
+        M("最高 15 分鐘平均需量", peak, "kW", kind="electric"),
         M("用電量", sum(x for x, p in values) / 4, "kWh", "kwh"),
         M("時間電費", cost, "元"),
         M("需量成本估計", rate * peak, "元"),
@@ -156,12 +158,12 @@ def bill_materials(_, rows, labor, markup):
             raise ValueError(f"第 {i} 列不得有負數。")
         sub = qty * cost * (1 + waste / 100)
         material += sub
-        lines.append(f"{i} / {qty * (1 + waste / 100):.5g} / {sub:.2f}")
+        lines.append((i, qty * (1 + waste / 100), sub))
     return [
         M("材料費", material, "元"),
         M("含工成本", material + labor, "元"),
         M("未稅報價", (material + labor) * (1 + markup / 100), "元"),
-        M("項次 / 含損數量 / 小計", "\n".join(lines)),
+        M.table("材料明細", (("項次", ""), ("含損數量", ""), ("小計", "元")), lines),
     ]
 
 
@@ -189,14 +191,14 @@ def dynamic(_, rows, ua, cap, initial, low, high, kw, cop):
             minutes += int(on)
             hot += int(t > high)
         if i <= 24:
-            trace.append(f"{i} / {t:.3f}")
+            trace.append((i, t))
     return [
         M("耗電量", kw * minutes / 60 / cop, "kWh", "kwh"),
         M("啟動次數", starts, "次"),
         M("最高室溫", peak, "°C"),
         M("超過啟動溫度", hot, "min"),
         M("期末室溫", t, "°C"),
-        M("前 24 小時 / 末溫 °C", "\n".join(trace)),
+        M.table("前 24 小時", (("小時", ""), ("末溫", "°C")), trace),
     ]
 
 
@@ -228,7 +230,12 @@ ENERGY = (
         "部分負載與年耗電",
         "逐列使用該工況的可用能力與部分負載 COP。未提供的時段不補值。",
         (
-            F("rows", "需求、可用能力、實際 COP、時數", "kW, kW, COP, h", "3,5,4.2,800\n6,5,3.1,100\n0,5,3,7860"),
+            F(
+                "rows",
+                "需求、可用能力、實際 COP、時數",
+                "kW, kW, COP, h",
+                "3,5,4.2,800\n6,5,3.1,100\n0,5,3,7860",
+            ),
             F("standby", "無供冷時待機", "W", 5),
         ),
         bins,

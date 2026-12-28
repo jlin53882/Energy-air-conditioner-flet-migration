@@ -61,6 +61,20 @@ class Metric:
     unit: str = ""
     key: str = ""  # 供明確授權的跨工具欄位傳值使用
 
+    kind: str = ""
+    columns: tuple[tuple[str, str], ...] = ()
+    rows: tuple[tuple[float | str, ...], ...] = ()
+
+    @classmethod
+    def table(cls, label, columns, rows, empty="無資料"):
+        # 只有完整數值進入換算，絕不反向解析四捨五入過的文字。
+        records = tuple(tuple(row) for row in rows)
+        for row in records:
+            if len(row) != len(columns) or any(not isinstance(x, str) and not isfinite(x) for x in row):
+                raise ValueError(f"{label} 明細欄數或數值錯誤。")
+        lines = [" / ".join(x if isinstance(x, str) else f"{x:.7g}" for x in row) for row in records]
+        return cls(label, "\n".join(lines) or empty, columns=tuple(columns), rows=records)
+
     def __post_init__(self):
         if not isinstance(self.value, str) and not isfinite(self.value):
             raise ValueError(f"{self.label} 超出可計算範圍。")

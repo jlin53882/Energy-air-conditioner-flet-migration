@@ -282,6 +282,7 @@ def main(page: ft.Page) -> None:
         property_view.set_output_unit_system(unit_system)
         state_library_view.set_output_unit_system(unit_system)
         piping_view.set_output_unit_system(unit_system)
+        toolbox.set_output_unit_system(unit_system)
         for view in analysis_views.values():
             view.set_output_unit_system(unit_system)
 

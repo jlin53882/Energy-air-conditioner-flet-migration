@@ -151,7 +151,8 @@ class AppShell(ft.Column):
         )
         self.breadcrumb_section = ft.Text("", size=TOKENS.caption, color=TOKENS.text_muted)
         self.breadcrumb_label = ft.Text(
-            "", size=TOKENS.body, weight=ft.FontWeight.W_600, color=TOKENS.text_primary
+            "", size=TOKENS.body, weight=ft.FontWeight.W_600, color=TOKENS.text_primary,
+            expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
         )
         self.shortcut_hint = ft.Container(
             content=ft.Row(
@@ -345,6 +346,9 @@ class AppShell(ft.Column):
 回傳：
     無。"""
         width = getattr(self._page_ref, "width", None) or 1280
+        # 頁首已顯示完整頁名，窄視窗優先保留單位切換空間。
+        self.breadcrumb_label.visible = width >= 540
+        self.unit_toggle.show_selected_icon = width >= 380
         if width < 800:
             self.sidebar.set_compact(False)
             self.sidebar.visible = False
@@ -354,7 +358,7 @@ class AppShell(ft.Column):
             self.workspace.padding = TOKENS.spacing_md
             self.menu_button.visible = True
             self.brand_block.width = None
-            self.brand_logo.visible = True
+            self.brand_logo.visible = width >= 400
             self.brand_text.visible = False
             self.shortcut_hint.visible = False
             self.breadcrumb_prefix.visible = False
