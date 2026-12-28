@@ -2,7 +2,7 @@
 
 ## 專案概覽
 
-[工程工具箱操作與四層架構](docs/engineering-toolbox.md) · [67 項功能對照與來源](docs/engineering-toolbox-coverage.md)
+[工程工具箱操作與四層架構](docs/engineering-toolbox.md) · [67 項功能對照與來源](docs/engineering-toolbox-coverage.md) · [自動檢查規則](docs/自動檢查規則/README.md) · [維護盤點](docs/自動檢查規則/維護盤點.md)
 
 完整工具箱使用 Python 3.12。執行 `uv sync --locked --python 3.12` 安裝鎖定依賴。
 
