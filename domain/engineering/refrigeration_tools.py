@@ -126,13 +126,21 @@ def tubes(fen):
 def split(_, capacity, trunk, main, rho, minimum, threshold, rows):
     branches = series(rows, 5, 100)
     total = flow = 0
+    risers = below = 0
     lines = []
     for i, (q, effect, fen, length, rise) in enumerate(branches, 1):
         if min(q, effect, length) <= 0 or abs(rise) > length:
             raise ValueError(f"支路 {i} 的冷量、單位製冷量、長度或高差不合理。")
         v = q / effect / (rho * tubes(fen))
         low = v * minimum
-        status = ("達門檻" if low >= threshold else "低於門檻") if rise > 0 else "無上升段"
+        status = "無上升段"
+        if rise > 0:
+            risers += 1
+            if low < threshold:
+                below += 1
+                status = "低於門檻"
+            else:
+                status = "達門檻"
         lines.append((i, q / effect, v, low, status))
         total += q
         flow += q / effect
@@ -143,6 +151,8 @@ def split(_, capacity, trunk, main, rho, minimum, threshold, rows):
         M("配置", "單一分歧盒" if trunk else "星狀直連"),
         M("配管總長（單側）", trunk + sum(r[3] for r in branches), "m"),
         M("最長路徑", trunk + max(r[3] for r in branches), "m"),
+        M("低載低於門檻的上升支路", below, "支"),
+        M("受檢上升支路", risers, "支"),
         M.table(
             "吸氣支路",
             (("支路", ""), ("流率", "kg/s"), ("設計", "m/s"), ("低載", "m/s"), ("上升段初篩", "")),

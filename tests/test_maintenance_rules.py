@@ -1,6 +1,7 @@
 """規則目錄與測試一起維護，防止舊案例在搬移時消失。"""
 
 import ast
+from importlib.util import resolve_name
 import re
 from pathlib import Path
 
@@ -28,7 +29,7 @@ def test_rule_index():
             isinstance(n, ast.Assert) or (isinstance(n, ast.Call) and ast.unparse(n.func) == "pytest.raises")
             for n in ast.walk(matches[0])
         ), line
-    assert len(numbers) >= 17 and numbers == list(range(1, len(numbers) + 1)), numbers
+    assert len(numbers) >= 19 and numbers == list(range(1, len(numbers) + 1)), numbers
 
 
 def test_coverage_inventory():
@@ -57,3 +58,32 @@ def test_domain_dependencies():
                         node.lineno,
                         name,
                     )
+
+
+def test_toolbox_module_direction():
+    # 只套用於工具箱自己定義的四層，舊頁面與組裝入口另有規則。
+    layers = {
+        "Flet_ui.ui.views.engineering_tools": 1,
+        "application.engineering.tools": 2,
+        "domain.engineering.energy": 3,
+        "domain.engineering.distribution": 3,
+        "domain.engineering.building_loads": 3,
+        "domain.engineering.refrigeration_tools": 3,
+        "domain.engineering.toolkit": 4,
+        "domain.units.toolbox": 4,
+        "infrastructure.hvac_engines": 4,
+    }
+    for module, depth in layers.items():
+        source = ROOT.joinpath(*module.split(".")).with_suffix(".py")
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8-sig"))):
+            if isinstance(node, ast.Import):
+                targets = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                name = "." * node.level + (node.module or "")
+                parent = resolve_name(name, module.rpartition(".")[0])
+                targets = [parent, *(parent + "." + alias.name for alias in node.names)]
+            else:
+                continue
+            for target in targets:
+                if target in layers:
+                    assert layers[target] > depth or (depth == layers[target] == 4), (module, node.lineno, target)

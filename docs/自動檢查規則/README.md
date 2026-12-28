@@ -6,7 +6,7 @@
 
 ## 可執行的檢查
 
-PR #27 第一輪發現 HVAC-001 至 009 所涵蓋的六類問題。010 至 013 來自邊界與操作檢查。014 至 017 是跨模組保護。使用 Python 3.12，執行 `uv run pytest -q tests/test_maintenance_rules.py tests/engineering/test_tool_units.py tests/engineering/test_tool_suite.py tests/test_flet_compatibility.py tests/characterization/test_pr1_review_finding_closure.py`。
+PR #27 第一輪發現 HVAC-001 至 009 所涵蓋的六類問題。010 至 013 來自邊界與操作檢查。014 至 017 是跨模組保護。018 和 019 來自第二輪複查。使用 Python 3.12，執行 `uv run pytest -q tests/test_maintenance_rules.py tests/engineering/test_tool_units.py tests/engineering/test_tool_suite.py tests/test_flet_compatibility.py tests/characterization/test_pr1_review_finding_closure.py`。
 
 | 編號 | 問題或觸發情境 | 驗收條件 | pytest 位置 |
 |---|---|---|---|
@@ -27,6 +27,8 @@ PR #27 第一輪發現 HVAC-001 至 009 所涵蓋的六類問題。010 至 013 �
 | HVAC-015 | 不同服務同時修改冷媒參考狀態 | 服務實例共用同一把程序鎖 | `tests/characterization/test_pr1_review_finding_closure.py::test_reference_state_services_share_process_lock` |
 | HVAC-016 | 下層反向依賴介面 | domain 不匯入 application，兩層皆不直接匯入顯示或基礎設施 | `tests/test_maintenance_rules.py::test_domain_dependencies` |
 | HVAC-017 | 需求對照表遺失或重複 | 01 至 67 各一列，入口、範圍與來源欄非空 | `tests/test_maintenance_rules.py::test_coverage_inventory` |
+| HVAC-018 | 掃描低載流率時摘要無法看出回油風險差異 | 預設支路低載比例 0.01 與 1，低於自訂門檻分別為 1 與 0 支，水平或下降段不列入分母 | `tests/engineering/test_tool_units.py::test_split_sweep_counts` |
+| HVAC-019 | 工具箱子模組間相對匯入可能繞過分層檢查 | 解析具名與相對匯入，四個計算模組不可相互依賴，共用底層不可反向引用上層 | `tests/test_maintenance_rules.py::test_toolbox_module_direction` |
 
 CI 透過現有 pytest 分組執行測試。`test_rule_index` 檢查編號連續、路徑、函式存在、直接跳過標記與斷言。測試內容是否充分仍需審查，工具無法自行辨認尚未登錄的問題。
 

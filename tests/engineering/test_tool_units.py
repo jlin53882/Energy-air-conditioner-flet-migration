@@ -185,3 +185,18 @@ def test_sweep_summary_before_details(suite):
     rows = list(csv.reader(StringIO(result.csv("Imperial"))))
     assert [r[-2] for r in rows[1:4]] == ["工況 1", "工況 2", "工況 3"]
     assert "候選水管" in rows[4][-2]
+
+
+def test_split_sweep_counts(suite):
+    raw = example("split")
+    sweep = suite.scan("split", raw, "minimum", "0.01\n1")
+    for system in ("SI", "Imperial"):
+        labels, rows = sweep.grid(system)
+        n = labels.index("低載低於門檻的上升支路 (支)")
+        total = labels.index("受檢上升支路 (支)")
+        assert [(row[n], row[total]) for row in rows] == [(1, 1), (0, 1)]
+        csv_rows = list(csv.reader(StringIO(sweep.csv(system))))
+        assert [row[csv_rows[0].index(labels[n])] for row in csv_rows[1:3]] == ["1", "0"]
+    raw["rows"] = "2.8,180,3,8,-3\n3.6,180,4,10,0"
+    _, rows = suite.scan("split", raw, "minimum", "0.01").grid("SI")
+    assert rows[0][total] == rows[0][n] == 0
