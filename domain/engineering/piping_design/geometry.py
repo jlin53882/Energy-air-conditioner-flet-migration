@@ -1,6 +1,6 @@
 """單程管路的幾何（兩段式或多段路徑）：水平段、單調垂直段、小段切分、彎頭分配與高程。
 
-座標：沿流向位置遞增，向上為正。液管 室外機→水平→垂直→室內機；吸氣管 室內機→垂直→水平→室外機。
+座標：沿流向位置遞增，向上為正。冷房液管與暖房熱氣管 室外機→水平→垂直→室內機；吸氣管與暖房液管 室內機→垂直→水平→室外機。
 室外機高程為 0，室內機高程為淨高差 Z。
 """
 
@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .common import LIQUID_ROLE, SUCTION_ROLE
+from .common import HEATING_LIQUID_ROLE, OUTWARD_ROLES, SUCTION_ROLE
 from .inputs import RouteSegment, StudyConditions
 
+_INWARD_ROLES = (SUCTION_ROLE, HEATING_LIQUID_ROLE)
 HORIZONTAL = "horizontal"
 VERTICAL = "vertical"
 RISER = "riser"
@@ -109,12 +110,12 @@ def _route_counts(route: tuple[RouteSegment, ...], segments: int) -> list[int]:
 
 
 def _route_subsegments(role: str, conditions: StudyConditions) -> tuple[SubSegment, ...]:
-    """多段路徑：液管由室外往室內，吸氣管反向（高差變號）。"""
-    if role not in (LIQUID_ROLE, SUCTION_ROLE):
+    """多段路徑：往室內的管別照路徑順序，往室外的反向（高差變號）。"""
+    if role not in (*OUTWARD_ROLES, *_INWARD_ROLES):
         raise ValueError(f"未知的管別：{role}")
     parts = list(zip(conditions.route, _route_counts(conditions.route, conditions.segments), strict=True))
     sign, elevation = 1.0, 0.0
-    if role == SUCTION_ROLE:
+    if role in _INWARD_ROLES:
         parts.reverse()
         sign, elevation = -1.0, conditions.net_height_m
     result: list[SubSegment] = []
@@ -136,7 +137,7 @@ def build_subsegments(role: str, conditions: StudyConditions) -> tuple[SubSegmen
     """建立某一管路的所有計算小段。
 
 參數：
-    role: ``liquid`` 或 ``suction``。
+    role: 管別（見 ``common`` 的四種）。
     conditions: 研究條件。
 
 回傳：
@@ -146,10 +147,10 @@ def build_subsegments(role: str, conditions: StudyConditions) -> tuple[SubSegmen
     n_h, n_v = section_segment_counts(conditions)
     z_net = conditions.net_height_m
     total = conditions.total_length_m
-    if role == LIQUID_ROLE:
+    if role in OUTWARD_ROLES:
         z_start, z_end = 0.0, z_net
         order = ((HORIZONTAL, n_h, conditions.horizontal_length_m, 0.0), (VERTICAL, n_v, conditions.vertical_length_m, z_net))
-    elif role == SUCTION_ROLE:
+    elif role in _INWARD_ROLES:
         z_start, z_end = z_net, 0.0
         order = ((VERTICAL, n_v, conditions.vertical_length_m, -z_net), (HORIZONTAL, n_h, conditions.horizontal_length_m, 0.0))
     else:

@@ -30,6 +30,39 @@ class RouteSegment:
 
 
 @dataclass(frozen=True)
+class HeatingDuty:
+    """暖房工況；配管、冷媒與等熵效率和冷房共用。室內機是冷凝器，節流在室外機。"""
+
+    capacity_w: float = 6000.0
+    """暖房能力 Qh：指定值，不是機器在某外氣溫度下能給的熱量。"""
+    evaporating_temperature_k: float = 275.15
+    """室外側蒸發溫度（混合冷媒為露點）。"""
+    condensing_temperature_k: float = 318.15
+    """室內側冷凝溫度（混合冷媒為泡點）。"""
+    superheat_k: float = 5.0
+    subcooling_k: float = 5.0
+
+    def validate(self) -> None:
+        """檢查輸入合理性；訊息以「暖房」開頭，供欄位提示。
+
+引發：
+    PipingDesignInputError：任何欄位不合理時。"""
+        numbers = {"Qh": self.capacity_w, "Te": self.evaporating_temperature_k, "Tc": self.condensing_temperature_k,
+                   "SH": self.superheat_k, "SC": self.subcooling_k}
+        for name, value in numbers.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise PipingDesignInputError(f"暖房 {name} 請輸入數值")
+        if self.capacity_w <= 0:
+            raise PipingDesignInputError("暖房 Qh 必須大於 0")
+        if self.evaporating_temperature_k <= 0 or self.evaporating_temperature_k >= self.condensing_temperature_k:
+            raise PipingDesignInputError("暖房 Te 必須是有效溫度且低於 Tc")
+        if self.superheat_k < 0:
+            raise PipingDesignInputError("暖房 SH 不可為負")
+        if self.subcooling_k < 0:
+            raise PipingDesignInputError("暖房 SC 不可為負")
+
+
+@dataclass(frozen=True)
 class StudyConditions:
     """研究的物理條件；改變任一欄位都會使結果失效。
 
@@ -57,6 +90,8 @@ class StudyConditions:
     """膨脹閥位置。預設室內，讓沒有此欄位的舊案例維持原本的算法；新案例由組合根設為室外。"""
     route: tuple[RouteSegment, ...] = ()
     """多段路徑；空的表示「一段水平加一段垂直」。有值時總長、高差、彎頭數與室內機位置都由它推得（見 ``with_route``）。"""
+    heating: HeatingDuty | None = None
+    """暖房工況；None 表示冷專機或沒有此欄位的舊案例，只計算冷房。"""
 
     @property
     def horizontal_length_m(self) -> float:
@@ -131,6 +166,10 @@ class StudyConditions:
             raise PipingDesignInputError("分段數必須是 2 以上的整數")
         if not self.oil_thresholds_m_s or any(v <= 0 for v in self.oil_thresholds_m_s):
             raise PipingDesignInputError("回油門檻必須是正數")
+        if self.heating is not None:
+            if self.metering != Metering.OUTDOOR:
+                raise PipingDesignInputError("暖房只支援膨脹閥在室外機")
+            self.heating.validate()
 
     def _validate_route(self) -> None:
         if len(self.route) > MAX_ROUTE_SEGMENTS:
@@ -164,6 +203,8 @@ class StudyConditions:
         data["oil_thresholds_m_s"] = list(self.oil_thresholds_m_s)
         data["metering"] = self.metering.value
         data["route"] = [asdict(part) for part in self.route]
+        if self.heating is None:
+            del data["heating"]  # 冷專案例的內容與指紋不因新增暖房而改變
         return data
 
     @classmethod
@@ -180,6 +221,8 @@ class StudyConditions:
         values["oil_thresholds_m_s"] = tuple(values["oil_thresholds_m_s"])
         values["metering"] = Metering(values.get("metering", Metering.INDOOR))
         values["route"] = tuple(RouteSegment(**part) for part in values.get("route", ()))
+        duty = values.get("heating")
+        values["heating"] = None if duty is None else HeatingDuty(**duty)
         return cls(**values)
 
 

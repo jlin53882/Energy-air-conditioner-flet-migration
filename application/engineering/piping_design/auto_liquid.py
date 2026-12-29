@@ -9,6 +9,7 @@ from domain.engineering.piping_design.results import (
 
 from domain.engineering.piping_design.catalog import SIZE_IDS
 
+from .heating_view import heating_accepts, heating_warning
 from .presentation import Fmt, failure_message, is_outdoor, size_label, thin_check, thin_name
 from .session import MIN_SC_K, PipingDesignSession
 
@@ -49,6 +50,8 @@ def auto_liquid_notice(session: PipingDesignSession, fmt: Fmt) -> tuple[str, str
     if is_outdoor(result.conditions) and thin_sizes_vary_by_maker(result.conditions.fluid, result.conditions.capacity_w):
         notes.append(MIXED_THIN_TEXT)
     warnings = []
+    if warm := heating_warning(result, session.selection.liquid_size_id, session.selection.suction_size_id, fmt):
+        warnings.append(warm.rstrip("。"))
     if isinstance(combo, ValidCombination):
         notes.append(f"目前最低 SC {fmt.delta_t(combo.liquid.min_margin_k)}" if not combo.liquid.two_phase
                      else "目前{0} {1}".format(*thin_check(combo.liquid, fmt)))
@@ -141,6 +144,9 @@ def selection_reasons(session, fmt):
                     details.append(f"最低 SC {fmt.delta_t(candidate.min_margin_k)} 裕量不足")
                 else:
                     details.append(issue)
+            if not details and study.heating is not None and not any(
+                    heating_accepts(study.heating, *((smaller, other) if lines is study.liquid_lines else (other, smaller))) for other in SIZE_IDS):
+                details.append("暖房沒有合格的組合")
             why = "、".join(details) or "未形成符合條件的有效組合"
         notes.append(f"{name} {size_label(smaller)} {why}，選用 {size_label(sid)}。")
     return notes

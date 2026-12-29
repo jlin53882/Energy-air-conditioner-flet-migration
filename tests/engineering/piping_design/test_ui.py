@@ -70,7 +70,7 @@ def view(tmp_path_factory):
 
     root = tmp_path_factory.mktemp("piping")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
-    session.with_conditions(metering=Metering.INDOOR)
+    session.with_conditions(metering=Metering.INDOOR, heating=None)
     assert CalculationOutcome
     return PipingDesignView(session, runner=InlineRunner(), services=services)
 

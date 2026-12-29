@@ -37,7 +37,7 @@ class InlineRunner:
 def view(tmp_path_factory):
     root = tmp_path_factory.mktemp("outdoor")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
-    session.with_conditions(segments=50)
+    session.with_conditions(segments=50, heating=None)
     workspace = PipingDesignView(session, runner=InlineRunner(), services=services)
     workspace.perform_calculation()
     return workspace
@@ -75,7 +75,7 @@ def test_new_workspace_starts_with_the_valve_outdoors(view, result):
     assert result.conditions.metering == Metering.OUTDOOR
     assert view.session.selection == PipeSelection("acr_1_4", "acr_1_2")  # R32 5 kW：2 分／4 分
     row = texts(view.system_row)
-    assert all(word in row for word in ("一對一", "冷房", "室外機膨脹", "R32"))
+    assert all(word in row for word in ("一對一", "冷專", "室外機膨脹", "R32"))
 
 
 @pytest.mark.parametrize("key", ["cycle", "pipe", "ana", "verify", "case"])

@@ -177,7 +177,7 @@ def test_convergence_request_is_frozen_and_keeps_each_n(provider, solved, tmp_pa
     from Flet_ui.engineering.piping_design_composition import build_piping_design
 
     _session, services = build_piping_design(JsonDocumentStore(tmp_path / "docs"), tmp_path / "out")
-    _session.with_conditions(metering=Metering.INDOOR)
+    _session.with_conditions(metering=Metering.INDOOR, heating=None)
     request = services.make_request(solved)
     assert request is not None
     rows = services.convergence(request)
@@ -196,7 +196,7 @@ def test_profile_png_cache_key_uses_curve_not_totals(solved, tmp_path):
     from Flet_ui.engineering.piping_design_composition import build_piping_design
 
     _session, services = build_piping_design(JsonDocumentStore(tmp_path / "docs"), tmp_path / "out")
-    _session.with_conditions(metering=Metering.INDOOR)
+    _session.with_conditions(metering=Metering.INDOOR, heating=None)
     line = solved.current_combination().liquid
     first = services.profile_png(line, "t")
     assert first and services.profile_png(line, "t") is first
@@ -334,7 +334,7 @@ def test_diagram_paths_follow_the_model_and_invalid_cycles_are_not_drawn(solved,
     from Flet_ui.engineering.piping_design_composition import build_piping_design
 
     _s, services = build_piping_design(JsonDocumentStore(tmp_path / "d"), tmp_path / "o")
-    _s.with_conditions(metering=Metering.INDOOR)
+    _s.with_conditions(metering=Metering.INDOOR, heating=None)
     result = solved.result
     from domain.engineering.piping_design.properties import FluidModel
 

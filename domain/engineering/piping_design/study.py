@@ -9,10 +9,12 @@ from math import isfinite
 from domain.refrigeration.states import StateQueryError
 
 from .catalog import SIZE_IDS, resolve_size
-from .common import LIQUID_ROLE, SUCTION_ROLE, DataMissing, FailureCode, Metering
+from .common import GRAVITY, LIQUID_ROLE, SUCTION_ROLE, DataMissing, FailureCode, Metering
 from .cycle import CycleAssemblyError, complete_cycle, solve_baseline, solve_boundary
+from .heating import HeatingCombination, HeatingStudy, solve_heating
 from .inputs import StudyConditions
 from .marching import march_line
+from .pipe_inventory import StudyInventory, coil_phases, line_inventory
 from .oil_return import assess_oil_return
 from .properties import FluidModel, PipingPropertyProvider
 from .two_phase import march_two_phase
@@ -38,6 +40,10 @@ class StudyResult:
     """液管摩擦參考壓差（等效 1 K），只提醒不淘汰。"""
     suction_limit_pa: float | None
     """吸氣管摩擦上限（等效 1.5 K），超過即淘汰。"""
+    heating: HeatingStudy | None = None
+    """暖房結果；冷專（沒有暖房工況）時為 None。"""
+    inventory: StudyInventory | None = None
+    """兩支連接管的模型存量與熱交換器端點狀態。"""
 
     def combination(self, liquid_id: str, suction_id: str) -> CombinationResult:
         """取得某一組合。
@@ -183,5 +189,24 @@ def solve_study(provider: PipingPropertyProvider, conditions: StudyConditions,
         model, boundary.condensing_pressure_pa, conditions.condensing_temperature_k, 0.0, friction_threshold_k(LIQUID_ROLE))
     suction_limit = saturation_drop(model, boundary.evaporating_pressure_pa, conditions.evaporating_temperature_k, 1.0,
                                     friction_threshold_k(SUCTION_ROLE))
-    return StudyResult(conditions, boundary, baseline, liquid_lines, suction_lines, combinations,
-                       model.state_queries, model.transport_queries, liquid_reference, suction_limit)
+    heating = None if conditions.heating is None else solve_heating(model, conditions, should_cancel)
+    queries = model.state_queries, model.transport_queries
+    inventory = _inventory(model, boundary, liquid_lines, suction_lines, heating)
+    return StudyResult(conditions, boundary, baseline, liquid_lines, suction_lines, combinations, *queries,
+                       liquid_reference, suction_limit, heating, inventory)
+
+
+def _inventory(model: FluidModel, boundary: Boundary, liquid_lines: dict[str, LineResult], suction_lines: dict[str, LineResult],
+               heating: HeatingStudy | None) -> StudyInventory:
+    cooling = {(role, size_id): line_inventory(model, line) for role, lines in
+               ((LIQUID_ROLE, liquid_lines), (SUCTION_ROLE, suction_lines))
+               for size_id, line in lines.items() if isinstance(line, LineSolution)}
+    coils = coil_phases(model, boundary.condensing_pressure_pa, boundary.evaporating_pressure_pa, boundary.h5_j_kg)
+    if heating is None:
+        return StudyInventory(cooling, {}, coils, None)
+    warm = heating.boundary
+    lines = {key: (line_inventory(model, combo.liquid), line_inventory(model, combo.gas))
+             for key, combo in heating.combinations.items() if isinstance(combo, HeatingCombination)}
+    return StudyInventory(cooling, lines, coils, coil_phases(
+        model, warm.condensing_pressure_pa, warm.evaporating_pressure_pa,
+        heating.baseline.states["5"].enthalpy_j_kg + GRAVITY * warm.net_height_m))

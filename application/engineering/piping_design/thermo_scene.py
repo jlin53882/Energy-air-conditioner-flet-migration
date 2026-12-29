@@ -11,8 +11,8 @@ from .scene import Dot, Label, Point, Poly, Scene, arrow, decimals, nice_ticks
 
 PATH_PREFIX = {"compressor": "壓縮機", "condenser": "冷凝器", "liquid": "液管", "valve": "膨脹閥", "evaporator": "蒸發器",
                "suction": "吸氣管"}
-OFF_PH = {"1": (14, 20), "2": (10, -10), "4": (-23, -14), "5": (14, 22), "6": (-34, 18), "7": (8, 22), "8": (-18, -16)}
-OFF_TS = {"1": (14, 18), "2": (10, -8), "4": (-22, -12), "5": (-22, 18), "6": (-34, 16), "7": (8, 20), "8": (-20, -14)}
+OFF_PH = {"1": (14, 20), "2": (10, -10), "3": (14, 20), "4": (-23, -14), "5": (14, 22), "6": (-34, 18), "7": (8, 22), "8": (-18, -16)}
+OFF_TS = {"1": (14, 18), "2": (10, -8), "3": (14, 18), "4": (-22, -12), "5": (-22, 18), "6": (-34, 16), "7": (8, 20), "8": (-20, -14)}
 ZOOMABLE = ("liquid", "suction")
 
 
@@ -23,6 +23,8 @@ def _xy(point: DiagramPoint, ph: bool) -> tuple[float, float]:
 
 def _path_of(diagram: CycleDiagram, key: str) -> DiagramPath | None:
     prefix = "細管" if key == "liquid" and diagram.outdoor else PATH_PREFIX[key]
+    if key == "suction" and diagram.heating:
+        prefix = "熱氣管"
     return next((p for p in diagram.paths if p.name.startswith(prefix)), None)
 
 
@@ -98,7 +100,7 @@ def _zoom_box(component: str, current: CycleDiagram, baseline: CycleDiagram, ph:
     if path:
         pts += [_xy(p, ph) for p in path.points]
     for diagram in (current, baseline):
-        for name in component_io(diagram.outdoor)[component][1:3]:
+        for name in component_io(diagram.outdoor, diagram.heating)[component][1:3]:
             point = _label_point(diagram, name)
             if point:
                 pts.append(_xy(point, ph))
@@ -250,9 +252,9 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
         if crit is not None:
             clip.append(Dot(*scr(crit), 3, "mu"))
             clip.append(Label(scr(crit)[0] + 7, scr(crit)[1] - 7, "臨界點", 11, "mu", mono=False))
-    want = set(point.split(",")) if point else set(component_io(current.outdoor)[component][1:3])
+    want = set(point.split(",")) if point else set(component_io(current.outdoor, current.heating)[component][1:3])
     arrows: list = []
-    for key in component_order(current.outdoor):
+    for key in component_order(current.outdoor, current.heating):
         path = _path_of(current, key)
         if path is None or len(path.points) < 2:
             continue
@@ -276,7 +278,7 @@ def thermo_scene(dome: Dome, current: CycleDiagram, baseline: CycleDiagram, *, m
     clip.extend(arrows)
     if with_baseline:
         seq: list[tuple[float, float]] = []
-        for key in component_order(baseline.outdoor):
+        for key in component_order(baseline.outdoor, baseline.heating):
             path = _path_of(baseline, key)
             if path:
                 seq += [scr(p) for p in path.points]

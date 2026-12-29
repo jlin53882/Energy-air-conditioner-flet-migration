@@ -13,6 +13,14 @@ ENTHALPY_TOLERANCE_J_KG = 1.0
 
 LIQUID_ROLE = "liquid"
 SUCTION_ROLE = "suction"
+HEATING_LIQUID_ROLE = "heating_liquid"
+"""暖房的細管：過冷液由室內機流回室外機。"""
+HOT_GAS_ROLE = "hot_gas"
+"""暖房的粗管：高壓排氣由室外機流向室內機。"""
+LIQUID_ROLES = (LIQUID_ROLE, HEATING_LIQUID_ROLE)
+"""管內必須全程過冷的管別。"""
+OUTWARD_ROLES = (LIQUID_ROLE, HOT_GAS_ROLE)
+"""由室外機流向室內機的管別；其餘反向。"""
 
 
 class IndoorPosition(StrEnum):

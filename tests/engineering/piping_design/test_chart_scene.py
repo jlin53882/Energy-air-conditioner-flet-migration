@@ -101,7 +101,7 @@ def chart_data(request, tmp_path_factory):
     conditions = StudyConditions(**{"segments": 20, **_CHART_CASES[request.param]})
     root = tmp_path_factory.mktemp("chart")
     session, services = build_piping_design(JsonDocumentStore(root / "cases"), root / "out")
-    session.with_conditions(metering=Metering.INDOOR)
+    session.with_conditions(metering=Metering.INDOOR, heating=None)
     session.set_conditions(conditions)
     result = session.run_blocking()
     sel = session.selection

@@ -107,7 +107,7 @@ def test_blend_runs_through_every_tab_diagram_and_export(tmp_path, fluid):
             on_done(run_work(work))
 
     session, services = build_piping_design(JsonDocumentStore(tmp_path / "cases"), tmp_path / "out")
-    session.with_conditions(metering=Metering.INDOOR)
+    session.with_conditions(metering=Metering.INDOOR, heating=None)
     view = PipingDesignView(session, runner=InlineRunner(), services=services)
     session.set_conditions(StudyConditions(fluid=fluid, segments=20))
     session.run_blocking()

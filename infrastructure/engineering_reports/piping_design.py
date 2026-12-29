@@ -8,17 +8,23 @@ from __future__ import annotations
 
 import csv
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from domain.engineering.piping_design import MODEL_VERSION
 from domain.engineering.piping_design.catalog import CATALOG_VERSION, SIZE_IDS
+from domain.engineering.piping_design.heating import HeatingCombination, hot_gas_notices
 from domain.engineering.piping_design.results import (
     LineSolution, ValidCombination, design_issues, design_notices, friction_threshold_k,
 )
 from domain.engineering.piping_design.study import StudyResult
 
 from .figures import SERIES, TEXT, TEXT2, _save, _style, configure_fonts
+
+
+HEATING_COLUMNS = ["heating_status", "heating_COP", "heating_delta_COP_percent", "heating_liquid_min_subcooling_K",
+                   "hot_gas_friction_elbows_Pa", "hot_gas_max_velocity_m_s", "heating_liquid_design", "hot_gas_notice"]
 
 
 def _open(path: Path):
@@ -39,12 +45,15 @@ def write_matrix_csv(study: StudyResult, path: Path) -> Path:
               "liquid_min_subcooling_K", "suction_max_velocity_m_s", "reason",
               "liquid_friction_elbows_Pa", "suction_friction_elbows_Pa", "liquid_dt_K", "suction_dt_K",
               "delta_power_W", "liquid_design", "suction_design", "liquid_notice", "suction_notice", "metering", "thin_dp_share"]
+    if study.heating is not None:
+        header += HEATING_COLUMNS
     with _open(path) as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(header)
         for liquid_id in SIZE_IDS:
             for suction_id in SIZE_IDS:
                 combo = study.combination(liquid_id, suction_id)
+                warm = _heating_cells(study, liquid_id, suction_id)
                 if isinstance(combo, ValidCombination):
                     writer.writerow([
                         liquid_id, suction_id, "valid", combo.cycle.performance.cop, combo.delta_cop_percent,
@@ -57,14 +66,26 @@ def write_matrix_csv(study: StudyResult, path: Path) -> Path:
                         "、".join(design_issues(combo.liquid, None)) or "符合條件",
                         "、".join(design_issues(combo.suction, study.suction_limit_pa)) or "符合條件",
                         "、".join(design_notices(combo.liquid)), "、".join(design_notices(combo.suction)),
-                        study.conditions.metering.value, combo.liquid.dp_share,
+                        study.conditions.metering.value, combo.liquid.dp_share, *warm,
                     ])
                 else:
                     cause = combo.cause
                     reason = getattr(cause, "message", None) or getattr(cause, "reason", "")
                     writer.writerow([liquid_id, suction_id, getattr(getattr(cause, "code", None), "value", "invalid"),
-                                     "", "", "", "", "", "", reason, *([""] * 9), study.conditions.metering.value, ""])
+                                     "", "", "", "", "", "", reason, *([""] * 9), study.conditions.metering.value, "", *warm])
     return path
+
+
+def _heating_cells(study: StudyResult, liquid_id: str, gas_id: str) -> list:
+    if study.heating is None:
+        return []
+    combo = study.heating.combinations[(liquid_id, gas_id)]
+    if not isinstance(combo, HeatingCombination):
+        cause = combo.cause
+        return [getattr(cause, "message", None) or getattr(cause, "reason", ""), *([""] * (len(HEATING_COLUMNS) - 1))]
+    perf = combo.cycle.performance
+    return ["valid", perf.cop, combo.delta_cop_percent, combo.liquid.min_margin_k, combo.gas.dp_friction_with_elbows_pa,
+            combo.gas.max_velocity_m_s, "、".join(design_issues(combo.liquid, None)) or "符合條件", "、".join(hot_gas_notices(combo.gas))]
 
 
 def write_profile_csv(line: LineSolution, path: Path) -> Path:
@@ -92,13 +113,14 @@ def write_profile_csv(line: LineSolution, path: Path) -> Path:
     return path
 
 
-def result_document(study: StudyResult, liquid_id: str, suction_id: str) -> dict[str, Any]:
+def result_document(study: StudyResult, liquid_id: str, suction_id: str, charge: dict[str, Any] | None = None) -> dict[str, Any]:
     """目前組合的結果 JSON 文件。
 
 參數：
     study: 研究結果。
     liquid_id: 液管管徑 ID。
     suction_id: 吸氣管管徑 ID。
+    charge: 冷媒存量資料（由應用層整理；管路模型、原廠追加與整機假設各自一節）。
 
 回傳：
     可序列化 dict。"""
@@ -119,9 +141,7 @@ def result_document(study: StudyResult, liquid_id: str, suction_id: str) -> dict
             "pressure_ratio": combo.cycle.states["2"].pressure_pa / combo.cycle.states["1"].pressure_pa,
         }
         document["states"] = {
-            key: {"p_pa": p.pressure_pa, "t_k": p.temperature_k, "h_j_kg": p.enthalpy_j_kg, "s_j_kg_k": p.entropy_j_kg_k,
-                  "rho_kg_m3": p.density_kg_m3, "phase": p.phase, "source": p.source}
-            for key, p in combo.cycle.states.items()
+            key: _state_document(p) for key, p in combo.cycle.states.items()
         }
         for name, line in (("liquid_line", combo.liquid), ("suction_line", combo.suction)):
             limit = None if line.role == "liquid" else study.suction_limit_pa
@@ -144,10 +164,37 @@ def result_document(study: StudyResult, liquid_id: str, suction_id: str) -> dict
             "side": combo.side, "code": getattr(getattr(cause, "code", None), "value", "unknown"),
             "message": getattr(cause, "message", None) or getattr(cause, "reason", ""),
         }
+    if study.heating is not None:
+        document["heating"] = _heating_document(study, liquid_id, suction_id)
+    if charge is not None:
+        document["refrigerant_inventory"] = charge
     return document
 
 
-def write_result_json(study: StudyResult, liquid_id: str, suction_id: str, path: Path) -> Path:
+def _state_document(p) -> dict[str, Any]:
+    return {"p_pa": p.pressure_pa, "t_k": p.temperature_k, "h_j_kg": p.enthalpy_j_kg, "s_j_kg_k": p.entropy_j_kg_k,
+            "rho_kg_m3": p.density_kg_m3, "phase": p.phase, "source": p.source}
+
+
+def _heating_document(study: StudyResult, liquid_id: str, gas_id: str) -> dict[str, Any]:
+    combo = study.heating.combinations[(liquid_id, gas_id)]
+    document: dict[str, Any] = {"baseline_cop": study.heating.baseline.performance.cop}
+    if not isinstance(combo, HeatingCombination):
+        cause = combo.cause
+        return {**document, "status": "invalid", "side": combo.side,
+                "message": getattr(cause, "message", None) or getattr(cause, "reason", "")}
+    return {
+        **document, "status": "valid", "performance": {**asdict(combo.cycle.performance), "delta_cop_percent": combo.delta_cop_percent,
+                                                        "extra_power_w": combo.extra_power_w},
+        "states": {key: _state_document(p) for key, p in combo.cycle.states.items()},
+        **{name: {"dp_total_pa": line.dp_total_pa, "dp_friction_pa": line.dp_friction_pa, "dp_elbows_pa": line.dp_elbows_pa,
+                  "dp_elevation_pa": line.dp_elevation_pa, "min_margin_k": line.min_margin_k, "max_velocity_m_s": line.max_velocity_m_s}
+           for name, line in (("liquid_line", combo.liquid), ("hot_gas_line", combo.gas))},
+        "liquid_issues": list(design_issues(combo.liquid, None)), "hot_gas_notices": list(hot_gas_notices(combo.gas)),
+    }
+
+
+def write_result_json(study: StudyResult, liquid_id: str, suction_id: str, path: Path, charge: dict[str, Any] | None = None) -> Path:
     """寫出結果 JSON（標準 JSON，拒絕 NaN）。
 
 參數：
@@ -155,11 +202,12 @@ def write_result_json(study: StudyResult, liquid_id: str, suction_id: str, path:
     liquid_id: 液管管徑 ID。
     suction_id: 吸氣管管徑 ID。
     path: 輸出檔。
+    charge: 冷媒存量資料。
 
 回傳：
     輸出檔路徑。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result_document(study, liquid_id, suction_id), ensure_ascii=False, indent=2, allow_nan=False)
+    path.write_text(json.dumps(result_document(study, liquid_id, suction_id, charge), ensure_ascii=False, indent=2, allow_nan=False)
                     + "\n", encoding="utf-8", newline="\n")
     return path
 
