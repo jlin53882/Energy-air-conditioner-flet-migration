@@ -13,7 +13,7 @@ from domain.engineering.trace import StepKind
 
 from ...theme import TOKENS, style_dropdown
 from .context import TabContext
-from .presentation import fmt
+from .presentation import fmt_equals
 from .widgets import caption, safe_update, text
 
 STEP_PAGE = 30
@@ -40,9 +40,9 @@ def step_card(s: Any) -> ft.Control:
         if s.unit_check:
             lines.append(caption(f"量綱：{s.unit_check}"))
     for v in s.inputs[:16]:
-        lines.append(text(f"  已知 {v.symbol} = {fmt(v.value, 10)} {v.unit}　{v.source or v.description}", size=TOKENS.caption))
+        lines.append(text(f"  已知 {v.symbol} {fmt_equals(v.value, 10)} {v.unit}　{v.source or v.description}", size=TOKENS.caption))
     for v in s.outputs[:16]:
-        lines.append(text(f"  → {v.symbol} = {fmt(v.value, 10)} {v.unit}", size=TOKENS.caption, weight=ft.FontWeight.W_600))
+        lines.append(text(f"  → {v.symbol} {fmt_equals(v.value, 10)} {v.unit}", size=TOKENS.caption, weight=ft.FontWeight.W_600))
     for a in s.assumptions[:4]:
         lines.append(caption(f"假設：{a}"))
     if s.kind is StepKind.CHECK:

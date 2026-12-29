@@ -1374,7 +1374,19 @@ def _flatten(data: Any, prefix: str = "") -> dict[str, Any]:
     return out
 
 
-_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+# 字串裡的數字：一般寫法、e 記號，或舊存檔裡顯示用的「3.2×10^-13」（見 domain.number_text；「≈0」以 0 比較）
+_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+|×10\^[-+]?\d+)?")
+
+
+def _number(text: str) -> float:
+    return float(text.replace("×10^", "e"))
+
+
+def _near_zero_as_number(text: str) -> str:
+    """顯示文字裡的「≈ 0」（接近 0 的值，見 domain.number_text.equals）視為「= 0」，以數值容差比較。"""
+    return text.replace("≈ 0", "= 0").replace("≈0", "0")
+
+
 _ABS_TOL = 1e-9  # 殘差等接近 0 的量（例如 9e-13 W 與 0 W）以絕對容差比較
 
 
@@ -1388,9 +1400,10 @@ def _close(a: Any, b: Any, rel_tol: float) -> bool:
             return True
         return math.isclose(a, b, rel_tol=rel_tol, abs_tol=_ABS_TOL)
     if isinstance(a, str) and isinstance(b, str) and a != b:
+        a, b = _near_zero_as_number(a), _near_zero_as_number(b)
         if _NUMBER.sub("#", a) != _NUMBER.sub("#", b):
             return False
-        return all(math.isclose(float(x), float(y), rel_tol=max(rel_tol, 1e-6), abs_tol=_ABS_TOL)
+        return all(math.isclose(_number(x), _number(y), rel_tol=max(rel_tol, 1e-6), abs_tol=_ABS_TOL)
                    for x, y in zip(_NUMBER.findall(a), _NUMBER.findall(b)))
     return a == b
 
