@@ -31,7 +31,7 @@
 | 15　單一分歧盒 | split|共用管只計一次，尚無分歧盒閥控與壓降。 | [R4](https://github.com/jlin53882/Energy-air-conditioner-flet-migration/blob/6a43bff1d3479c1179f9075624f53431e8f9b664/docs/split_ac/reference_digest.md) · [R8](https://github.com/jlin53882/Energy-air-conditioner-flet-migration/blob/6a43bff1d3479c1179f9075624f53431e8f9b664/docs/split_ac/design_template.md) |
 | 16　保溫、防結露與管路得熱 | insulate|圓筒穩態熱阻與露點裕量，未模擬熱橋。 | [R4](https://github.com/jlin53882/Energy-air-conditioner-flet-migration/blob/6a43bff1d3479c1179f9075624f53431e8f9b664/docs/split_ac/reference_digest.md) · [HT](https://github.com/CalebBell/ht/tree/85e0ee686ec91b35919925fd31d73d140a9de135) · [PS](https://github.com/psychrometrics/psychrolib/tree/3066345dc8cf91bf59134147cf917f982c1fce13) |
 | 17　現場冷量實測 | coil|以入口比容計算空氣側全熱差。未整合儀表不確定度。 | [PS](https://github.com/psychrometrics/psychrolib/tree/3066345dc8cf91bf59134147cf917f982c1fce13) · [R6](https://github.com/jlin53882/Energy-air-conditioner-flet-migration/blob/6a43bff1d3479c1179f9075624f53431e8f9b664/docs/engineering_phase1/model_limitations.md) |
-| 18　兩相壓降方法比較 | twophase|三種水平光滑管摩擦式，固定乾度，未計加速及重力。 | [R3](https://github.com/jlin53882/Energy-air-conditioner-flet-migration/blob/6a43bff1d3479c1179f9075624f53431e8f9b664/docs/piping_design/user_guide.md) · [FL](https://github.com/CalebBell/fluids/tree/7737f7051109d4de62cfccfc38af37a9214c3103) · [F1](https://fluids.readthedocs.io/fluids.two_phase.html) |
+| 18　兩相壓降方法比較 | twophase|可按冷媒與絕壓取得兩相物性。三種水平光滑管摩擦式，固定乾度，未計加速及重力。 | [R3](https://github.com/jlin53882/Energy-air-conditioner-flet-migration/blob/6a43bff1d3479c1179f9075624f53431e8f9b664/docs/piping_design/user_guide.md) · [FL](https://github.com/CalebBell/fluids/tree/7737f7051109d4de62cfccfc38af37a9214c3103) · [F1](https://fluids.readthedocs.io/fluids.two_phase.html) |
 
 ## 建築與空氣處理
 
@@ -49,7 +49,7 @@
 
 | 主題 | 入口或程式鍵 | 可用範圍與缺口 | 參考 |
 |---|---|---|---|
-| 26　風管尺寸與摩擦計算尺 | duct、round|固定高度掃描偶數寬度。圓管指定直徑，未做可拖拉的計算尺。 | [A1](https://handbook.ashrae.org/handbooks/f17/si/F17_Ch21/f17_ch21_si.aspx) · [FL](https://github.com/CalebBell/fluids/tree/7737f7051109d4de62cfccfc38af37a9214c3103) · [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) · [B09](https://github.com/chenguangwu/chenguangwu.github.io/blob/d4ba69a56a0bc6c88bdf20c5652e6b05ed6dfdb3/tools/hvac/duct-calculator.html) |
+| 26　風管尺寸與摩擦計算尺 | duct、round|依溫濕度及絕壓求密度、黏度與 Re，可手動指定物性。固定高度掃描偶數寬度。圓管指定直徑，未做可拖拉的計算尺。 | [A1](https://handbook.ashrae.org/handbooks/f17/si/F17_Ch21/f17_ch21_si.aspx) · [FL](https://github.com/CalebBell/fluids/tree/7737f7051109d4de62cfccfc38af37a9214c3103) · [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) · [B09](https://github.com/chenguangwu/chenguangwu.github.io/blob/d4ba69a56a0bc6c88bdf20c5652e6b05ed6dfdb3/tools/hvac/duct-calculator.html) |
 | 27　風管局部阻力 | duct、round|同一參考動壓的 ΣK，未收錄各型接頭圖表。 | [A1](https://handbook.ashrae.org/handbooks/f17/si/F17_Ch21/f17_ch21_si.aspx) · [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) |
 | 28　風管網路與平衡 | branches|共用段加並聯路徑設計壓差，無任意網路迭代。 | [A1](https://handbook.ashrae.org/handbooks/f17/si/F17_Ch21/f17_ch21_si.aspx) · [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) |
 | 29　風機工作點與耗電 | fan、curve|平方曲線交點及風機耗電，效率為指定常數。 | [B04](https://github.com/chenguangwu/chenguangwu.github.io/blob/d4ba69a56a0bc6c88bdf20c5652e6b05ed6dfdb3/tools/hvac/fan-selector.html) · [A1](https://handbook.ashrae.org/handbooks/f17/si/F17_Ch21/f17_ch21_si.aspx) · [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) |
@@ -61,8 +61,8 @@
 
 | 主題 | 入口或程式鍵 | 可用範圍與缺口 | 參考 |
 |---|---|---|---|
-| 33　冰水與冷卻水流量 | water|給定熱量、溫差、密度及比熱。 | [K9](https://www.cky.com.tw/tools/pipe-sizing) · [CP](https://github.com/CoolProp/CoolProp/tree/e965eb08983991dc7c35515c43b9b594508bffec) |
-| 34　水管選徑與阻力 | pipe|依實內徑、允許速度與摩擦篩選。無公稱規格庫。 | [K9](https://www.cky.com.tw/tools/pipe-sizing) · [FL](https://github.com/CalebBell/fluids/tree/7737f7051109d4de62cfccfc38af37a9214c3103) · [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) |
+| 33　冰水與冷卻水流量 | water|給定熱量及溫差，依水溫和絕壓取得密度與比熱，支援手動。 | [K9](https://www.cky.com.tw/tools/pipe-sizing) · [CP](https://github.com/CoolProp/CoolProp/tree/e965eb08983991dc7c35515c43b9b594508bffec) |
+| 34　水管選徑與阻力 | pipe|依水溫求密度及黏度，逐管徑計算 Re、流速與摩擦。無公稱規格庫。 | [K9](https://www.cky.com.tw/tools/pipe-sizing) · [FL](https://github.com/CalebBell/fluids/tree/7737f7051109d4de62cfccfc38af37a9214c3103) · [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) |
 | 35　泵浦揚程與工作點 | pump、curve|揚程、功率及有界交點，不含泵群控制。 | [A2](https://handbook.ashrae.org/Handbooks/A23/IP/A23_Ch04/A23_Ch04_ip.aspx) · [B05](https://github.com/chenguangwu/chenguangwu.github.io/blob/d4ba69a56a0bc6c88bdf20c5652e6b05ed6dfdb3/tools/hvac/pump-calculator.html) |
 | 36　吸入條件與膨脹桶 | npsh、tank|吸入裕量與氣囊等溫下限，非安全設計認證。 | [A2](https://handbook.ashrae.org/Handbooks/A23/IP/A23_Ch04/A23_Ch04_ip.aspx) · [CP](https://github.com/CoolProp/CoolProp/tree/e965eb08983991dc7c35515c43b9b594508bffec) |
 | 37　平衡閥與水網 | valve、branches|Kv、權度與並聯壓差。未做閥開度網路解。 | [HV](https://github.com/TomLXXVI/python-hvac/tree/94247560a667905bfbf67e45a58965a58254fce8) · [PP](https://github.com/e2nIEE/pandapipes/tree/722f4961d5e81c0258774815d385aafdc7597fc8) |

@@ -35,10 +35,10 @@ def ventilation(_, area, height, ach, n, person, per_area, exhaust):
     ]
 
 
-def supply(_, kw, delta, rho, face, velocity, free):
+def supply(_, kw, delta, rho, face, velocity, free, air_cp=1.006):
     from math import ceil
 
-    rate = kw / (rho * 1.006 * delta)
+    rate = kw / (rho * air_cp * delta)
     n = ceil(rate / (face * free * velocity))
     return [
         M("送風量", rate * 3600, "m³/h", "air"),
@@ -81,7 +81,7 @@ def rect(eng, cfm, height, width, ratio, speed, limit, rho, nu, rough, length, l
         M("摩擦梯度", grad, "Pa/m"),
         M("水力直徑 Dh", dh * 1000, "mm"),
         M("等摩擦圓徑 De", de * 1000, "mm"),
-        M("Re", re),
+        M("雷諾數 Re", re),
         M("Darcy f · " + mode, f),
         M("局部損失", local, "Pa"),
         M("此段總壓降", local + grad * length, "Pa", "pressure"),
@@ -103,7 +103,7 @@ def circular(_, air, diameter, rho, nu, rough, length, loss):
     local = loss * rho * v * v / 2
     return [
         M("風速", v, "m/s"),
-        M("Re", re),
+        M("雷諾數 Re", re),
         M("Darcy f · " + mode, f),
         M("摩擦梯度", grad, "Pa/m"),
         M("局部損失", local, "Pa"),
@@ -123,7 +123,9 @@ def paths(_, common, rows):
         M("需求壓差", common + critical, "Pa", "pressure"),
         M("最不利支路", drops.index(critical) + 1),
         M.table(
-            "支路平衡", (("支路", ""), ("需補阻力", "Pa")), [(i, critical - x) for i, x in enumerate(drops, 1)]
+            "支路平衡",
+            (("支路", ""), ("需補阻力", "Pa")),
+            [(i, critical - x) for i, x in enumerate(drops, 1)],
         ),
     ]
 
@@ -154,7 +156,12 @@ def filters(_, air, face, clean, dirty, eff, hours):
     return [
         M("面風速", air / 3600 / face, "m/s"),
         M("髒污增加功率", air * (dirty - clean) / 3.6e6 / eff, "kW", kind="electric"),
-        M("全期維持終阻力的額外耗電上限", air * (dirty - clean) / 3.6e6 / eff * hours, "kWh", "kwh"),
+        M(
+            "全期維持終阻力的額外耗電上限",
+            air * (dirty - clean) / 3.6e6 / eff * hours,
+            "kWh",
+            "kwh",
+        ),
     ]
 
 
@@ -203,7 +210,7 @@ def pipes(_, water, density, visc, rough, length, loss, velocity, gradient, rows
             grad = Clamond(re, rough / mm) * density * v * v / 2 / d
         ok = grad <= gradient and v <= velocity
         dp = grad * length + loss * density * v * v / 2
-        out.append((mm, v, grad, dp, mode, "可" if ok else "超限"))
+        out.append((mm, v, grad, dp, re, mode, "可" if ok else "超限"))
         if ok and choice is None:
             choice = [
                 M("最小可行內徑", mm, "mm"),
@@ -213,7 +220,15 @@ def pipes(_, water, density, visc, rough, length, loss, velocity, gradient, rows
     return (choice or [M("選徑結果", "無解，請調整管規或限制")]) + [
         M.table(
             "候選水管",
-            (("內徑", "mm"), ("速度", "m/s"), ("摩擦梯度", "Pa/m"), ("壓降", "Pa"), ("流態", ""), ("判定", "")),
+            (
+                ("內徑", "mm"),
+                ("速度", "m/s"),
+                ("摩擦梯度", "Pa/m"),
+                ("壓降", "Pa"),
+                ("雷諾數 Re", ""),
+                ("流態", ""),
+                ("判定", ""),
+            ),
             out,
         )
     ]
@@ -333,7 +348,12 @@ AIR = (
         "風路、水路各自使用。共用段只計一次，輸入各支路設計流及壓降。",
         (
             F("common", "共用段", "Pa", 150),
-            F("rows", "每列填流量、支路損失、末端損失", "m³/h, Pa, Pa", "800,70,50\n1200,90,60"),
+            F(
+                "rows",
+                "每列填流量、支路損失、末端損失",
+                "m³/h, Pa, Pa",
+                "800,70,50\n1200,90,60",
+            ),
         ),
         paths,
         "並聯路徑等壓差，固定分配",
@@ -477,7 +497,12 @@ WATER_TOOLS = (
         "valve",
         "水閥 Kv 與閥權度",
         "液態水，非臨界且無汽蝕。",
-        (water, density, P("drop", "閥壓降", "kPa", 20), F("rest", "其餘可變流量段壓降", "kPa", 40)),
+        (
+            water,
+            density,
+            P("drop", "閥壓降", "kPa", 20),
+            F("rest", "其餘可變流量段壓降", "kPa", 40),
+        ),
         valve,
         "Kv 以 1 bar 水壓降定義",
     ),

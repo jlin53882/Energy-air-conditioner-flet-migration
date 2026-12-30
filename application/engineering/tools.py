@@ -7,6 +7,12 @@ from dataclasses import dataclass
 from io import StringIO
 
 from domain.engineering.energy import ENERGY
+from domain.engineering.fluid_properties import (
+    PROFILES,
+    REFRIGERANTS,
+    automatic,
+    resolve,
+)
 from domain.engineering.refrigeration_tools import PIPES, EQUIPMENT
 from domain.engineering.building_loads import BUILDING, COLD
 from domain.engineering.distribution import AIR, WATER_TOOLS
@@ -24,6 +30,53 @@ GROUPS = {
     "能源與報價": ENERGY,
 }
 TOOLS = {t.key: t for group in GROUPS.values() for t in group}
+# 每張表以原欄位單位與順序保存。相同單位的各欄仍須能獨立辨認。
+# 名稱、最大列數、欄名。上限與各計算模型的 series 契約相同。
+_COMPRESSOR = ("工況", 2000, ("蒸發溫度", "冷凝溫度", "冷量", "輸入功率"))
+TABLES = {
+    "weather": ("小時", 10000, ("小時序號", "乾球溫度", "相對濕度")),
+    "rooms": ("房間", 200, ("UA", "日射得熱", "照明與設備", "人數", "外氣量")),
+    "cold": ("圍護面", 200, ("面積", "U 值", "鄰側溫度")),
+    "branches": ("支路", 200, ("流量", "支路損失", "末端損失")),
+    "pipe": ("管徑", 200, ("候選內徑",)),
+    "split": ("支路", 100, ("冷量", "單位製冷量", "管徑", "長度", "淨高差")),
+    "charge": ("元件", 300, ("容積", "氣相體積率", "液相密度", "氣相密度")),
+    "map": _COMPRESSOR,
+    "joint": _COMPRESSOR,
+    "expansion": ("候選閥", 300, ("壓差下限", "壓差上限", "保證能力")),
+    "rack": ("蒸發器", 100, ("冷量", "入口焓", "出口焓")),
+    "bins": ("負載區間", 10000, ("需求冷量", "可用能力", "實際 COP", "時數")),
+    "demand": ("時段", 100000, ("功率", "時段單價")),
+    "mv": ("期間", 10000, ("基準度日", "基準耗電", "報告度日", "報告耗電")),
+    "dynamic": ("小時", 8784, ("室外溫度", "顯熱得熱（含日射）")),
+    "bom": ("材料", 500, ("數量", "單價", "耗損率")),
+}
+
+
+AUTO_TOOLS = {k: automatic(TOOLS[k]) for k in PROFILES}
+
+
+def input_tool(key, raw):
+    if key not in TOOLS:
+        raise ValueError("查無此工具。")
+    if key in AUTO_TOOLS and isinstance(raw, dict) and any(str(k).startswith("prop_") for k in raw):
+        return AUTO_TOOLS[key]
+    return TOOLS[key]
+
+
+def table_fields(key, auto=False):
+    name, limit, labels = TABLES[key]
+    tool = AUTO_TOOLS[key] if auto else TOOLS[key]
+    if key == "charge" and auto:
+        labels = ("容積", "氣相體積率", "飽和絕壓")
+    units = next(f.unit for f in tool.fields if f.key == "rows").split(",")
+    return (
+        name,
+        limit,
+        tuple((label, unit.strip()) for label, unit in zip(labels, units, strict=True)),
+    )
+
+
 # 僅列出工程意義可對應的方向。傳遞前讓使用者看到將套用的欄位。
 NEXT = {
     "map": ("plant", "hotwater"),
@@ -96,9 +149,11 @@ class Result:
         result = []
         for m in self.metrics:
             # 輸出同一物理量一次。跨工具傳遞仍使用完整原始值。
-            if (key, m.unit) in {("supply", "CFM"), ("duct", "Pa/m"), ("quick", "BTU/h")} or (
-                key == "water" and m.unit == "L/min" and system == "Imperial"
-            ):
+            if (key, m.unit) in {
+                ("supply", "CFM"),
+                ("duct", "Pa/m"),
+                ("quick", "BTU/h"),
+            } or (key == "water" and m.unit == "L/min" and system == "Imperial"):
                 continue
             role = m.kind or ("electric" if m.key == "power" else kind)
             if m.columns:
@@ -116,13 +171,25 @@ class Result:
 
     def csv(self, system="SI"):
         rows = [["工具", "類型", "名稱", "數值", "單位"]]
-        for label, value in [("計算條件", self.tool.basis), ("依據", self.tool.source), ("輸出單位", system)]:
+        for label, value in [
+            ("計算條件", self.tool.basis),
+            ("依據", self.tool.source),
+            ("輸出單位", system),
+        ]:
             rows.append([self.tool.title, "說明", label, value, ""])
         for f, v in zip(self.tool.fields, self.inputs, strict=True):
-            if isinstance(v, str):
+            if f.key == "rows":
                 # 原始輸入表格依列輸出，單一儲存格不持有全年資料。
                 for i, record in enumerate(series(v, len(f.unit.split(",")), 100000), 1):
-                    rows.append([self.tool.title, "輸入", f"{f.label} [{i}]", ", ".join(map(str, record)), f.unit])
+                    rows.append(
+                        [
+                            self.tool.title,
+                            "輸入",
+                            f"{f.label} [{i}]",
+                            ", ".join(map(str, record)),
+                            f.unit,
+                        ]
+                    )
             else:
                 rows.append([self.tool.title, "輸入", f.label, v, f.unit])
         for (name, unit), value in _cells(self.present(system)).items():
@@ -184,12 +251,22 @@ class Sweep:
                     columns.update(dict.fromkeys(headers))
                     for i, cells in enumerate(metric.rows, 1):
                         extra.append(
-                            (x, dict(zip(headers, cells, strict=True)), "", f"工況 {point} · {metric.label} [{i}]")
+                            (
+                                x,
+                                dict(zip(headers, cells, strict=True)),
+                                "",
+                                f"工況 {point} · {metric.label} [{i}]",
+                            )
                         )
         labels = [f"{n} ({u})" if u else n for n, u in columns]
         header = [self.axis, *labels, *(["資料列"] if extra else []), "錯誤"]
         data = [
-            [x, *(values.get(c, "") for c in columns), *([label] if extra else []), error]
+            [
+                x,
+                *(values.get(c, "") for c in columns),
+                *([label] if extra else []),
+                error,
+            ]
             for x, values, error, label in rows + extra
         ]
         if not details and any(row[-1] for row in data):
@@ -210,34 +287,45 @@ class ToolSuite:
 
     @staticmethod
     def parse(key, raw):
-        if key not in TOOLS:
-            raise ValueError("查無此工具。")
-        fields = TOOLS[key].fields
+        fields = input_tool(key, raw).fields
         if not isinstance(raw, dict) or set(raw) != {f.key for f in fields}:
             raise ValueError("案例欄位或版本不符，請確認檔案。")
+        if "prop_fluid" in raw and raw["prop_fluid"] not in REFRIGERANTS:
+            raise ValueError("請從支援的冷媒清單選取。")
         return {f.key: f.value(raw[f.key]) for f in fields}
 
     def calculate(self, key, raw):
         parsed = self.parse(key, raw)
-        tool = TOOLS[key]
+        tool = input_tool(key, parsed)
+        args, details = parsed, []
         try:
-            metrics = tuple(tool.compute(self.engines, **parsed))
+            if tool is not TOOLS[key]:
+                args, details = resolve(self.engines, TOOLS[key], parsed)
+            metrics = tuple(tool.compute(self.engines, **args)) + tuple(details)
         except ArithmeticError as exc:
             raise ValueError("數值超出可計算範圍，請檢查輸入與單位。") from exc
         return Result(tool, tuple(parsed.values()), metrics)
 
     def save(self, key, raw, slot):
         values = self.parse(key, raw)
-        for field in TOOLS[key].fields:
-            if isinstance(field.default, str):
-                series(values[field.key], len(field.unit.split(",")), 100000)
-        self.store.write(self._name(key, slot), {"schema": 1, "tool": key, "inputs": values})
+        for field in input_tool(key, values).fields:
+            if field.key == "rows":
+                series(values[field.key], len(field.unit.split(",")), TABLES[key][1])
+        self.store.write(
+            self._name(key, slot),
+            {
+                "schema": 1 if input_tool(key, values) is TOOLS[key] else 2,
+                "tool": key,
+                "inputs": values,
+            },
+        )
 
     def restore(self, key, slot):
         data = self.store.read(self._name(key, slot))
         if data is None:
             raise ValueError("此欄位尚未儲存案例。")
-        if data.get("schema") != 1 or data.get("tool") != key:
+        schema = 1 if input_tool(key, data.get("inputs")) is TOOLS[key] else 2
+        if data.get("schema") != schema or data.get("tool") != key:
             raise ValueError("案例版本或工具不符。")
         return self.parse(key, data.get("inputs"))
 
@@ -254,7 +342,10 @@ class ToolSuite:
         return self.comparison(key).csv(system)
 
     def scan(self, key, raw, axis, points):
-        field = next((f for f in TOOLS[key].fields if f.key == axis and not isinstance(f.default, str)), None)
+        field = next(
+            (f for f in input_tool(key, raw).fields if f.key == axis and not isinstance(f.default, str)),
+            None,
+        )
         if field is None:
             raise ValueError("須選擇數值欄位。")
         rows = []
@@ -280,7 +371,7 @@ def read_table(key, name, data):
     if not name.lower().endswith(".epw"):
         if len(text) > 1_500_000:
             raise ValueError("輸入表格最多 150 萬字。")
-        return text.strip(), "已載入表格，請確認欄位順序及單位。"
+        return text.strip("\r\n"), "已載入表格，請確認欄位順序及單位。"
     if key != "weather":
         raise ValueError("EPW 請在逐時氣象工具載入。")
     from datetime import datetime, timedelta
@@ -311,6 +402,7 @@ def read_table(key, name, data):
         except (IndexError, ValueError):
             raise ValueError(f"EPW 第 {i + 9} 列時間不連續、缺測或超出範圍。") from None
         out.append(f"{i + 1},{t},{rh}")
-    return "\n".join(
-        out
-    ), f"{location[1]} · UTC {location[8]} · 海拔 {location[9]} m · {len(rows)} 筆，僅轉入乾球與相對濕度。"
+    return (
+        "\n".join(out),
+        f"{location[1]} · UTC {location[8]} · 海拔 {location[9]} m · {len(rows)} 筆，僅轉入乾球與相對濕度。",
+    )

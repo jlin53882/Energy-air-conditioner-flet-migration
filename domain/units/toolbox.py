@@ -11,6 +11,12 @@ CFM_PER_CMH = 1 / (60 * eu.M_PER_FT**3)
 
 # 一般物理量預設使用公制，保留行業慣用、計費與無因次單位。
 IP = {
+    "kg/m³": ("lb/ft³", eu.M_PER_FT**3 / eu.KG_PER_LB),
+    "m²/s": ("ft²/s", 1 / eu.M_PER_FT**2),
+    "μPa·s": ("lb/(ft·s)", 1e-6 * eu.M_PER_FT / eu.KG_PER_LB),
+    "mPa·s": ("lb/(ft·s)", 1e-3 * eu.M_PER_FT / eu.KG_PER_LB),
+    "kJ/(kg·K)": ("Btu/(lb·°F)", eu.j_kg_to_btu_lb(1000) / 1.8),
+    "mN/m": ("lbf/ft", 1e-3 * eu.M_PER_FT / (eu.KG_PER_LB * 9.80665)),
     "mm": ("in", eu.m_to_in(0.001)),
     "m": ("ft", eu.m_to_ft(1)),
     "m²": ("ft²", eu.m_to_ft(1) ** 2),
@@ -49,6 +55,7 @@ SI = {
 }
 # 物理意義優先於同名單位。Kv 與 Cv 的基準壓差分別為 1 bar 和 1 psi。
 SPECIAL = {
+    ("absolute", "kPa"): ("psia", eu.pa_to_psi(1000)),
     ("water", "m³/h"): ("US gpm", 1000 / 60 / GAL_L),
     ("water", "m/s"): ("ft/s", 1 / eu.M_PER_FT),
     ("kv", "m³/h"): ("Cv", 1000 / 60 / GAL_L * (eu.PA_PER_PSI / 100000) ** 0.5),

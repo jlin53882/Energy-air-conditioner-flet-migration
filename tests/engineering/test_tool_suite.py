@@ -58,7 +58,11 @@ def test_form_result_report_roundtrip(suite, key):
     assert all(any(row[2].startswith(f.label) for row in rows if row[1] == "輸入") for f in report.tool.fields)
     assert all(any(row[2].startswith(m.label) for row in rows if row[1] == "輸出") for m in report.present())
     view.perform_save()
-    assert suite.restore(key, "a") == example(key)
+    assert suite.restore(key, "a") == {f.key:f.default for f in report.tool.fields}
+    if view.auto:
+        view.select(key,auto=False)
+        view.perform_save()
+        assert suite.restore(key, "a") == example(key)
     assert {t.key for t, changes in report.transfers()} == set(NEXT.get(key, ()))
     for target, changes in report.transfers():
         assert changes and changes.keys() <= example(target.key).keys()

@@ -172,6 +172,8 @@ def test_long_input(suite):
     view = EngineeringToolsView(suite, None)
     view.activate_route(None)
     view.select("duct")
+    assert view.auto and "nu" not in view.fields
+    view.select("duct",auto=False)
     assert view.fields["nu"].col == 12
     assert float(view.fields["nu"].value) == 1 / 66400
 

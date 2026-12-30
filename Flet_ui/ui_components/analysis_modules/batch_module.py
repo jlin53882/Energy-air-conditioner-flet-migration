@@ -13,6 +13,7 @@ from __future__ import annotations
 from functools import partial
 
 import flet as ft
+from Flet_ui.ui.components.record_editor import LinkedRecords
 
 from application.batch import (
     CONDENSER_EXERGY_TARGET,
@@ -534,10 +535,10 @@ class BatchModule(BaseAnalysisModule):
 回傳：
     預設隱藏的表單容器。"""
         prefix = "rc"
-        self.create_text_row("rc_fluids", "比較的冷媒（以逗號分隔）", "R32, R410A, R134a, R290",
-                             "至少兩種，例如 R32, R134a")
+        self.create_text_row("rc_fluids", "冷媒名稱", "R32, R410A, R134a, R290")
+        self.fluids_editor = LinkedRecords("冷媒", [self.text_entries["rc_fluids"]])
         controls: list[ft.Control] = [
-            self.text_entries["rc_fluids"]["ui_row"],
+            self.fluids_editor,
             ft.Text("冷媒比較只用於冷凍循環：同一組飽和溫度、過熱、過冷與效率條件下換冷媒。"
                     "冷凝器 Exergy 的輸入是某一冷媒的量測壓力與溫度，換冷媒後不是同條件比較。",
                     size=TOKENS.caption, color=TOKENS.text_muted),
@@ -630,9 +631,10 @@ class BatchModule(BaseAnalysisModule):
 
 引發：
     ValueError：輸入無效時。"""
+        self.fluids_editor.validate()
         names = [name.strip() for name in self.read_text("rc_fluids").split(",")]
         if any(not name for name in names):
-            raise ValueError("「比較的冷媒」有空白項目（例如連續或結尾的逗號）；請刪除多餘的逗號。")
+            raise ValueError("「比較的冷媒」有空白項目，請填入名稱或刪除該列。")
         fluids = tuple(names)
         request = RefrigerantComparisonRequest(
             self._cycle_request("rc", fluids[0]), fluids, self.dropdowns["rc_metric"].value,

@@ -5,7 +5,19 @@ from __future__ import annotations
 import logging
 import flet as ft
 
-from application.engineering.tools import GROUPS, TOOLS, ToolSuite, read_table, Comparison, Sweep
+from application.engineering.tools import (
+    GROUPS,
+    TOOLS,
+    ToolSuite,
+    read_table,
+    Comparison,
+    Sweep,
+    table_fields,
+    AUTO_TOOLS,
+    REFRIGERANTS,
+    input_tool,
+)
+from ..components.record_editor import RecordEditor
 from ..components.engineering_card import EngineeringCard
 from ..theme import TOKENS, style_dropdown, style_text_field
 
@@ -18,6 +30,8 @@ class EngineeringToolsView(ft.Column):
         self.suite = suite
         self.runner = runner
         self.drafts = {}
+        self.modes = {}
+        self.auto = False
         self.fields = {}
         self.generation = 0
         self.tool_key = None
@@ -51,46 +65,111 @@ class EngineeringToolsView(ft.Column):
         )
         self.slot = style_dropdown(
             ft.Dropdown(
-                value="a", options=[ft.dropdown.Option(x, "案例 " + x.upper()) for x in ("a", "b")], width=120
+                value="a",
+                options=[ft.dropdown.Option(x, "案例 " + x.upper()) for x in ("a", "b")],
+                width=120,
             )
         )
         self.form = ft.ResponsiveRow(spacing=12, run_spacing=14, breakpoints={"xs": 0, "sm": 390, "lg": 760})
         self.status = ft.Text(selectable=True)
         self.output = ft.Column(spacing=10)
-        self.submit = ft.FilledButton("計算", icon=ft.Icons.CALCULATE_OUTLINED, on_click=self.perform_calculation)
+        self.submit = ft.FilledButton(
+            "計算", icon=ft.Icons.CALCULATE_OUTLINED, on_click=self.perform_calculation
+        )
         self.select(next(iter(TOOLS)))
 
     def values(self):
         return {k: f.value for k, f in self.fields.items()}
 
-    def select(self, key, changes=None, reset=False):
+    def toggle_properties(self, event):
+        key = self.tool_key
+        auto = bool(event.control.value)
+        # 保留兩種模式各自的物性與不同格式的元件表，只同步共通工況。
+        common = {f.key for f in AUTO_TOOLS[key].fields} & {f.key for f in TOOLS[key].fields}
+        if key == "charge":
+            common.discard("rows")
+        self.select(key, {k: v for k, v in self.draft().items() if k in common}, auto=auto)
+        self.status.value = "物性模式已切換，請核對條件再計算。"
+
+    def draft(self):
+        return {k: v.rows if isinstance(v, RecordEditor) else v.value for k, v in self.fields.items()}
+
+    def select(self, key, changes=None, reset=False, auto=None):
         if self.tool_key is not None:
-            self.drafts[self.tool_key] = self.values()
+            self.drafts[self.tool_key, self.auto] = self.draft()
+        if auto is None:
+            auto = key in AUTO_TOOLS and (reset or self.modes.get(key, True))
+        tool = AUTO_TOOLS[key] if auto else TOOLS[key]
+        raw = {} if reset else self.drafts.get((key, auto), {}).copy()
+        raw.update(changes or {})
+        if "rows" in raw and isinstance(raw["rows"], str):
+            # 壞掉的舊檔不可清掉目前表單。
+            name, limit, columns = table_fields(key, auto)
+            raw["rows"] = RecordEditor.parse(raw["rows"], columns, limit)
+        self.auto = self.modes[key] = auto
         self.tool_key = key
-        tool = TOOLS[key]
-        group = next(g for g, items in GROUPS.items() if tool in items)
+        group = next(g for g, items in GROUPS.items() if TOOLS[key] in items)
         self.category.value = group
         self.selector.options = [ft.dropdown.Option(t.key, t.title) for t in GROUPS[group]]
         self.selector.value = key
-        raw = {} if reset else self.drafts.get(key, {}).copy()
-        raw.update(changes or {})
         self.fields = {}
         for field in tool.fields:
-            table = isinstance(field.default, str)
+            if field.key == "prop_fluid":
+                self.fields[field.key] = style_dropdown(
+                    ft.Dropdown(
+                        label=field.label,
+                        options=[ft.dropdown.Option(name) for name in REFRIGERANTS],
+                        value=raw.get(field.key, field.default),
+                        on_select=self.invalidate,
+                        col=12,
+                    )
+                )
+                continue
+            if field.key == "rows":
+                name, limit, columns = table_fields(key, auto)
+                self.fields[field.key] = RecordEditor(
+                    name,
+                    columns,
+                    raw.get(field.key, field.default),
+                    limit=limit,
+                    on_edit=self.invalidate,
+                    on_import=self.import_table,
+                    epw=key == "weather",
+                )
+                continue
             self.fields[field.key] = style_text_field(
                 ft.TextField(
                     label=f"{field.label} ({field.unit})" if field.unit else field.label,
                     value=str(raw.get(field.key, field.default)),
-                    multiline=table,
-                    min_lines=3 if table else 1,
-                    max_lines=7 if table else 1,
                     col=12
-                    if table or len(str(raw.get(field.key, field.default))) > 12 or len(field.unit) > 10
+                    if len(str(raw.get(field.key, field.default))) > 12 or len(field.unit) > 10
                     else {"xs": 12, "sm": 6},
                     on_change=self.invalidate,
                 )
             )
         self.form.controls = list(self.fields.values())
+        if key in AUTO_TOOLS:
+            self.auto_switch = ft.Switch(
+                label="依工況自動查物性", value=auto, on_change=self.toggle_properties
+            )
+            note = (
+                "計算時由 CoolProp 取得物性，採用值列在結果中。"
+                if auto
+                else "目前使用手動物性，請核對數值與單位。"
+            )
+            if key == "charge":
+                note += " 自動與手動的元件表分開保留。"
+            self.form.controls.insert(
+                0,
+                ft.Column(
+                    [
+                        self.auto_switch,
+                        ft.Text(note, size=12, color=TOKENS.text_secondary),
+                    ],
+                    col=12,
+                    spacing=0,
+                ),
+            )
         numeric = [f for f in tool.fields if not isinstance(f.default, str)]
         self.axis = style_dropdown(
             ft.Dropdown(
@@ -122,13 +201,8 @@ class EngineeringToolsView(ft.Column):
                 ft.OutlinedButton("執行掃描", on_click=lambda e: self.run(False, scan=True)),
             ],
         )
-        upload = ft.TextButton(
-            "匯入 CSV、TSV 或 EPW" if key == "weather" else "匯入 CSV 或 TSV",
-            on_click=self.import_table,
-            visible="rows" in self.fields,
-        )
         self.invalidate()
-        if changes:
+        if changes and not any(isinstance(v, list) for v in changes.values()):
             self.status.value = (
                 "已帶入 "
                 + "、".join(f.label for f in tool.fields if f.key in changes)
@@ -139,7 +213,11 @@ class EngineeringToolsView(ft.Column):
                 [
                     self.category,
                     self.selector,
-                    ft.Container(self.unit_label, col={"xs": 12, "sm": 2}, alignment=ft.Alignment.CENTER_LEFT),
+                    ft.Container(
+                        self.unit_label,
+                        col={"xs": 12, "sm": 2},
+                        alignment=ft.Alignment.CENTER_LEFT,
+                    ),
                 ],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 run_spacing=10,
@@ -154,11 +232,13 @@ class EngineeringToolsView(ft.Column):
             ft.Column(
                 [
                     self.form,
-                    upload,
                     ft.Row(
                         [
                             self.submit,
-                            ft.TextButton("還原範例", on_click=lambda e: self.select(self.tool_key, reset=True)),
+                            ft.TextButton(
+                                "還原範例",
+                                on_click=lambda e: self.select(self.tool_key, reset=True),
+                            ),
                         ],
                         wrap=True,
                     ),
@@ -190,7 +270,10 @@ class EngineeringToolsView(ft.Column):
                             "輸入依欄位標示。右上角切換 SI 或 Imperial 時，原始輸入、已存案例和計算工況均維持不變。",
                             color=TOKENS.text_secondary,
                         ),
-                        ft.Text("可貼入無標題的試算表，以逗號或 Tab 分隔。", visible="rows" in self.fields),
+                        ft.Text(
+                            "每格輸入一個數值。大量資料可貼上 Excel 儲存格或匯入檔案。",
+                            visible="rows" in self.fields,
+                        ),
                         ft.Text(tool.source, size=13, selectable=True, color=TOKENS.primary),
                     ]
                 ),
@@ -200,7 +283,10 @@ class EngineeringToolsView(ft.Column):
         self.controls = [
             picker,
             ft.ResponsiveRow(
-                [form, ft.Column([self.idle, self.output], spacing=0, col={"xs": 12, "lg": 6})],
+                [
+                    form,
+                    ft.Column([self.idle, self.output], spacing=0, col={"xs": 12, "lg": 6}),
+                ],
                 spacing=16,
                 run_spacing=16,
                 breakpoints={"xs": 0, "lg": 920},
@@ -239,7 +325,12 @@ class EngineeringToolsView(ft.Column):
 
     def restore(self, event=None):
         try:
-            self.select(self.tool_key, self.suite.restore(self.tool_key, self.slot.value))
+            raw = self.suite.restore(self.tool_key, self.slot.value)
+            self.select(
+                self.tool_key,
+                raw,
+                auto=input_tool(self.tool_key, raw) is not TOOLS[self.tool_key],
+            )
         except (ValueError, OSError) as exc:
             self.failure(exc)
 
@@ -252,7 +343,13 @@ class EngineeringToolsView(ft.Column):
             return
         self.invalidate()
         self.comparing = compare
-        generation, key, raw = self.generation, self.tool_key, self.values()
+        try:
+            raw = {} if compare else self.values()
+        except ValueError as exc:
+            self.comparing = False
+            self.failure(exc)
+            return
+        generation, key = self.generation, self.tool_key
         axis, points = self.axis.value, self.points.value
         self.status.value = "正在比較已儲存案例…" if compare else "計算中…"
         self.submit.disabled = True
@@ -304,14 +401,22 @@ class EngineeringToolsView(ft.Column):
                 title = "敏感度分析"
                 body = [
                     _table(*result.grid(self.system), limit=25),
-                    ft.Text("各工況摘要可橫向捲動，逐列明細收錄於 CSV。", size=12, color=TOKENS.text_secondary),
+                    ft.Text(
+                        "各工況摘要可橫向捲動，逐列明細收錄於 CSV。",
+                        size=12,
+                        color=TOKENS.text_secondary,
+                    ),
                 ]
             else:
                 title = "計算結果"
                 body = self.result_controls(result)
             body.append(self.report(result))
             self.output.controls = [
-                EngineeringCard(f"{title}  ·  {self.system}", ft.Column(body, spacing=12), icon=ft.Icons.INSIGHTS)
+                EngineeringCard(
+                    f"{title}  ·  {self.system}",
+                    ft.Column(body, spacing=12),
+                    icon=ft.Icons.INSIGHTS,
+                )
             ]
         except (ValueError, ArithmeticError) as exc:
             self.output.controls = []
@@ -323,7 +428,12 @@ class EngineeringToolsView(ft.Column):
         for m in result.present(self.system):
             if m.rows:
                 headers = [f"{name} ({u})" if u else name for name, u in m.columns]
-                grids.extend([ft.Text(m.label, weight=ft.FontWeight.W_600), _table(headers, m.rows)])
+                grids.extend(
+                    [
+                        ft.Text(m.label, weight=ft.FontWeight.W_600),
+                        _table(headers, m.rows),
+                    ]
+                )
             else:
                 items.append(m)
         first, *others = items
@@ -336,7 +446,10 @@ class EngineeringToolsView(ft.Column):
             color=TOKENS.primary,
         )
         summary = ft.Container(
-            ft.Column([label, value], spacing=2), padding=14, bgcolor=TOKENS.primary_soft, border_radius=10
+            ft.Column([label, value], spacing=2),
+            padding=14,
+            bgcolor=TOKENS.primary_soft,
+            border_radius=10,
         )
         details = [
             ft.Container(
@@ -375,7 +488,12 @@ class EngineeringToolsView(ft.Column):
             ft.Column(details, spacing=0),
             *grids,
             ft.Row(links, wrap=True, visible=bool(links)),
-            ft.Text(result.tool.source, size=12, color=TOKENS.text_secondary, selectable=True),
+            ft.Text(
+                result.tool.source,
+                size=12,
+                color=TOKENS.text_secondary,
+                selectable=True,
+            ),
         ]
 
     def report(self, result):
@@ -386,7 +504,8 @@ class EngineeringToolsView(ft.Column):
         async def download(event):
             try:
                 await ft.FilePicker().save_file(
-                    file_name=f"hvac_{key}_{system}.csv", src_bytes=content.encode("utf-8-sig")
+                    file_name=f"hvac_{key}_{system}.csv",
+                    src_bytes=content.encode("utf-8-sig"),
                 )
             except Exception as exc:
                 self.failure(exc)
@@ -398,7 +517,14 @@ class EngineeringToolsView(ft.Column):
                     title=ft.Text(
                         "預覽與複製 CSV" if len(content) <= 32000 else "預覽前 32,000 字，匯出保留完整內容"
                     ),
-                    controls=[ft.TextField(read_only=True, multiline=True, max_lines=10, value=content[:32000])],
+                    controls=[
+                        ft.TextField(
+                            read_only=True,
+                            multiline=True,
+                            max_lines=10,
+                            value=content[:32000],
+                        )
+                    ],
                 ),
             ]
         )
@@ -410,15 +536,15 @@ class EngineeringToolsView(ft.Column):
         try:
             extensions = ["csv", "tsv"] + (["epw"] if key == "weather" else [])
             files = await ft.FilePicker().pick_files(
-                file_type=ft.FilePickerFileType.CUSTOM, allowed_extensions=extensions, with_data=True
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=extensions,
+                with_data=True,
             )
             if not files or generation != self.generation:
                 return
             rows, msg = await asyncio.to_thread(read_table, key, files[0].name, files[0].bytes)
             if generation == self.generation:
-                self.invalidate()
-                self.fields["rows"].value = rows
-                self.status.value = msg
+                self.fields["rows"].stage(rows, msg)
         except Exception as exc:
             if generation == self.generation:
                 self.failure(exc)

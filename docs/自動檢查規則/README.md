@@ -29,6 +29,14 @@ PR #27 第一輪發現 HVAC-001 至 009 所涵蓋的六類問題。010 至 013 �
 | HVAC-017 | 需求對照表遺失或重複 | 01 至 67 各一列，入口、範圍與來源欄非空 | `tests/test_maintenance_rules.py::test_coverage_inventory` |
 | HVAC-018 | 掃描低載流率時摘要無法看出回油風險差異 | 預設支路低載比例 0.01 與 1，低於自訂門檻分別為 1 與 0 支，水平或下降段不列入分母 | `tests/engineering/test_tool_units.py::test_split_sweep_counts` |
 | HVAC-019 | 工具箱子模組間相對匯入可能繞過分層檢查 | 解析具名與相對匯入，四個計算模組不可相互依賴，共用底層不可反向引用上層 | `tests/test_maintenance_rules.py::test_toolbox_module_direction` |
+| HVAC-020 | 手打分隔符使參數移位或草稿遺失 | 十六張表全部逐格輸入，複製、刪除與切頁保留原欄位，錯格顯示提示 | `tests/engineering/test_tool_inputs.py::test_record_tables` |
+| HVAC-021 | 大量匯入覆寫編輯或錯誤藏在別頁 | 預覽後須確認，失效的預覽不能覆寫新值，錯誤指向原列與欄名 | `tests/engineering/test_tool_inputs.py::test_stage_then_confirm` |
+| HVAC-022 | 濕空氣側欄標籤重疊、換算漏掉空格及動態輸入留下過期結果 | 窄欄縱排，逐筆換算保留空格、配對和失效通知 | `tests/test_feature_extension_ui.py::test_point_rows_keep_partial_units_and_invalidate` |
+| HVAC-023 | 熱力圖切換輸入組合沿用錯誤狀態點 | 模式獨立，壓縮機固定吸排兩點，變更後不再顯示舊圖 | `tests/test_flet_compatibility.py::test_thermo_points_stay_in_their_own_mode` |
+| HVAC-024 | 空氣密度、黏度或 Re 與工況不符 | 濕空氣質量基準一致，驗證 Re、掃描重算及英制換算 | `tests/engineering/test_tool_inputs.py::test_air_properties_and_re` |
+| HVAC-025 | 將水蒸氣當作液態水計算或黏度單位錯用 | 壓力低於飽和壓力時停止，核對候選管徑 Re 及冷熱順序 | `tests/engineering/test_tool_inputs.py::test_water_limits_and_viscosity` |
+| HVAC-026 | 舊案例手動值被工況覆寫 | 版本與欄位相符才還原，A/B 可比較兩種模式，元件表分開保留 | `tests/engineering/test_tool_inputs.py::test_restore_does_not_reinterpret_manual_properties` |
+| HVAC-027 | 冷媒狀態不可用時代入範例物性 | 用四種冷媒逐工具計算，拒絕不支援的流體、過高飽和壓與無效元件列 | `tests/engineering/test_tool_inputs.py::test_refrigerant_properties` |
 
 CI 透過現有 pytest 分組執行測試。`test_rule_index` 檢查編號連續、路徑、函式存在、直接跳過標記與斷言。測試內容是否充分仍需審查，工具無法自行辨認尚未登錄的問題。
 

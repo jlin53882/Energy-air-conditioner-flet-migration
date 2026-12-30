@@ -22,14 +22,14 @@ def test_rule_index():
         module = ast.parse((ROOT / path).read_text(encoding="utf-8-sig"))
         matches = [n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == name]
         assert len(matches) == 1, line
-        assert not any(re.search(r"\b(skip|skipif|xfail)\b", ast.unparse(d)) for d in matches[0].decorator_list), (
-            line
-        )
+        assert not any(
+            re.search(r"\b(skip|skipif|xfail)\b", ast.unparse(d)) for d in matches[0].decorator_list
+        ), line
         assert any(
             isinstance(n, ast.Assert) or (isinstance(n, ast.Call) and ast.unparse(n.func) == "pytest.raises")
             for n in ast.walk(matches[0])
         ), line
-    assert len(numbers) >= 19 and numbers == list(range(1, len(numbers) + 1)), numbers
+    assert len(numbers) >= 27 and numbers == list(range(1, len(numbers) + 1)), numbers
 
 
 def test_coverage_inventory():
@@ -65,7 +65,9 @@ def test_toolbox_module_direction():
     layers = {
         "Flet_ui.ui.views.engineering_tools": 1,
         "application.engineering.tools": 2,
+        "Flet_ui.ui.components.record_editor": 1,
         "domain.engineering.energy": 3,
+        "domain.engineering.fluid_properties": 3,
         "domain.engineering.distribution": 3,
         "domain.engineering.building_loads": 3,
         "domain.engineering.refrigeration_tools": 3,
@@ -86,4 +88,11 @@ def test_toolbox_module_direction():
                 continue
             for target in targets:
                 if target in layers:
-                    assert layers[target] > depth or (depth == layers[target] == 4), (module, node.lineno, target)
+                    assert (
+                        layers[target] > depth
+                        or (depth == layers[target] == 4)
+                        or (
+                            module == "Flet_ui.ui.views.engineering_tools"
+                            and target == "Flet_ui.ui.components.record_editor"
+                        )
+                    ), (module, node.lineno, target)

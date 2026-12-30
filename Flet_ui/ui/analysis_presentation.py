@@ -202,7 +202,7 @@ ANALYSIS_PRESENTATION: dict[str, AnalysisPresentation] = {
         chart_title="龍捲風圖",
     ),
     "psychrometric_chart.plot": AnalysisPresentation(
-        "依海拔計算大氣壓力並繪製飽和線、等相對濕度線與等焓線；乾球溫度與相對濕度以逗號分隔可標示多點。",
+        "依海拔計算大氣壓力並繪製飽和線、等相對濕度線與等焓線；每個狀態點各填一組乾球溫度和相對濕度。",
         None,
         "濕空氣線圖",
         key_metrics=("大氣壓力",),

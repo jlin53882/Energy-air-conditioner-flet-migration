@@ -23,7 +23,11 @@ class HvacEngines:
     def rectangle(width_m, height_m):
         quantity, rectangle, _, _ = _flow()
         shape = rectangle.create(height=quantity(height_m, "m"), width=quantity(width_m, "m"))
-        return (shape.area.to("m**2").m, shape.hydraulic_diameter.to("m").m, shape.equivalent_diameter.to("m").m)
+        return (
+            shape.area.to("m**2").m,
+            shape.hydraulic_diameter.to("m").m,
+            shape.equivalent_diameter.to("m").m,
+        )
 
     @staticmethod
     def operating_point(q_max, shutoff, end_pressure, static, loss_at_max):
@@ -32,7 +36,11 @@ class HvacEngines:
 
         q, _, pump, system = _flow()
         machine = pump.create(
-            [q(shutoff, "Pa"), q(0, "Pa*s/m**3"), q((end_pressure - shutoff) / q_max**2, "Pa*s**2/m**6")]
+            [
+                q(shutoff, "Pa"),
+                q(0, "Pa*s/m**3"),
+                q((end_pressure - shutoff) / q_max**2, "Pa*s**2/m**6"),
+            ]
         )
         network = system.create(q(loss_at_max / q_max**2, "Pa*s**2/m**6"), dP_tot=q(static, "Pa"))
 
@@ -54,6 +62,19 @@ class HvacEngines:
         item = PeopleHeatGain.create("zone", q(sensible, "W"), q(latent, "W"), 0, lambda _: count)
         conv, rad, water = item.Q_dot(0)
         return (conv + rad).to("W").m, water.to("W").m
+
+    @staticmethod
+    def humid_air(temp_c, rh_percent, pressure_kpa):
+        """每公斤濕空氣基準，回傳 kg/m³、Pa·s、kJ/(kg·K)。"""
+        from CoolProp.CoolProp import HAPropsSI
+
+        args = ("T", temp_c + 273.15, "P", pressure_kpa * 1000, "R", rh_percent / 100)
+        with ReferenceStateService().lock:
+            return (
+                1 / HAPropsSI("Vha", *args),
+                HAPropsSI("M", *args),
+                HAPropsSI("Cha", *args) / 1000,
+            )
 
     @staticmethod
     def properties(fluid):

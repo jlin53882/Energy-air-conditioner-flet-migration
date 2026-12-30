@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable, Iterator
 
 import flet as ft
+from .components.record_editor import RecordEditor
 
 from .analysis_definition import AnalysisDefinition, PreparedCalculation, definitions_from_module
 from .calculation_runner import CalculationOutcome, CalculationRunner
@@ -382,6 +383,10 @@ class AnalysisModuleAdapter:
         for definition in self.definitions:
             for control in iter_controls(definition.input_view):
                 if id(control) in seen or id(control) in presentation_only:
+                    continue
+                if isinstance(control, RecordEditor):
+                    control.on_edit = lambda _: self.invalidate_result()
+                    seen.update(id(child) for child in iter_controls(control))
                     continue
                 seen.add(id(control))
                 for control_type, event_name in _SEMANTIC_INPUT_EVENTS:

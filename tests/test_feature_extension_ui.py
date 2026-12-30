@@ -537,3 +537,29 @@ def test_native_psychrometric_chart_axes_follow_the_data_range(shell) -> None:
     assert panel.legend.controls[0].controls[1].value == "P  30.0 °C · 12.00 g/kg"
     # 曲線以直線段連接計算取樣點，不做 Bézier 平滑。
     assert not any(series.curved for series in panel.chart.data_series)
+
+def test_point_rows_keep_partial_units_and_invalidate(shell):
+    shell.navigate("psychrometric_chart")
+    view=shell.views["psychrometric_chart"]
+    module=view.adapter.modules[0]
+    grid=module.points_editor
+    view.perform_calculation(None)
+    assert view.adapter.result_text
+    grid.insert(0)
+    assert not view.adapter.result_text
+    try:
+        cell=grid.cells[1,0]
+        assert cell.col==12
+        cell.value=""
+        cell.on_change(SimpleNamespace(control=cell))
+        unit=module.all_entries["pc_tdb"]["unit"]
+        unit.value="°F"
+        unit.on_select(None)
+        assert [row[0] for row in grid.rows]==["95","","78.8","55.4"]
+        with pytest.raises(ValueError, match="乾球溫度"):
+            grid.validate()
+        unit.value="°C"
+        unit.on_select(None)
+    finally:
+        grid.remove(1)
+    assert grid.rows==[["35","60"],["26","50"],["13","95"]]
