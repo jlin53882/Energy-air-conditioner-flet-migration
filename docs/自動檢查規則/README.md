@@ -37,6 +37,7 @@ PR #27 第一輪發現 HVAC-001 至 009 所涵蓋的六類問題。010 至 013 �
 | HVAC-025 | 將水蒸氣當作液態水計算或黏度單位錯用 | 壓力低於飽和壓力時停止，核對候選管徑 Re 及冷熱順序 | `tests/engineering/test_tool_inputs.py::test_water_limits_and_viscosity` |
 | HVAC-026 | 舊案例手動值被工況覆寫 | 版本與欄位相符才還原，A/B 可比較兩種模式，元件表分開保留 | `tests/engineering/test_tool_inputs.py::test_restore_does_not_reinterpret_manual_properties` |
 | HVAC-027 | 冷媒狀態不可用時代入範例物性 | 用四種冷媒逐工具計算，拒絕不支援的流體、過高飽和壓與無效元件列 | `tests/engineering/test_tool_inputs.py::test_refrigerant_properties` |
+| HVAC-028 | CoolProp 在超出冷媒模型範圍時仍回傳有限外插值 | 四種工具依流體三相點和臨界壓力檢查飽和輸入，過冷及過熱後再查溫度上下限。元件指出列號，掃描保留其他有效工況 | `tests/engineering/test_tool_inputs.py::test_reject_refrigerant_extrapolation` |
 
 CI 透過現有 pytest 分組執行測試。`test_rule_index` 檢查編號連續、路徑、函式存在、直接跳過標記與斷言。測試內容是否充分仍需審查，工具無法自行辨認尚未登錄的問題。
 

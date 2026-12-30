@@ -152,3 +152,28 @@ def test_refrigerant_properties(view, fluid):
                 view.suite.calculate(key, {**raw, "prop_p": 20000})
             with pytest.raises(ValueError, match="冷媒"):
                 view.suite.calculate(key, {**raw, "prop_fluid": "Water"})
+
+
+def test_reject_refrigerant_extrapolation(view):
+    for key in ("charge", "split", "expansion", "twophase"):
+        view.select(key)
+        raw = {**view.values(), "prop_fluid": "R134a"}
+        for pressure in (0.1, 4100):
+            if key == "charge":
+                raw["rows"] = f"1,0,950\n2,0,{pressure}"
+            elif key == "expansion":
+                raw["high"] = pressure
+            else:
+                raw.update(prop_p=pressure)
+            with pytest.raises(ValueError, match="元件 2.*飽和絕壓" if key == "charge" else "飽和絕壓"):
+                view.suite.calculate(key, raw)
+    view.select("expansion")
+    with pytest.raises(ValueError, match="高側液溫.*溫度範圍"):
+        view.suite.calculate(
+            "expansion", {**view.values(), "prop_fluid": "R134a", "high": 10, "low": 5, "prop_sc": 80}
+        )
+    view.select("split")
+    raw = {**view.values(), "prop_fluid": "R32", "prop_p": 5500}
+    scan = view.suite.scan("split", raw, "prop_sh", "0\n100\n5")
+    assert [result is not None for _, result, _ in scan.points] == [True, False, True]
+    assert "吸氣溫度" in scan.points[1][2] and "溫度範圍" in scan.csv("Imperial")

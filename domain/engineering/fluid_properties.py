@@ -123,13 +123,27 @@ def _water(p, key, v):
 
 
 def _refrigerant(p, key, v, details):
+    # 物性庫可能在三相點外或溫度超界時仍回傳有限外插值。先查同一流體的模型邊界。
+    low, high = p("ptriple"), p("pcrit")
+    t_min, t_max = p("Tmin"), p("Tmax")
+    fluid = v["prop_fluid"]
+
+    def saturation_pressure(kpa, prefix=""):
+        pressure = kpa * 1000
+        if not low <= pressure < high:
+            raise _ConditionError(
+                f"{prefix}{fluid} 物性超界。飽和絕壓須符合 {low / 1000:.8g} ≤ P < {high / 1000:.8g} kPa。"
+            )
+        return pressure
+
     if key == "charge":
         rows = []
         trace = []
         for i, (litres, void, pressure) in enumerate(v["rows"], 1):
+            pa = saturation_pressure(pressure, f"元件 {i}，")
             try:
-                liquid, gas = (p("D", "P", pressure * 1000, "Q", q) for q in (0, 1))
-            except (ValueError, ArithmeticError) as exc:
+                liquid, gas = (p("D", "P", pa, "Q", q) for q in (0, 1))
+            except (ValueError, ArithmeticError, RuntimeError) as exc:
                 raise _ConditionError(f"元件 {i} 的飽和絕壓超出此冷媒可用範圍。") from exc
             rows.append(f"{litres},{void},{liquid},{gas}")
             trace.append((i, pressure / 1000, liquid, gas))
@@ -146,7 +160,7 @@ def _refrigerant(p, key, v, details):
             )
         )
         return {"rows": "\n".join(rows)}
-    pressure = (v["high"] if key == "expansion" else v["prop_p"]) * 1000
+    pressure = saturation_pressure(v["high"] if key == "expansion" else v["prop_p"])
     liquid = ("P", pressure, "Q", 0)
     gas = ("P", pressure, "Q", 1)
     if key == "twophase":
@@ -159,7 +173,13 @@ def _refrigerant(p, key, v, details):
         }
     state, delta = (liquid, -v["prop_sc"]) if key == "expansion" else (gas, v["prop_sh"])
     temp = p("T", *state) + delta
-    details.append(M("高側液溫" if key == "expansion" else "吸氣溫度", temp - 273.15, "°C"))
+    label = "高側液溫" if key == "expansion" else "吸氣溫度"
+    if not t_min <= temp <= t_max:
+        raise _ConditionError(
+            f"{fluid} {label} {temp - 273.15:.4g} °C 超出物性模型溫度範圍 "
+            f"{t_min - 273.15:.6g} 至 {t_max - 273.15:.6g} °C。"
+        )
+    details.append(M(label, temp - 273.15, "°C"))
     return {"rho": p("D", "P", pressure, "T", temp) if delta else p("D", *state)}
 
 
@@ -172,8 +192,6 @@ def resolve(eng, tool, values):
     air = conditions == AIR
     fluid = values.get("prop_fluid", "濕空氣" if air else "Water")
     details = [M("物性來源", f"CoolProp · {fluid}")]
-    if fluid in REFRIGERANTS and not 0 < values.get("prop_p", values.get("high", 1)) < 100000:
-        raise ValueError("請確認冷媒絕壓。")
     try:
         if air:
             density, mu, cp = eng.humid_air(values["prop_temp"], values["prop_rh"], values["prop_p"])

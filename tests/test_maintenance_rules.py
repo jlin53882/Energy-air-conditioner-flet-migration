@@ -29,7 +29,7 @@ def test_rule_index():
             isinstance(n, ast.Assert) or (isinstance(n, ast.Call) and ast.unparse(n.func) == "pytest.raises")
             for n in ast.walk(matches[0])
         ), line
-    assert len(numbers) >= 27 and numbers == list(range(1, len(numbers) + 1)), numbers
+    assert len(numbers) >= 28 and numbers == list(range(1, len(numbers) + 1)), numbers
 
 
 def test_coverage_inventory():
