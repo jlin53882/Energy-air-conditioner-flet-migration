@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+from chart.axis_format import scientific_axes
+from domain.number_format import display_number
+
 from typing import Any
 
 from application.engineering.piping_design.thermo_scene import overview_bounds, phase_labels, pressure_ticks
@@ -36,7 +39,7 @@ LABEL_OFFSET = {
 
 
 def _fmt_t(value_c: float) -> str:
-    return f"{round(value_c, 2):g}"
+    return display_number(round(value_c, 2), 'g')
 
 
 def _view(points: list[tuple[float, float]], pad: float = 0.18) -> tuple[float, float, float, float]:
@@ -257,7 +260,7 @@ def _plain_formatter(span: float, scale: float = 1.0) -> Any:
 def _p_text(value_kpa: float, scale: float) -> str:
     shown = value_kpa * scale
     if scale == 1.0:
-        return f"{shown:g}"
+        return display_number(shown, 'g')
     return f"{shown:.0f}" if shown >= 100 else f"{shown:.1f}" if shown >= 10 else f"{shown:.2f}"
 
 
@@ -275,6 +278,7 @@ def _png_keep_size(fig: Any) -> bytes:
 
     import matplotlib.pyplot as plt
 
+    scientific_axes(fig)
     buffer = io.BytesIO()
     fig.savefig(buffer, format="png", dpi=DPI, facecolor="white")
     plt.close(fig)

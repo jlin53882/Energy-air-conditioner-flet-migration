@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_scientific
+
 import hashlib
 import re
 from html import escape
@@ -16,7 +18,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFont, TTFError
 from reportlab.platypus import Image, KeepTogether, LongTable, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, TableStyle
 
 from application.engineering.formula_image import STYLE_VERSION
@@ -24,6 +26,7 @@ from application.engineering.formula_image import STYLE_VERSION
 from .figures import render_formula_png
 
 FONT_CANDIDATES = (
+    (str(Path.home() / ".local/share/fonts/wqy-zenhei.ttc"), 0),
     ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
     ("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc", 0),
@@ -33,7 +36,7 @@ FONT_CANDIDATES = (
 FONT_NAME = "ReportCJK"
 FALLBACK_NAME = "ReportFallback"
 FALLBACK_CANDIDATES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/seguisym.ttf",
-                       "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")
+                       "C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")
 _GLYPHS: dict[str, set[int]] = {}
 UNRENDERABLE: dict[str, int] = {}
 
@@ -54,37 +57,47 @@ def register_font() -> str:
         return "已註冊"
     for path, index in FONT_CANDIDATES:
         if Path(path).is_file():
-            font = TTFont(FONT_NAME, path, subfontIndex=index)
+            try:
+                font = TTFont(FONT_NAME, path, subfontIndex=index)
+            except (TTFError, OSError):
+                # 某些 TTC 只有 PostScript 輪廓，ReportLab 無法嵌入。
+                continue
             pdfmetrics.registerFont(font)
             _GLYPHS[FONT_NAME] = set(font.face.charToGlyph)
             break
     else:
-        raise PdfFontError("系統未安裝可用的 CJK 字型（例如 WenQuanYi Zen Hei 或 Noto Sans CJK）；無法產生中文 PDF。")
-    for fallback in FALLBACK_CANDIDATES:
+        raise PdfFontError("系統未安裝可用的 CJK 字型（請安裝 TrueType 版文泉驛正黑或微軟正黑體）；無法產生中文 PDF。")
+    for index, fallback in enumerate(FALLBACK_CANDIDATES):
         if Path(fallback).is_file():
-            font = TTFont(FALLBACK_NAME, fallback)
+            name = f"{FALLBACK_NAME}{index}"
+            try:
+                font = TTFont(name, fallback)
+            except (TTFError, OSError):
+                # 某些 TTC 只有 PostScript 輪廓，ReportLab 無法嵌入。
+                continue
             pdfmetrics.registerFont(font)
-            _GLYPHS[FALLBACK_NAME] = set(font.face.charToGlyph)
-            break
+            _GLYPHS[name] = set(font.face.charToGlyph)
     return path
 
 
 def _glyph_safe(text: str, markup: bool) -> str:
     """CJK 字型缺字（例如 − U+2212、ṁ）改用系統後備字型；兩者皆缺時以 □ 標示並計數（不默默刪除）。"""
     main = _GLYPHS.get(FONT_NAME, set())
-    fb = _GLYPHS.get(FALLBACK_NAME, set())
+    fallbacks = [(name, glyphs) for name, glyphs in _GLYPHS.items() if name != FONT_NAME]
     out = []
     for ch in text:
         code = ord(ch)
         if code < 128 or code in main:
             out.append(ch)
-        elif code in fb and markup:
-            out.append(f'<font name="{FALLBACK_NAME}">{ch}</font>')
-        elif ch == "\u2212":
-            out.append("-")
         else:
-            UNRENDERABLE[ch] = UNRENDERABLE.get(ch, 0) + 1
-            out.append("□")
+            fallback = next((name for name, glyphs in fallbacks if code in glyphs), None) if markup else None
+            if fallback:
+                out.append(f'<font name="{fallback}">{ch}</font>')
+            elif ch == "\u2212":
+                out.append("-")
+            else:
+                UNRENDERABLE[ch] = UNRENDERABLE.get(ch, 0) + 1
+                out.append("□")
     return "".join(out)
 
 
@@ -107,7 +120,7 @@ def _styles() -> dict[str, ParagraphStyle]:
 
 def _inline(text: str) -> str:
     """行內 Markdown → ReportLab mini-HTML。"""
-    t = _glyph_safe(escape(text, quote=False), markup=True)
+    t = _glyph_safe(escape(display_scientific(text), quote=False), markup=True)
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"`([^`]+)`", r'<font color="#7a2e00">\1</font>', t)
     return t

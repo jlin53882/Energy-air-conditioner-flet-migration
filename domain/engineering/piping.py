@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -101,8 +103,8 @@ def darcy_friction(reynolds: float, rel_roughness: float, trace: CalculationTrac
     f = f_lam + weight * (f_turb - f_lam)
     if trace is not None:
         trace.note("轉捩區摩擦係數策略",
-                   f"2300 < Re = {reynolds:.6g} < 4000：f 以 Re 線性內插 f_lam(2300) = {f_lam:.6g} 與 f_turb(4000) = {f_turb:.6g}，"
-                   f"得 f = {f:.10g}。此為明示工程策略，轉捩區實際摩擦不確定。",
+                   f"2300 < Re = {display_number(reynolds, '.6g')} < 4000：f 以 Re 線性內插 f_lam(2300) = {display_number(f_lam, '.6g')} 與 f_turb(4000) = {display_number(f_turb, '.6g')}，"
+                   f"得 f = {display_number(f, '.10g')}。此為明示工程策略，轉捩區實際摩擦不確定。",
                    warnings=["管段位於轉捩區，摩擦係數不確定"])
     return f, "轉捩區（內插）"
 
@@ -158,13 +160,13 @@ def single_phase_segment(segment: PipeSegment, *, mass_flow_kg_s: float, density
             dp_k = F.PIP_DPK.evaluate(trace, sources={"K": "管件 ΣK"}, K=segment.k_total, rho=density_kg_m3, v=velocity)
         dp_z = F.PIP_DPZ.evaluate(trace, rho=density_kg_m3, g=GRAVITY, dz=segment.elevation_change_m)
         dp_total = dp_f + dp_k + dp_z
-        trace.note("總壓差", f"ΔP_total = ΔP_f + ΔP_m + ΔP_z = {dp_f:.10g} + {dp_k:.10g} + {dp_z:.10g} = {dp_total:.10g} Pa"
+        trace.note("總壓差", f"ΔP_total = ΔP_f + ΔP_m + ΔP_z = {display_number(dp_f, '.10g')} + {display_number(dp_k, '.10g')} + {display_number(dp_z, '.10g')} = {display_number(dp_total, '.10g')} Pa"
                    "（正值為壓力下降；高差項出口較高為正）")
         mass = F.INV_MASS.evaluate(trace, title="管段存量 M = ρ·V（直管 + 已知管件容積）", rho=density_kg_m3, V=total_volume)
         sat_drop = None
         if saturation_drop is not None and dp_f + dp_k > 0:
             sat_drop = saturation_drop(dp_f + dp_k)
-            trace.note("等效飽和溫度下降", f"ΔT_sat = {sat_drop:.6g} K（摩擦 + 局部壓降對應的飽和溫度差）")
+            trace.note("等效飽和溫度下降", f"ΔT_sat = {display_number(sat_drop, '.6g')} K（摩擦 + 局部壓降對應的飽和溫度差）")
         if segment.circuit == "refrigerant" and segment.phase == "vapor" and dp_total > 0.05 * 1e5:
             warnings.append("氣態冷媒管壓降較大：固定密度假設可能不足，應分段更新物性")
     return SinglePhaseResult(segment.segment_id, area, total_volume, velocity, reynolds, regime, f, dp_f, dp_k, dp_z,
@@ -227,7 +229,7 @@ def size_pipe(template: PipeSegment, *, mass_flow_kg_s: float, density_kg_m3: fl
     SizingResult。"""
     rows: list[SizingRow] = []
     chosen: tuple[str, float] | None = None
-    with trace.group("反向選管", f"容許 ΔP ≤ {max_dp_pa:g} Pa、v ≤ {max_velocity_m_s:g} m/s、v ≥ {min_velocity_m_s:g} m/s"):
+    with trace.group("反向選管", f"容許 ΔP ≤ {display_number(max_dp_pa, 'g')} Pa、v ≤ {display_number(max_velocity_m_s, 'g')} m/s、v ≥ {display_number(min_velocity_m_s, 'g')} m/s"):
         with trace.suppressed():
             for label, diameter in sorted(candidates, key=lambda item: item[1]):
                 seg = _replace_diameter(template, diameter)
@@ -244,7 +246,7 @@ def size_pipe(template: PipeSegment, *, mass_flow_kg_s: float, density_kg_m3: fl
                 rows.append(SizingRow(label, diameter, result.velocity_m_s, result.dp_total_pa, feasible, "、".join(reasons) or "可行"))
                 if feasible and chosen is None:
                     chosen = (label, diameter)
-        trace.note("選管掃描表", "；".join(f"{r.label}: v={r.velocity_m_s:.4g} m/s, ΔP={r.dp_total_pa:.4g} Pa, {r.reason}" for r in rows))
+        trace.note("選管掃描表", "；".join(f"{r.label}: v={display_number(r.velocity_m_s, '.4g')} m/s, ΔP={display_number(r.dp_total_pa, '.4g')} Pa, {r.reason}" for r in rows))
         if chosen is None:
             trace.note("選管結果", "候選管規中無可行解", warnings=["反向選管無可行解"])
             return SizingResult(tuple(rows), None, None, "候選管規中無可行解（需放寬條件或改變配置）")
@@ -267,7 +269,7 @@ def max_allowable_length(template: PipeSegment, *, mass_flow_kg_s: float, densit
 
 回傳：
     最大長度（m）；局部與高差壓降已超過容許值時為 None（無可行解）。"""
-    with trace.group("最大允許長度", f"ΔP_f(L) + ΔP_m + ΔP_z ≤ {max_dp_pa:g} Pa"):
+    with trace.group("最大允許長度", f"ΔP_f(L) + ΔP_m + ΔP_z ≤ {display_number(max_dp_pa, 'g')} Pa"):
         unit = single_phase_segment(_replace_length(template, 1.0), mass_flow_kg_s=mass_flow_kg_s,
                                     density_kg_m3=density_kg_m3, viscosity_pa_s=viscosity_pa_s, trace=trace)
         fixed = unit.dp_minor_pa + unit.dp_elevation_pa
@@ -277,9 +279,9 @@ def max_allowable_length(template: PipeSegment, *, mass_flow_kg_s: float, densit
             return math.inf
         length = (max_dp_pa - fixed) / per_m
         if length < 0:
-            trace.note("最大長度", f"局部＋高差壓降 {fixed:.6g} Pa 已超過容許值，無可行長度", warnings=["最大長度無可行解"])
+            trace.note("最大長度", f"局部＋高差壓降 {display_number(fixed, '.6g')} Pa 已超過容許值，無可行長度", warnings=["最大長度無可行解"])
             return None
-        trace.note("最大長度", f"L_max = (ΔP_allow − ΔP_m − ΔP_z) / (ΔP_f/L) = ({max_dp_pa:.10g} − {fixed:.10g}) / {per_m:.10g} = {length:.10g} m")
+        trace.note("最大長度", f"L_max = (ΔP_allow − ΔP_m − ΔP_z) / (ΔP_f/L) = ({display_number(max_dp_pa, '.10g')} − {display_number(fixed, '.10g')}) / {display_number(per_m, '.10g')} = {display_number(length, '.10g')} m")
     return length
 
 
@@ -441,7 +443,7 @@ def two_phase_homogeneous_segment(properties: TracedPropertyProvider, segment: P
             return _unreliable(segment, trace, "出口離開兩相區", x_in, profile)
         x = final["x"]
         total = totals["f"] + totals["a"] + totals["z"]
-        trace.note("兩相壓降合計", f"ΔP = ΔP_f {totals['f']:.10g} + ΔP_a {totals['a']:.10g} + ΔP_z {totals['z']:.10g} = {total:.10g} Pa"
+        trace.note("兩相壓降合計", f"ΔP = ΔP_f {display_number(totals['f'], '.10g')} + ΔP_a {display_number(totals['a'], '.10g')} + ΔP_z {display_number(totals['z'], '.10g')} = {display_number(total, '.10g')} Pa"
                    f"（{n_segments} 段；中間分段的詳細步驟在 SUMMARY 模式下省略，數值不變）")
     return TwoPhaseResult(segment.segment_id, True, "均相流條件式估算（未經實驗驗證）", totals["f"], totals["a"], totals["z"],
                           total, x_in, x, p, tuple(profile))

@@ -459,3 +459,18 @@ def test_every_analysis_with_declared_key_metrics_finds_them() -> None:
             assert view.result_panel.status == "success", (definition.key, view.result_panel.message)
             labels = [tile.label_control.value for tile in view.workspace.result_view.kpi_row.controls]
             assert labels and set(labels) <= set(presentation.key_metrics), (definition.key, labels)
+
+
+def test_home_filters_by_section_and_description_without_rebuilding_cards():
+    home = HomeView(lambda key: None)
+    card = home.tool_cards["air_loads"]
+    home.search.value = "空氣處理 新風"
+    home._filter_tools(None)
+    assert card.visible and not home.tool_cards["compressor"].visible
+    home.search.value = "no_such_tool"
+    home._filter_tools(None)
+    assert not any(c.visible for c in home.tool_cards.values())
+    home.search.value = ""
+    home._filter_tools(None)
+    assert home.tool_cards["air_loads"] is card
+    assert all(c.visible for c in home.tool_cards.values())

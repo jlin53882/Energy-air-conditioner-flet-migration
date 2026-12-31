@@ -1,5 +1,5 @@
-from collections.abc import Callable
 import flet as ft
+from Flet_ui.ui.components.record_editor import LinkedRecords
 import flet_charts as fch
 import matplotlib.pyplot as plt
 from .base_analysis_module import REFERENCE_STATE_OPTIONS, BaseAnalysisModule
@@ -24,7 +24,7 @@ class ThermoDiagramModule(BaseAnalysisModule):
         super().__init__(unit_converter, page, analyzer=analyzer, state_calculator=state_calculator)
         self.state_point_parser = StatePointParser()
         self._build_thermo_diagram_ui()
-        self._setup_unit_sync() # (修改) 現在會呼叫我們覆寫的 _setup_unit_sync
+
 
     # ======================================================
     # 模組登錄：提供 AnalysisDefinition 所需的註冊資料
@@ -69,6 +69,7 @@ class ThermoDiagramModule(BaseAnalysisModule):
         figure.clear()
         axes = figure.add_subplot(111)
         axes.text(0.5, 0.5, "尚未繪製", ha="center", va="center", color="gray")
+        self.chart_container.visible = True
         self.chart.figure = figure
         self.result_text.value = "請輸入參數並點擊繪圖。"
         self.result_text.color = ft.Colors.GREY_600
@@ -149,7 +150,7 @@ class ThermoDiagramModule(BaseAnalysisModule):
         # --- 輸入組合選項 ---
         self.input_pair_dd = style_dropdown(ft.Dropdown(
             options=[
-                ft.dropdown.Option("Compressor", "壓縮機分析 (T1,P1 ; T2,P2)"),
+                ft.dropdown.Option("Compressor", "壓縮機分析（吸氣與排氣）"),
                 ft.dropdown.Option("T-P", "溫度 (T) - 壓力 (P)"),
                 ft.dropdown.Option("P-h", "壓力 (P) - 焓 (h)"),
                 ft.dropdown.Option("T-s", "溫度 (T) - 熵 (s)"),
@@ -162,19 +163,25 @@ class ThermoDiagramModule(BaseAnalysisModule):
         ))
 
         # --- 建立所有輸入欄 ---
-        # 欄名包含單位，單位切換時由同步處理器解析並更新括號內的單位。
-        self.create_input_row("td_T", f"溫度 T ({temp_unit})", "10, 50", "T", temp_unit)
-        self.create_input_row("td_P", f"壓力 P ({press_unit})", "0.16, 0.7", "P", press_unit)
-        self.create_input_row("td_H", f"焓 H ({enthalpy_unit})", "", "H", enthalpy_unit)
-        self.create_input_row("td_S", f"熵 S ({entropy_unit})", "", "S", entropy_unit)
-        self.create_input_row("td_V", f"比容 V ({volume_unit})", "", "V", volume_unit)
-        for key in ("td_T", "td_P", "td_H", "td_S", "td_V"):
-            self.all_entries[key]["val"].hint_text = "以逗號分隔多筆，例如 10, 50"
-            self.all_entries[key]["val"].keyboard_type = ft.KeyboardType.TEXT
-
-        self.all_entries["td_H"]["ui_row"].visible = False
-        self.all_entries["td_S"]["ui_row"].visible = False
-        self.all_entries["td_V"]["ui_row"].visible = False
+        # 各輸入組合保有自己的資料與單位，不將不同模式的值重新配對。
+        specs = {
+            "T": ("溫度 T", "10, 50", temp_unit), "P": ("壓力 P", "0.16, 0.7", press_unit),
+            "H": ("焓 H", "", enthalpy_unit), "S": ("熵 S", "", entropy_unit),
+            "V": ("比容 V", "", volume_unit),
+        }
+        self.point_modes = {}
+        for mode in ("Compressor", "T-P", "P-h", "T-s", "P-s", "P-v"):
+            pair = "TP" if mode == "Compressor" else mode.replace("-", "").upper()
+            entries = []
+            for code in pair:
+                name, default, unit = specs[code]
+                entries.append(self.create_input_row("td_" + code, f"{name} ({unit})", default, code, unit))
+            fixed = ("1　吸氣狀態", "2　排氣狀態") if mode == "Compressor" else ()
+            editor = LinkedRecords("狀態點", entries, self.unit_converter, fixed=fixed)
+            editor.on_edit = self._points_changed
+            editor.visible = mode == "Compressor"
+            self.point_modes[mode] = editor
+        self._activate_points("Compressor")
 
         # --- 結果輸出與按鈕 ---
         self.result_text = ft.Text("請輸入參數並點擊繪圖。", selectable=True, size=TOKENS.caption + 1)
@@ -195,7 +202,7 @@ class ThermoDiagramModule(BaseAnalysisModule):
 
         # --- 版面配置：左側設定、右側結果圖表 ---
         self.info_text = ft.Text(
-            "格式：T1,T2 與 P1,P2，各輸入兩筆；範例：10, 50 與 0.16, 0.70 MPa。",
+            "第一列填吸氣狀態，第二列填排氣狀態。",
             size=TOKENS.caption,
             color=TOKENS.text_secondary,
         )
@@ -295,11 +302,7 @@ class ThermoDiagramModule(BaseAnalysisModule):
                     ft.Divider(height=1, color=TOKENS.border),
                     section("狀態點", ft.Icons.SCATTER_PLOT_OUTLINED, [
                         field("輸入模式", self.input_pair_dd),
-                        self.all_entries["td_T"]["ui_row"],
-                        self.all_entries["td_P"]["ui_row"],
-                        self.all_entries["td_H"]["ui_row"],
-                        self.all_entries["td_S"]["ui_row"],
-                        self.all_entries["td_V"]["ui_row"],
+                        ft.Column(list(self.point_modes.values()), spacing=0),
                         ft.Container(
                             content=ft.Row(
                                 [ft.Icon(ft.Icons.LIGHTBULB_OUTLINE, size=14, color=TOKENS.warning),
@@ -406,41 +409,23 @@ class ThermoDiagramModule(BaseAnalysisModule):
     # ======================================================
     # 1b. UI 模式切換 (無變更)
     # ======================================================
+    def _points_changed(self, editor=None):
+        self.chart_container.visible = False
+        self.result_text.value = "狀態點已變更，請重新繪圖。"
+        self.result_text.color = TOKENS.text_muted
+
+    def _activate_points(self, mode):
+        for key, editor in self.point_modes.items():
+            editor.visible = mode == key
+        for entry in self.point_modes[mode].entries:
+            self.all_entries["td_" + entry["prop_code"]] = entry
+
     def _on_input_mode_change(self, e):
         mode = self.input_pair_dd.value
-        
-        self.all_entries["td_T"]["ui_row"].visible = False
-        self.all_entries["td_P"]["ui_row"].visible = False
-        self.all_entries["td_H"]["ui_row"].visible = False
-        self.all_entries["td_S"]["ui_row"].visible = False
-        self.all_entries["td_V"]["ui_row"].visible = False 
-
-        if mode == "Compressor":
-            self.info_text.value = "請輸入 T1, T2 (用 , 分隔) 和 P1, P2 (用 , 分隔)。將自動繪製 s1, s2s, s2 三點。"
-            self.all_entries["td_T"]["ui_row"].visible = True
-            self.all_entries["td_P"]["ui_row"].visible = True
-        elif mode == "T-P":
-            self.info_text.value = "請輸入多組 T 和 P (用 , 分隔)。"
-            self.all_entries["td_T"]["ui_row"].visible = True
-            self.all_entries["td_P"]["ui_row"].visible = True
-        elif mode == "P-h":
-            self.info_text.value = "請輸入多組 P 和 H (用 , 分隔)。"
-            self.all_entries["td_P"]["ui_row"].visible = True
-            self.all_entries["td_H"]["ui_row"].visible = True
-        elif mode == "T-s":
-            self.info_text.value = "請輸入多組 T 和 S (用 , 分隔)。"
-            self.all_entries["td_T"]["ui_row"].visible = True
-            self.all_entries["td_S"]["ui_row"].visible = True
-        elif mode == "P-s":
-            self.info_text.value = "請輸入多組 P 和 S (用 , 分隔)。"
-            self.all_entries["td_P"]["ui_row"].visible = True
-            self.all_entries["td_S"]["ui_row"].visible = True
-        elif mode == "P-v":
-            self.info_text.value = "請輸入多組 P 和 V (用 , 分隔)。"
-            self.all_entries["td_P"]["ui_row"].visible = True
-            self.all_entries["td_V"]["ui_row"].visible = True
-            
-        
+        self._activate_points(mode)
+        self._points_changed()
+        self.info_text.value = ("第一列填吸氣狀態，第二列填排氣狀態。" if mode == "Compressor"
+                                else "每列為一個狀態點。全部留白時只畫底圖。")
         if self.parent:
             self.page.update()
 
@@ -534,6 +519,12 @@ class ThermoDiagramModule(BaseAnalysisModule):
                 ).reference_state
             pressure_unit_y_axis = self.pressure_unit_dd.value 
             input_mode = self.input_pair_dd.value 
+            self._activate_points(input_mode)
+            grid = self.point_modes[input_mode]
+            # 保留舊版只繪製底圖的功能。只要有一格有值，就要求所有狀態點完整。
+            has_data = any(value.strip() for row in grid.rows for value in row)
+            if input_mode == "Compressor" or has_data:
+                grid.validate()
             connect_points = self.connect_points_cb.value
 
             state_points_si = []
@@ -591,16 +582,9 @@ class ThermoDiagramModule(BaseAnalysisModule):
                 config = input_map[input_mode]
                 entry1 = self.all_entries[config["val1_key"]]
                 entry2 = self.all_entries[config["val2_key"]]
-                val1_str = entry1["val"].value
-                val2_str = entry2["val"].value
                 unit1 = entry1["unit"].value
                 unit2 = entry2["unit"].value
-                vals1_str_list = [v.strip() for v in val1_str.split(',') if v.strip()]
-                vals2_str_list = [v.strip() for v in val2_str.split(',') if v.strip()]
-                if len(vals1_str_list) != len(vals2_str_list):
-                    raise ValueError(f"輸入 {config['type1']} ({len(vals1_str_list)} 筆) 和 {config['type2']} ({len(vals2_str_list)} 筆) 的數量必須相同。")
-
-                for v1_str, v2_str in zip(vals1_str_list, vals2_str_list):
+                for v1_str, v2_str in (grid.rows if has_data else ()):
                     v1_val_si = self.unit_converter.convert_to_si(config["type1"], float(v1_str), unit1)
                     v2_val_si = self.unit_converter.convert_to_si(config["type2"], float(v2_str), unit2)
                     state_points_si.append({
@@ -625,6 +609,7 @@ class ThermoDiagramModule(BaseAnalysisModule):
             )
 
             # Reuse the attached figure so Flet Charts keeps its live WebSocket manager.
+            self.chart_container.visible = True
             self.chart.figure = fig
             try:
                 chart_page = self.chart.page
@@ -645,175 +630,3 @@ class ThermoDiagramModule(BaseAnalysisModule):
             print(f"Error in calculate_thermo_diagram: {ex}")
             traceback.print_exc() 
             return f"熱力圖繪製失敗: {ex}"
-        
-
-    # ======================================================
-    # (修正) 12a. 多數值單位同步處理器
-    # ======================================================
-    def _create_multi_value_unit_sync_handler(
-        self, unit_type: str, sync_group: list[str]
-    ) -> Callable[[ft.ControlEvent], None]:
-        """建立可轉換多筆輸入並同步更新框外單位標籤的事件處理器。
-
-        參數：
-            unit_type: 單位轉換器使用的性質代碼。
-            sync_group: 需要共用所選單位及更新標籤的輸入鍵。
-
-        回傳：
-            接收 Flet 控制項事件並更新輸入值、單位與標籤的回呼函式。
-        """
-        def on_change_handler(e: ft.ControlEvent) -> None:
-            """換算所選欄位的數值，並同步群組單位與框外標籤。
-
-            參數：
-                e: 含有觸發單位選單之控制項的 Flet 事件。
-
-            回傳：
-                無。
-            """
-            # 1. 找到是哪個輸入框觸發了事件
-            trigger_key = None
-            for key, entry in self.all_entries.items():
-                if entry.get("unit") == e.control:
-                    trigger_key = key
-                    break
-            
-            if not trigger_key:
-                print(f"Could not find entry for control {e.control}")
-                return
-
-            new_unit = e.control.value
-            # 獲取變更前的單位 (儲存在 control 物件上)
-            old_unit = getattr(e.control, "previous_unit", new_unit) 
-            
-            # --- 2. 更新同步群組中所有其他的「單位下拉選單」 ---
-            for key in sync_group:
-                if key != trigger_key and key in self.all_entries:
-                    if self.all_entries[key].get("unit"):
-                        self.all_entries[key]["unit"].value = new_unit
-
-            # --- 3. (核心修改) 轉換觸發事件的「輸入框」中的值 ---
-            try:
-                val_str = self.all_entries[trigger_key]["val"].value
-                if val_str:
-                    # 將 "-10, 50" 分割為 ["-10", " 50"]
-                    values_in = val_str.split(',')
-                    values_out = []
-                    
-                    for v_in_str in values_in:
-                        v_in_str_stripped = v_in_str.strip()
-                        if not v_in_str_stripped:
-                            values_out.append("")
-                            continue
-                        
-                        try:
-                            v_in_float = float(v_in_str_stripped)
-                            
-                            # (修正 Error 1: 使用 2-step 轉換)
-                            si_value = self.unit_converter.convert_to_si(unit_type, v_in_float, old_unit)
-                            v_out_float = self.unit_converter.convert_from_si(unit_type, si_value, new_unit)
-                            
-                            values_out.append(f"{v_out_float:g}") # 使用通用格式
-                        except ValueError:
-                            # 如果不是數字 (例如空字串或錯誤輸入)，保持原樣
-                            values_out.append(v_in_str_stripped)
-                            
-                    # 將 ["-14.8", "122"] 組合回 "-14.8, 122"
-                    self.all_entries[trigger_key]["val"].value = ", ".join(values_out)
-
-            except Exception as ex:
-                print(f"Failed to convert multi-value {trigger_key} value: {ex}")
-                # 即使轉換失敗，也要繼續更新標籤
-
-            # --- 4. (修正 Error 2: 解析 current_label) ---
-            for key in sync_group:
-                if key in self.all_entries:
-                    # 更新標籤 (例如 "壓力 P (MPa)" -> "壓力 P (kPa)")
-                    try:
-                        current_label = self.all_entries[key]["label_control"].value
-                        
-                        # 找到最後一個 '(', (例如 "壓力 P (MPa)")
-                        base_label = current_label
-                        paren_index = current_label.rfind("(")
-                        if paren_index != -1:
-                            base_label = current_label[:paren_index].strip() # 得到 "壓力 P"
-                            
-                        # 重組標籤
-                        self.all_entries[key]["label_control"].value = f"{base_label} ({new_unit})"
-                    except Exception as ex:
-                        print(f"Failed to update label for {key}: {ex}")
-                    
-                    # 在 control 物件上儲存新單位，供下次變更時使用
-                    if self.all_entries[key].get("unit"):
-                        setattr(self.all_entries[key]["unit"], "previous_unit", new_unit)
-
-            if self.parent:
-                self.page.update()
-        
-        # --- on_change_handler 結束 ---
-        return on_change_handler
-
-    # ======================================================
-    # (修改) 12b. 單位同步設定
-    # ======================================================
-    def _setup_unit_sync(self):
-        """
-        (覆寫)
-        使用新的 _create_multi_value_unit_sync_handler 
-        來處理帶有逗號 (,) 的多筆輸入。
-        """
-        # 壓力 (P)
-        p_sync_group = ["td_P"]
-        self.all_entries["td_P"]["unit"].on_select = self._create_unit_sync_handler("P", p_sync_group)
-        
-        # 焓 (H)
-        h_sync_group = ["td_H"] 
-        self.all_entries["td_H"]["unit"].on_select = self._create_unit_sync_handler("H", h_sync_group)
-
-        # 熵 (S)
-        s_sync_group = ["td_S"]
-        self.all_entries["td_S"]["unit"].on_select = self._create_unit_sync_handler("S", s_sync_group)
-
-        # 溫度 (T)
-        t_sync_group = ["td_T"]
-        self.all_entries["td_T"]["unit"].on_select = self._create_unit_sync_handler("T", t_sync_group)
-
-        # 比容 (V)
-        v_sync_group = ["td_V"]
-        self.all_entries["td_V"]["unit"].on_select = self._create_unit_sync_handler("V", v_sync_group)
-        
-        def setup_sync_for_group(unit_type, sync_group):
-            """輔助函式：綁定 handler 並設定初始單位
-
-參數：
-    unit_type (未指定型別): 函數輸入值。
-    sync_group (未指定型別): 函數輸入值。
-
-回傳：
-    無。"""
-            
-            # 1. 建立客製化的 handler
-            handler = self._create_multi_value_unit_sync_handler(unit_type, sync_group)
-            
-            initial_unit = None
-            for key in sync_group:
-                if key in self.all_entries and self.all_entries[key].get("unit"):
-                    # 2. 綁定 on_select 事件
-                    self.all_entries[key]["unit"].on_select = handler
-                    
-                    # 3. 獲取初始單位
-                    if initial_unit is None:
-                         initial_unit = self.all_entries[key]["unit"].value
-            
-            # 4. 將初始單位儲存為 "previous_unit" 供第一次轉換使用
-            if initial_unit is not None:
-                for key in sync_group:
-                     if key in self.all_entries and self.all_entries[key].get("unit"):
-                        setattr(self.all_entries[key]["unit"], "previous_unit", initial_unit)
-
-        # --- 為所有熱力圖輸入框設定同步 ---
-        setup_sync_for_group("P", ["td_P"])
-        setup_sync_for_group("H", ["td_H"])
-        setup_sync_for_group("S", ["td_S"])
-        setup_sync_for_group("T", ["td_T"])
-        setup_sync_for_group("V", ["td_V"])

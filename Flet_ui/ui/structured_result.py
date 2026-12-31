@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_scientific
+
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -110,7 +112,10 @@ def split_value_and_unit(text: str) -> tuple[str, str]:
     回傳：
         由數值文字與單位文字組成的二元組。
     """
-    stripped = text.strip()
+    stripped = display_scientific(text.strip())
+    scientific = re.match(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+) × 10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?:\s+(.*))?$", stripped)
+    if scientific:
+        return scientific[1], scientific[2] or ""
     head, _, tail = stripped.partition(" ")
     try:
         float(head)

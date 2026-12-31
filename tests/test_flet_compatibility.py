@@ -865,6 +865,7 @@ def test_global_unit_toggle_propagates_to_dedicated_analysis_views() -> None:
     assert shell.unit_toggle.selected == ["Imperial"]
     assert shell.views["thermo_properties"].output_unit_system == "Imperial"
     assert analysis_view.adapter.output_unit_system == "Imperial"
+    assert shell.views["engineering_tools"].system == "Imperial"
 
 
 def test_global_output_unit_change_preserves_compressor_input_value_and_unit() -> None:
@@ -2079,3 +2080,35 @@ def test_web_mode_prefers_canvaskit_but_keeps_an_explicit_choice(monkeypatch):
     monkeypatch.setenv("FLET_WEB_RENDERER", "skwasm")
     prefer_canvaskit()
     assert os.environ["FLET_WEB_RENDERER"] == "skwasm"
+
+
+def test_unit_toggle_narrow_screen():
+    page = DummyPage()
+    flet_main(page)
+    shell = page.controls[0]
+    shell.navigate("engineering_tools")
+    for width in (410, 360, 1440):
+        page.width = width
+        shell._on_resize(None)
+        assert shell.breadcrumb_label.visible == (width >= 540)
+        assert shell.brand_logo.visible == (width >= 400)
+        assert shell.unit_toggle.visible
+
+def test_thermo_points_stay_in_their_own_mode():
+    module = ThermoDiagramModule(UnitConverter(), None, None, None)
+    points=module.point_modes
+    assert len(points)==6
+    points["Compressor"].remove(0)
+    assert len(points["Compressor"].rows)==2
+    module.input_pair_dd.value="P-h"
+    module._on_input_mode_change(None)
+    points["P-h"].remove(0)
+    cell=points["P-h"].cells[0,1]
+    cell.value="410"
+    cell.on_change(SimpleNamespace(control=cell))
+    assert module.all_entries["td_H"]["val"].value=="410"
+    assert not module.chart_container.visible
+    module.input_pair_dd.value="Compressor"
+    module._on_input_mode_change(None)
+    assert module.all_entries["td_P"]["val"].value=="0.16, 0.7"
+    assert points["P-h"].rows==[["0.7","410"]]

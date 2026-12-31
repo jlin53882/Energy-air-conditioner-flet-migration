@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import flet as ft
+from Flet_ui.ui.components.record_editor import LinkedRecords
 
 from application.air_processes import AirProcessService
 from application.models import AirStateInput
@@ -38,19 +39,16 @@ class PsychrometricChartModule(BaseAnalysisModule):
                                              tooltip="以線段依序連接各點，表示處理過程",
                                              active_color=TOKENS.primary)
         altitude_row = self.create_input_row("pc_alt", "海拔高度（決定大氣壓力）", "0", "L", "m")["ui_row"]
-        tdb_row = self.create_input_row("pc_tdb", "乾球溫度（逗號分隔多點）", "35, 26, 13", "T", "°C")["ui_row"]
-        rh_row = self.create_input_row("pc_rh", "相對濕度（與乾球溫度一一對應）", "60, 50, 95", "RH", "%")["ui_row"]
-        for key in ("pc_tdb", "pc_rh"):
-            self.all_entries[key]["val"].keyboard_type = ft.KeyboardType.TEXT
+        tdb = self.create_input_row("pc_tdb", "乾球溫度", "35, 26, 13", "T", "°C")
+        rh = self.create_input_row("pc_rh", "相對濕度", "60, 50, 95", "RH", "%")
         self.bind_independent_unit_sync(["pc_alt"])
-        self.bind_multi_value_unit_sync(["pc_tdb"])
+        self.points_editor = LinkedRecords("狀態點", [tdb, rh], self.unit_converter, limit=MAX_POINTS, stacked=True)
         self.chart_ui = ft.Container(
             content=ft.Column(
                 [
                     altitude_row,
                     self.section_label(f"狀態點（最多 {MAX_POINTS} 點）"),
-                    tdb_row,
-                    rh_row,
+                    self.points_editor,
                     self.connect_points_cb,
                 ],
                 spacing=12,
@@ -83,6 +81,7 @@ class PsychrometricChartModule(BaseAnalysisModule):
 
 引發：
     ValueError：點數不一致或超過上限時。"""
+        self.points_editor.validate()
         altitude = self.read_si("pc_alt")
         temperatures = self.read_si_list("pc_tdb")
         humidities = self.read_si_list("pc_rh")

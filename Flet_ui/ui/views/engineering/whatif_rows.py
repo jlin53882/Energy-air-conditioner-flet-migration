@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 import math
 from typing import Any
 
@@ -46,7 +48,7 @@ def _change(row: dict[str, Any]) -> str:
         return f"{row['rel_pct']:+.2f} %"
     if row.get("abs") is not None:
         unit = "K" if row.get("unit") == "°C" else str(row.get("unit", ""))
-        return f"{row['abs']:+.3g} {unit}".rstrip()
+        return f"{display_number(row['abs'], '+.3g')} {unit}".rstrip()
     return "—"
 
 

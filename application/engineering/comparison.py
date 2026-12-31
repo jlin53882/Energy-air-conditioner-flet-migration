@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 import copy
 import math
 import uuid
@@ -442,9 +444,9 @@ def interpret_comparison(params: Sequence[Mapping[str, Any]], results: Sequence[
             actual.summary = "可比較的結果在數值上沒有變化。"
         else:
             actual.summary = "；".join(
-                f"{r['label']} {r['before']:.4g} → {r['after']:.4g} {r['unit']}"
+                f"{r['label']} {display_number(r['before'], '.4g')} → {display_number(r['after'], '.4g')} {r['unit']}"
                 + (f"（{r['rel_pct']:+.2f} %）" if _ok(r.get("rel_pct"))
-                   else f"（{r['abs']:+.3g} {'K' if r['unit'] == '°C' else r['unit']}）") for r in pick[:6]) + "。"
+                   else f"（{display_number(r['abs'], '+.3g')} {'K' if r['unit'] == '°C' else r['unit']}）") for r in pick[:6]) + "。"
         if pending:
             actual.unconfirmed.append(f"另有 {len(pending)} 個項目所屬案例尚未重新計算，未列入上述變化。")
         if any(r["level"] == "limited" for r in usable):

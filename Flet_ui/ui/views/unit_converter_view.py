@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 from math import isfinite
 
 import flet as ft
@@ -140,7 +142,7 @@ class UnitConverterView(ft.Column):
 回傳：
     「數值 單位」文字。"""
         si_value = self.unit_converter.convert_to_si(code, value, source)
-        return f"{self.unit_converter.convert_from_si(code, si_value, target):.5g} {target}"
+        return f"{display_number(self.unit_converter.convert_from_si(code, si_value, target), '.5g')} {target}"
 
     def _on_quantity_change(self, _event: ft.ControlEvent | None) -> None:
         """切換物理量時更新可選單位並重新換算。
@@ -175,9 +177,9 @@ class UnitConverterView(ft.Column):
             self._show_error("溫度低於絕對零度，請確認數值與單位。")
             return
         self.value_tf.error_text = None
-        self.status_text.value = f"{value:g} {self.unit_dd.value} 等於："
+        self.status_text.value = f"{display_number(value, 'g')} {self.unit_dd.value} 等於："
         self.results.controls = [
-            MetricTile(unit, f"{self.unit_converter.convert_from_si(code, value_si, unit):.6g} {unit}",
+            MetricTile(unit, f"{display_number(self.unit_converter.convert_from_si(code, value_si, unit), '.6g')} {unit}",
                        emphasis=unit == self.unit_dd.value, col={"xs": 12, "sm": 6, "xl": 4})
             for unit in self.unit_converter.get_available_units(code)
         ]

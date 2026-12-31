@@ -93,6 +93,10 @@ ROUTES = (
         description="單級蒸氣壓縮循環與液管、吸氣管的效能分析與管徑選型：25 組管徑比較、沿程壓降、閃蒸與回油檢查（理論模型，非實機認證）。",
     ),
     WorkspaceRoute(
+        "engineering_tools", "工程工具箱", "工具", "CALCULATE_OUTLINED",
+        description="冷暖負荷、外氣、除濕、冷庫、矩形風管、水管、泵浦、風機、設備選型、電費與節能比較。",
+    ),
+    WorkspaceRoute(
         "unit_converter", "單位換算", "工具", "SWAP_HORIZ",
         description="壓力、溫度、溫差、冷凍能力（RT、kcal/h）、風量等常用單位即時換算。",
     ),

@@ -14,6 +14,8 @@ import CoolProp.CoolProp as CP
 import numpy as np
 from functools import lru_cache
 
+from chart.axis_format import scientific_axes
+from domain.number_format import display_number
 from domain.thermodynamics.fluid_policy import resolve_reference_state_policy
 from domain.thermodynamics.reference_state import ReferenceStatePolicy, ReferenceStateService
 from domain.thermodynamics.thermo_policy import Workflow
@@ -270,7 +272,7 @@ def _generate_thermo_diagram_unlocked(fluid, diagram, state_points_si, unit_conv
         Tcrit = np.nan
 
     # 定義通用格式 (小數優先)
-    log_fmt = FuncFormatter(lambda x, pos: f"{x:g}")
+    log_fmt = FuncFormatter(lambda x, pos: display_number(x, 'g'))
 
     fig = figure or plt.figure(figsize=(8, 6))
     fig.clear()
@@ -529,5 +531,6 @@ def _generate_thermo_diagram_unlocked(fluid, diagram, state_points_si, unit_conv
     
     ax.legend(fontsize=9) 
     ax.grid(True, which='major', linestyle='--', alpha=0.6)
+    scientific_axes(fig)
     fig.tight_layout()
     return fig

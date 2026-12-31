@@ -23,6 +23,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 import math
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -161,10 +163,10 @@ def _check_trial_point(u: dict[str, float]) -> None:
     lo, hi = (math.log(b) for b in APPROACH_BOUNDS_K)
     for name in ("z_evap", "z_cond"):
         if not lo <= u[name] <= hi:
-            raise TrialPointRejected(f"試探點 {name} = {u[name]:.4g} 超出 approach 範圍 {APPROACH_BOUNDS_K[0]:g}–{APPROACH_BOUNDS_K[1]:g} K")
+            raise TrialPointRejected(f"試探點 {name} = {display_number(u[name], '.4g')} 超出 approach 範圍 {display_number(APPROACH_BOUNDS_K[0], 'g')}–{display_number(APPROACH_BOUNDS_K[1], 'g')} K")
     for name, (lo_k, hi_k) in (("T_cold", COLD_TANK_TRIAL_BOUNDS_K), ("T_hot", HOT_TANK_TRIAL_BOUNDS_K)):
         if name in u and not lo_k <= u[name] <= hi_k:
-            raise TrialPointRejected(f"試探點 {name} = {u[name] - 273.15:.3f} °C 超出範圍 {lo_k - 273.15:g}–{hi_k - 273.15:g} °C")
+            raise TrialPointRejected(f"試探點 {name} = {u[name] - 273.15:.3f} °C 超出範圍 {display_number(lo_k - 273.15, 'g')}–{display_number(hi_k - 273.15, 'g')} °C")
 
 
 def _unknown_names(spec: SystemSpec) -> list[str]:
@@ -352,13 +354,13 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
 
         for key, value in ev.residuals.items():
             check(f"殘差 {key}", abs(value) <= acceptance,
-                  f"|{key}| = {abs(value):.3e} W ≤ max({settings.absolute_tolerance_w} W, {settings.relative_tolerance:g} × {scale:.6g} W) = {acceptance:.6g} W")
+                  f"|{key}| = {display_number(abs(value), '.3e')} W ≤ max({settings.absolute_tolerance_w} W, {display_number(settings.relative_tolerance, 'g')} × {display_number(scale, '.6g')} W) = {display_number(acceptance, '.6g')} W")
         v = ev.values
         check("Te < Tc", v["Te_k"] < v["Tc_k"], f"Te = {v['Te_k'] - 273.15:.4f} °C，Tc = {v['Tc_k'] - 273.15:.4f} °C")
         check("冷量與排熱為正", v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0, "Q_e > 0、Q_c > 0")
         if len(good) >= 2:
             check("多初值解一致", spread["max_abs_K"] <= 1e-3,
-                  f"通過驗收的候選解之間 Te/Tc/桶溫最大差 {spread['max_abs_K']:.3e} K（{len(good)} 個）"
+                  f"通過驗收的候選解之間 Te/Tc/桶溫最大差 {display_number(spread['max_abs_K'], '.3e')} K（{len(good)} 個）"
                   + ("" if spread["max_abs_K"] <= 1e-3 else "；可能存在多解"))
         else:
             single = "只有一組候選解通過物理驗收：無法以多初值確認解的唯一性（不宣稱多初值一致）"
@@ -367,17 +369,17 @@ def solve_operating_point(spec: SystemSpec, properties: TracedPropertyProvider, 
         check("冰水桶溫度在模型範圍", 273.65 <= v["T_cold_tank_k"] <= 313.15, f"T_cold = {v['T_cold_tank_k'] - 273.15:.3f} °C（0.5–40 °C）")
         if spec.compressor.confirmed_frequency_hz is not None:
             lo, hi = spec.compressor.confirmed_frequency_hz
-            trace.note("頻率範圍", f"{spec.frequency_hz:g} Hz {'在' if lo <= spec.frequency_hz <= hi else '不在'}已確認範圍 {lo:g}–{hi:g} Hz")
+            trace.note("頻率範圍", f"{display_number(spec.frequency_hz, 'g')} Hz {'在' if lo <= spec.frequency_hz <= hi else '不在'}已確認範圍 {display_number(lo, 'g')}–{display_number(hi, 'g')} Hz")
         # 冷媒循環能量帳（絕熱）
         r_cycle = F.CYC_RESID.evaluate(trace, title="冷媒循環能量殘差（絕熱邊界）", Q_c=v["Q_c_cycle_w"], Q_e=v["Q_e_cycle_w"], W=v["W_r_w"])
-        check("冷媒循環能量守恆", abs(r_cycle) <= 1e-6 * scale, f"Q_c − Q_e − W_r = {r_cycle:.3e} W")
+        check("冷媒循環能量守恆", abs(r_cycle) <= 1e-6 * scale, f"Q_c − Q_e − W_r = {display_number(r_cycle, '.3e')} W")
         tank_net = v["Q_fcu_w"] + spec.cold_pump_heat_w + v["Q_cold_tank_ambient_w"] - v["Q_e_cycle_w"]
         tank_rate = tank_net / (spec.tank_mass_kg * spec.water_cp_j_kgk)
         values: dict[str, float | None] = dict(v)
         values.update({"cold_tank_net_w": tank_net, "cold_tank_dTdt_K_per_h": tank_rate * 3600.0})
         if spec.mode == "quasi_steady":
-            trace.note("準穩態聲明", f"冰水桶溫度為固定邊界；桶淨熱量 Q_FCU + Q_pump + Q_amb − Q_e = {tank_net:.6g} W，"
-                       f"對應 dT/dt ≈ {tank_rate * 3600:.4g} K/h（{spec.tank_mass_kg:g} kg）。這不是整體穩態。")
+            trace.note("準穩態聲明", f"冰水桶溫度為固定邊界；桶淨熱量 Q_FCU + Q_pump + Q_amb − Q_e = {display_number(tank_net, '.6g')} W，"
+                       f"對應 dT/dt ≈ {display_number(tank_rate * 3600, '.4g')} K/h（{display_number(spec.tank_mass_kg, 'g')} kg）。這不是整體穩態。")
         if spec.condenser_side == "water":
             hot_net = v["Q_c_cycle_w"] + spec.hot_pump_heat_w - (0.0 if math.isnan(v["Q_hot_load_w"]) else v["Q_hot_load_w"]) - v["Q_hot_tank_loss_w"]
             values.update({"hot_tank_net_w": hot_net, "hot_tank_dTdt_K_per_h": hot_net / (spec.tank_mass_kg * spec.water_cp_j_kgk) * 3600.0})
@@ -425,7 +427,7 @@ def _applicability(spec: SystemSpec, v: dict[str, float]) -> list[str]:
     if spec.compressor.confirmed_frequency_hz is not None:
         lo, hi = spec.compressor.confirmed_frequency_hz
         if not lo <= spec.frequency_hz <= hi:
-            notes.append(f"壓縮機頻率 {spec.frequency_hz:g} Hz 不在已確認範圍 {lo:g}–{hi:g} Hz")
+            notes.append(f"壓縮機頻率 {display_number(spec.frequency_hz, 'g')} Hz 不在已確認範圍 {display_number(lo, 'g')}–{display_number(hi, 'g')} Hz")
     return notes
 
 
@@ -491,7 +493,7 @@ def _screen_candidate(spec: SystemSpec, s: dict[str, Any], properties: TracedPro
     acceptance = max(settings.absolute_tolerance_w, settings.relative_tolerance * scale)
     out["final_residuals_w"] = {k: float(r) for k, r in ev.residuals.items()}
     out["residual_norm"] = _norm(np.array(list(ev.residuals.values())) / settings.heat_scale_w)
-    problems = [f"|{k}| = {abs(r):.3e} W > {acceptance:.3g} W" for k, r in ev.residuals.items() if not abs(r) <= acceptance]
+    problems = [f"|{k}| = {display_number(abs(r), '.3e')} W > {display_number(acceptance, '.3g')} W" for k, r in ev.residuals.items() if not abs(r) <= acceptance]
     if not v["Te_k"] < v["Tc_k"]:
         problems.append("Te ≥ Tc")
     if not (v["Q_e_cycle_w"] > 0 and v["Q_c_cycle_w"] > 0 and v["W_r_w"] > 0):

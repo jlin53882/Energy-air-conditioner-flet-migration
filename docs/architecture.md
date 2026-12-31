@@ -83,7 +83,7 @@ channel adapters / entrypoints
 
 ## 7. 濕空氣邊界
 
-`domain.psychrometrics.service.PsychrometricService` 使用注入的中立協定，並回傳數值結果。被排除的舊版模型 `Flet_ui/PsychrometricChart/PsychrometricChart_01_ASHF_model.py` 只有基礎設施轉接器會匯入。其內部實作位於一般領域重構邊界之外，不是領域相依項目。
+`domain.psychrometrics.service.PsychrometricService` 使用注入的中立協定，並回傳數值結果。被排除的舊版模型 `infrastructure/psychrometrics/ashf.py` 由基礎設施轉接器匯入。舊 UI 模組僅供相容匯入。
 
 ## 8. 圖表邊界
 
