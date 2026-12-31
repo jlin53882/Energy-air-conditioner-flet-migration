@@ -7,6 +7,8 @@ import flet as ft
 
 from application.engineering.tools import (
     GROUPS,
+    display_number,
+    display_scientific,
     TOOLS,
     ToolSuite,
     read_table,
@@ -384,7 +386,7 @@ class EngineeringToolsView(ft.Column):
     def failure(self, exc):
         self.status.color = TOKENS.error
         if isinstance(exc, (ValueError, OSError)):
-            self.status.value = str(exc)
+            self.status.value = display_scientific(str(exc))
         else:
             LOG.error("工具計算失敗 %s", self.tool_key, exc_info=exc)
             self.status.value = "計算失敗，請確認相依套件與執行紀錄。"
@@ -552,8 +554,8 @@ class EngineeringToolsView(ft.Column):
 
 def _format(value):
     if isinstance(value, str):
-        return value
-    return f"{value:.7g}"
+        return display_scientific(value)
+    return display_number(value, '.7g')
 
 
 def _table(headers, rows, limit=20):

@@ -1,5 +1,7 @@
 """由工況推導物性。所有工程工具共用同一份輸入契約，舊案例仍直接傳入物性。"""
 
+from domain.number_format import display_number
+
 from dataclasses import replace
 from math import isfinite
 from .toolkit import Field as F, Metric as M, positive as P, series
@@ -132,7 +134,7 @@ def _refrigerant(p, key, v, details):
         pressure = kpa * 1000
         if not low <= pressure < high:
             raise _ConditionError(
-                f"{prefix}{fluid} 物性超界。飽和絕壓須符合 {low / 1000:.8g} ≤ P < {high / 1000:.8g} kPa。"
+                f"{prefix}{fluid} 物性超界。飽和絕壓須符合 {display_number(low / 1000, '.8g')} ≤ P < {display_number(high / 1000, '.8g')} kPa。"
             )
         return pressure
 
@@ -176,8 +178,8 @@ def _refrigerant(p, key, v, details):
     label = "高側液溫" if key == "expansion" else "吸氣溫度"
     if not t_min <= temp <= t_max:
         raise _ConditionError(
-            f"{fluid} {label} {temp - 273.15:.4g} °C 超出物性模型溫度範圍 "
-            f"{t_min - 273.15:.6g} 至 {t_max - 273.15:.6g} °C。"
+            f"{fluid} {label} {display_number(temp - 273.15, '.4g')} °C 超出物性模型溫度範圍 "
+            f"{display_number(t_min - 273.15, '.6g')} 至 {display_number(t_max - 273.15, '.6g')} °C。"
         )
     details.append(M(label, temp - 273.15, "°C"))
     return {"rho": p("D", "P", pressure, "T", temp) if delta else p("D", *state)}

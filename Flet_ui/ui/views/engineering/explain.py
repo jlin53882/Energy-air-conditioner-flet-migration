@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -72,7 +74,7 @@ def term_content(term_id: str, book: Any = None, *, full: bool = True) -> list[f
         out += _section("主要輸入", d["inputs"]) + _section("主要輸出", d["outputs"]) + _section("適用條件", d["conditions"])
         ranges = []
         for r in d["ranges"]:
-            span = "—" if r["range"] is None else f"{r['range'][0]:g}–{r['range'][1]:g}"
+            span = "—" if r["range"] is None else f"{display_number(r['range'][0], 'g')}–{display_number(r['range'][1], 'g')}"
             ranges.append(f"{r['assumption_id']} {r['name']}：{r['value_text'] or r['value']}；範圍 {span}"
                           f"（依據：{r['range_basis']}；{r['basis']}；{r['status']}）")
         out += _section("目前採用值與合理範圍（取自工程假設紀錄）", ranges)

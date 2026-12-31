@@ -4,6 +4,8 @@
 
 """
 
+from domain.number_format import display_number
+
 import logging
 from collections.abc import Callable
 from math import isfinite
@@ -1593,8 +1595,8 @@ class PropertyTab(ft.Column):
                 )
                 known_props.append(("P", absolute_pa, "Pa"))
                 gauge_notes.append(
-                    f"壓力換算: {raw_value} {unit} + 大氣 {atmospheric_pa / 1000:.6g} kPa"
-                    f" = {absolute_pa / 1000:.6g} kPa（絕對）"
+                    f"壓力換算: {raw_value} {unit} + 大氣 {display_number(atmospheric_pa / 1000, '.6g')} kPa"
+                    f" = {display_number(absolute_pa / 1000, '.6g')} kPa（絕對）"
                 )
             else:
                 known_props.append((prop_code, value, unit))
@@ -1775,7 +1777,7 @@ class PropertyTab(ft.Column):
             "物質: Air（濕空氣）",
             f"乾球溫度: {self.humid_dry_bulb_tf.value} {self.humid_dry_bulb_unit.value}",
             f"{label}: {self.humidity_value_tf.value} {self.humidity_unit_dd.value}",
-            f"海拔: {altitude:g} m",
+            f"海拔: {display_number(altitude, 'g')} m",
         ])
         try:
             outcome = self.query_service.query_humid_air(request)

@@ -5,6 +5,8 @@ UI 只能呼叫這裡取得字串與表格列；所有單位換算集中在 :mod
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 import math
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -334,7 +336,6 @@ class Fmt:
 
 
 # ----- 不使用 e 記號的數值文字 -----
-_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
 def sci(value: float | None, digits: int = 2) -> str:
@@ -352,8 +353,7 @@ def sci(value: float | None, digits: int = 2) -> str:
         return "0"
     if 1e-3 <= abs(value) < 1e6:
         return plain_number(value, digits)
-    mantissa, exponent = f"{value:.{max(digits - 1, 0)}e}".split("e")
-    return f"{mantissa} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
+    return display_number(value, f".{max(digits - 1, 0)}e")
 
 
 ENERGY_CLOSURE_REL = 1e-9

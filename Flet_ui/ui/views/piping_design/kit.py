@@ -10,6 +10,8 @@ from collections.abc import Callable, Sequence
 
 import flet as ft
 
+from domain.number_format import display_scientific
+
 from . import spec as ds
 from .spec import C
 
@@ -21,7 +23,7 @@ def txt(value: str, size: float = ds.BODY, color: str = C.ink, weight: ft.FontWe
         height: float | None = None, align: ft.TextAlign | None = None, selectable: bool = False,
         no_wrap: bool = False) -> ft.Text:
     """單一文字（中文 Noto Sans TC、數字 IBM Plex Mono）。"""
-    return ft.Text(value, size=size, color=color, weight=weight, font_family=ds.MONO if mono else ds.SANS,
+    return ft.Text(display_scientific(value), size=size, color=color, weight=weight, font_family=ds.MONO if mono else ds.SANS,
                    text_align=align, selectable=selectable, no_wrap=no_wrap,
                    style=ft.TextStyle(height=height) if height is not None else None)
 
@@ -44,7 +46,7 @@ def subs(value: str) -> str:
 def rich(value: str, size: float = ds.BODY, color: str = C.ink, weight: ft.FontWeight = W4, mono: bool = False,
          sub_mono: bool = False) -> ft.Control:
     """含下標的文字：真下標（縮小並下移）；沒有下標時為單一 Text，長句可換行（逐小段排進可換行的列）。"""
-    value = subs(value)
+    value = subs(display_scientific(value))
     if "<sub>" not in value:
         return txt(value, size, color, weight, mono)
     parts: list[ft.Control] = []
@@ -86,7 +88,7 @@ def trim_number(value: str) -> str:
 def mixed(value: str, size: float = ds.BODY, color: str = C.ink, weight: ft.FontWeight = W5) -> ft.Control:
     """數字用等寬、其餘用 Noto Sans TC（樣稿把數值包成 ``.m``）。"""
     parts: list[ft.Control] = []
-    for piece in _NUM_RX.split(trim_number(value)):
+    for piece in _NUM_RX.split(trim_number(display_scientific(value))):
         if not piece:
             continue
         numeric = bool(_NUM_RX.fullmatch(piece))

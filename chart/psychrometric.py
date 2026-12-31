@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -157,7 +159,7 @@ def _enthalpy_curve(
             break
         xs.append(tdb_c)
         ys.append(w)
-    return ChartCurve(f"{enthalpy_kj:g} kJ/kg", tuple(xs), tuple(ys))
+    return ChartCurve(f"{display_number(enthalpy_kj, 'g')} kJ/kg", tuple(xs), tuple(ys))
 
 
 def build_psychrometric_chart_data(

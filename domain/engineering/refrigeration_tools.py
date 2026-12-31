@@ -1,5 +1,7 @@
 """冷媒、分歧與設備。選型只依提供的表格，不推斷機型或施工許可。"""
 
+from domain.number_format import display_number
+
 from .toolkit import Field as F, Metric as M, Tool, positive as P, temp as T, series, fraction
 from .piping_design.catalog import TUBE_CATALOG
 
@@ -120,7 +122,7 @@ def tubes(fen):
     for tube in TUBE_CATALOG:
         if tube.fen == fen and tube.verification_status == "verified" and tube.flow_area_m2:
             return tube.flow_area_m2
-    raise ValueError(f"找不到已核對的 {fen:g} 分管。")
+    raise ValueError(f"找不到已核對的 {display_number(fen, 'g')} 分管。")
 
 
 def split(_, capacity, trunk, main, rho, minimum, threshold, rows):

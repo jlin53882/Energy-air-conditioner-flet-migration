@@ -18,6 +18,7 @@ from domain.engineering.building_loads import BUILDING, COLD
 from domain.engineering.distribution import AIR, WATER_TOOLS
 from domain.engineering.toolkit import Metric, Tool, series
 from domain.units.toolbox import display
+from domain.number_format import display_number as display_number, display_scientific as display_scientific
 
 
 GROUPS = {

@@ -38,6 +38,10 @@ PR #27 第一輪發現 HVAC-001 至 009 所涵蓋的六類問題。010 至 013 �
 | HVAC-026 | 舊案例手動值被工況覆寫 | 版本與欄位相符才還原，A/B 可比較兩種模式，元件表分開保留 | `tests/engineering/test_tool_inputs.py::test_restore_does_not_reinterpret_manual_properties` |
 | HVAC-027 | 冷媒狀態不可用時代入範例物性 | 用四種冷媒逐工具計算，拒絕不支援的流體、過高飽和壓與無效元件列 | `tests/engineering/test_tool_inputs.py::test_refrigerant_properties` |
 | HVAC-028 | CoolProp 在超出冷媒模型範圍時仍回傳有限外插值 | 四種工具依流體三相點和臨界壓力檢查飽和輸入，過冷及過熱後再查溫度上下限。元件指出列號，掃描保留其他有效工況 | `tests/engineering/test_tool_inputs.py::test_reject_refrigerant_extrapolation` |
+| HVAC-029 | 計算、比較、演算紀錄與報告出現 e 記號 | 顯示統一為 a × 10ⁿ，保留精度、正負號、單位及原始數值 | `tests/test_scientific_notation.py::test_scientific_number_presentation` |
+| HVAC-030 | 圖表座標軸或 PDF 顯示 e 記號或指數缺字 | Matplotlib 科學記號使用數學上標、PDF 指數完整顯示 | `tests/test_scientific_notation.py::test_scientific_chart_and_pdf` |
+| HVAC-031 | 新增顯示格式化時再次使用 Python e/g 格式 | 全專案檢查直接 e/g 格式，既有可編輯輸入、內部鍵與十進位展開除外 | `tests/test_scientific_notation.py::test_no_raw_scientific_output_formatters` |
+| HVAC-032 | 風管物性小數的顯示與匯出數值不一致 | 公英制結果卡顯示上標科學記號，CSV 可解析回原始數值 | `tests/test_scientific_notation.py::test_duct_scientific_display_and_csv` |
 
 CI 透過現有 pytest 分組執行測試。`test_rule_index` 檢查編號連續、路徑、函式存在、直接跳過標記與斷言。測試內容是否充分仍需審查，工具無法自行辨認尚未登錄的問題。
 
@@ -45,4 +49,5 @@ CI 透過現有 pytest 分組執行測試。`test_rule_index` 檢查編號連續
 
 1. 在 1440 × 960、410 × 890 切換公英制，檢查頂列不重疊、指數完整、鍵盤焦點與觸控捲動。窄版表格可橫向捲動至最後一欄。
 2. 比較 A/B 或掃描後切換單位，核對表頭、差額、下載的 CSV 與原始輸入。掃描中包含一筆無效值，其他工況仍須可用。
-3. 紀錄執行環境和實際截圖。Flet 控制項測試無法判斷字型裁切或原生檔案選擇器行為。
+3. 檢查小於 10⁻⁴ 或大於 10⁶ 的數值、負值、零、極小殘差與不同單位，確認結果卡片、表格、A/B、掃描、圖表及 PDF 的指數完整。CSV／JSON 數值及可編輯欄位須可直接解析及回讀。
+4. 紀錄執行環境和實際截圖。Flet 控制項測試無法判斷字型裁切或原生檔案選擇器行為。

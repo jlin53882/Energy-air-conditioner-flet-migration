@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 import csv
 from threading import RLock
 from dataclasses import dataclass
@@ -72,7 +74,7 @@ class Metric:
         for row in records:
             if len(row) != len(columns) or any(not isinstance(x, str) and not isfinite(x) for x in row):
                 raise ValueError(f"{label} 明細欄數或數值錯誤。")
-        lines = [" / ".join(x if isinstance(x, str) else f"{x:.7g}" for x in row) for row in records]
+        lines = [" / ".join(x if isinstance(x, str) else display_number(x, '.7g') for x in row) for row in records]
         return cls(label, "\n".join(lines) or empty, columns=tuple(columns), rows=records)
 
     def __post_init__(self):

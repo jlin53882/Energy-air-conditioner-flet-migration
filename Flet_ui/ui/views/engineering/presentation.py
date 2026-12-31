@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number, display_scientific
+
 import math
 import re
 from collections.abc import Mapping
@@ -73,10 +75,10 @@ def fmt(value: Any, digits: int = 6) -> str:
     if isinstance(value, bool):
         return "是" if value else "否"
     if isinstance(value, (int, float)):
-        return f"{value:.{digits}g}" if math.isfinite(value) else "未知"
+        return display_number(value, f".{digits}g") if math.isfinite(value) else "未知"
     if isinstance(value, (list, tuple)):
         return "、".join(fmt(v, digits) for v in value) if value else "—"
-    return str(value)
+    return display_scientific(str(value))
 
 
 def is_delta_temperature(key: str) -> bool:

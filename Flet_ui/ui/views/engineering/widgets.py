@@ -13,6 +13,7 @@ import flet as ft
 from ...components.engineering_card import EngineeringCard
 from ...theme import TOKENS, chip_button_style, secondary_button_style
 from .presentation import flatten, fmt
+from domain.number_format import display_scientific
 
 if TYPE_CHECKING:
     from .context import TabContext
@@ -34,7 +35,7 @@ def text(value: str, *, size: float | None = None, color: str | None = None, wei
 
 回傳：
     ft.Text。"""
-    return ft.Text(value, size=size or TOKENS.body, color=color or TOKENS.text_primary, weight=weight, selectable=selectable,
+    return ft.Text(display_scientific(value), size=size or TOKENS.body, color=color or TOKENS.text_primary, weight=weight, selectable=selectable,
                    italic=italic)
 
 

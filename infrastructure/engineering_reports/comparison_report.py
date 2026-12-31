@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number, display_scientific
+
 import math
 import os
 from datetime import datetime, timezone
@@ -15,7 +17,7 @@ from .writer import atomic_write
 def _num(x: Any, digits: int = 5) -> str:
     if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x):
         return "—"
-    return f"{x:.{digits}g}"
+    return display_number(x, f".{digits}g")
 
 
 def _pct(x: Any) -> str:
@@ -23,7 +25,7 @@ def _pct(x: Any) -> str:
 
 
 def _cell(text: Any) -> str:
-    return str(text).replace("|", "／").replace("\n", " ")
+    return display_scientific(str(text)).replace("|", "／").replace("\n", " ")
 
 
 def comparison_markdown(cmp: Any, *, title: str = "參數修改前後比較") -> str:

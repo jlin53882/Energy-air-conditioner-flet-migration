@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from domain.number_format import display_number
+
 from typing import Any
 
 from application.engineering.piping_design.comparison import friction_grade
@@ -48,7 +50,7 @@ def render_chart(spec: Any) -> bytes | None:
                 color = {"ok": "#2E7D4F", "wa": "#B7791F", "hi": "#C2410C"}[friction_grade(value, spec.ref_lines)]
             ax.bar(x + offset, value, width * 0.92, color=color,
                    label=series.name if x == _first_index(series.values) else None)
-            ax.annotate(f"{value:.3g}", (x + offset, value), ha="center", va="bottom" if value >= 0 else "top",
+            ax.annotate(display_number(value, '.3g'), (x + offset, value), ha="center", va="bottom" if value >= 0 else "top",
                         fontsize=7, color=TEXT, xytext=(0, 2 if value >= 0 else -2), textcoords="offset points")
     for label, value in spec.ref_lines:
         ax.axhline(value, color=TEXT2, linestyle="--", linewidth=1.0)

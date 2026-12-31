@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from chart.axis_format import scientific_axes
+
 import io
 import threading
 from collections.abc import Callable, Mapping
@@ -68,6 +70,7 @@ def _save(fig: Any, path: Path) -> Path:
 def _png(fig: Any) -> bytes:
     """Figure → PNG bytes 並關閉。"""
     configure_fonts()
+    scientific_axes(fig)
     fig.tight_layout()
     buffer = io.BytesIO()
     fig.savefig(buffer, format="png", dpi=160, facecolor="white")

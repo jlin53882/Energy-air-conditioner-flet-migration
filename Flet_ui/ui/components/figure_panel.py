@@ -1,5 +1,7 @@
 """包裝 Matplotlib 圖表的共用面板，讓分析模組重複使用同一個 figure。"""
 
+from chart.axis_format import scientific_axes
+
 import flet as ft
 import flet_charts as fch
 import matplotlib.pyplot as plt
@@ -87,6 +89,7 @@ Flet Charts 的即時連線綁定在 figure 上，因此繪圖程式應清除並
 
 回傳：
     無。"""
+        scientific_axes(self.figure)
         self.chart.figure = self.figure
         try:
             attached_page = self.chart.page

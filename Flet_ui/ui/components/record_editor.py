@@ -3,6 +3,8 @@
 import csv
 from math import isfinite
 
+from domain.number_format import display_scientific
+
 import flet as ft
 
 from ..theme import TOKENS, style_text_field
@@ -204,7 +206,7 @@ class RecordEditor(ft.Column):
                 weight=ft.FontWeight.W_600,
             ),
             ft.Text(source, visible=bool(source), size=12),
-            ft.Text(f"第一筆　{preview}", size=13, selectable=True),
+            ft.Text(display_scientific(f"第一筆　{preview}"), size=13, selectable=True),
             ft.Row(
                 [
                     ft.FilledButton("確認取代", on_click=self.apply_pending),
